@@ -1,0 +1,69 @@
+"""Patch the freshly generated Android project so audio playback, music access and ads work."""
+import pathlib
+import re
+
+root = pathlib.Path("android")
+
+# ---- AndroidManifest.xml ----
+manifest = root / "app/src/main/AndroidManifest.xml"
+text = manifest.read_text(encoding="utf-8")
+
+permissions = """    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+"""
+
+app_children = """
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
+                   android:value="ca-app-pub-3940256099942544~3347511713"/>
+        <service android:name="com.ryanheise.audioservice.AudioService"
+                 android:foregroundServiceType="mediaPlayback"
+                 android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService"/>
+            </intent-filter>
+        </service>
+        <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+                  android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON"/>
+            </intent-filter>
+        </receiver>
+"""
+
+if "READ_MEDIA_AUDIO" not in text:
+    text = text.replace("<application", permissions + "    <application", 1)
+    text = re.sub(r"(<application[^>]*>)", lambda m: m.group(1) + app_children, text, count=1)
+manifest.write_text(text, encoding="utf-8")
+
+# ---- MainActivity -> AudioServiceActivity ----
+for f in root.glob("app/src/main/**/MainActivity.*"):
+    src = f.read_text(encoding="utf-8")
+    pkg = re.search(r"^package\s+([\w.]+)", src, re.M).group(1)
+    if f.suffix == ".kt":
+        f.write_text(
+            f"package {pkg}\n\n"
+            "import com.ryanheise.audioservice.AudioServiceActivity\n\n"
+            "class MainActivity : AudioServiceActivity()\n",
+            encoding="utf-8",
+        )
+    elif f.suffix == ".java":
+        f.write_text(
+            f"package {pkg};\n\n"
+            "import com.ryanheise.audioservice.AudioServiceActivity;\n\n"
+            "public class MainActivity extends AudioServiceActivity {}\n",
+            encoding="utf-8",
+        )
+
+# ---- minSdk ----
+for name in ("build.gradle.kts", "build.gradle"):
+    g = root / "app" / name
+    if g.exists():
+        s = g.read_text(encoding="utf-8")
+        s = re.sub(r"minSdk(?:Version)?\s*=?\s*flutter\.minSdkVersion", "minSdk = 23", s)
+        g.write_text(s, encoding="utf-8")
+
+print("Android project patched.")
