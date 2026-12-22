@@ -13,7 +13,7 @@ dependencies:
   just_audio_background: ^0.0.1-beta.13
   on_audio_query: ^2.9.0
   permission_handler: ^11.3.1
-  google_mobile_ads: ^5.1.0
+  google_mobile_ads: ">=6.0.0"
 
 dev_dependencies:
   flutter_test:
