@@ -1,5 +1,5 @@
 // 這個檔案管「歌曲清單頁」：點進播放清單、專輯、演出者、資料夾後看到的畫面，
-// 以及搜尋頁。
+// 以及搜尋頁。兩個頁面都可以一次選很多首歌。
 
 import 'dart:math';
 
@@ -8,12 +8,14 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'i18n.dart';
 import 'player_page.dart';
+import 'selection.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class SongListPage extends StatelessWidget {
+class SongListPage extends StatefulWidget {
   const SongListPage({
     super.key,
     required this.title,
@@ -22,7 +24,7 @@ class SongListPage extends StatelessWidget {
     this.iconColors,
     this.playlist,
     this.mosaic = true,
-    this.emptyText = '這裡還沒有歌曲',
+    this.emptyText,
   });
 
   final String title;
@@ -33,32 +35,70 @@ class SongListPage extends StatelessWidget {
   final List<Color>? iconColors;
   final UserPlaylist? playlist;
   final bool mosaic;
-  final String emptyText;
+  final String? emptyText;
+
+  @override
+  State<SongListPage> createState() => _SongListPageState();
+}
+
+class _SongListPageState extends State<SongListPage> {
+  final SongSelection _sel = SongSelection();
+
+  @override
+  void dispose() {
+    _sel.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.base,
-      body: AuroraBackground(
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: <Widget>[
-              _topBar(context),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: app,
-                  builder: (BuildContext context, Widget? child) {
-                    final List<SongModel> songs = source();
-                    return _list(context, songs);
-                  },
+    return ListenableBuilder(
+      listenable: _sel,
+      builder: (BuildContext context, Widget? child) {
+        return PopScope(
+          canPop: !_sel.mode,
+          onPopInvokedWithResult: (bool didPop, Object? result) {
+            if (!didPop) _sel.exit();
+          },
+          child: Scaffold(
+            backgroundColor: AppColors.base,
+            body: AuroraBackground(
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: <Widget>[
+                    if (_sel.mode)
+                      SelectionHeader(
+                        selection: _sel,
+                        shown: widget.source(),
+                      )
+                    else
+                      _topBar(context),
+                    Expanded(
+                      key: const ValueKey<String>('list-body'),
+                      child: ListenableBuilder(
+                        listenable: app,
+                        builder: (BuildContext context, Widget? child) {
+                          final List<SongModel> songs = widget.source();
+                          return _list(context, songs);
+                        },
+                      ),
+                    ),
+                    if (_sel.mode)
+                      SelectionActionBar(
+                        selection: _sel,
+                        shown: widget.source,
+                        playlist: widget.playlist,
+                      )
+                    else
+                      const MiniPlayer(),
+                  ],
                 ),
               ),
-              const MiniPlayer(),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -76,7 +116,12 @@ class SongListPage extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           const Spacer(),
-          if (playlist != null)
+          IconButton(
+            tooltip: context.tr('select'),
+            icon: const Icon(Icons.checklist_rounded, color: AppColors.textHi),
+            onPressed: _sel.enter,
+          ),
+          if (widget.playlist != null)
             PopupMenuButton<String>(
               color: AppColors.surface,
               icon: const Icon(
@@ -84,7 +129,7 @@ class SongListPage extends StatelessWidget {
                 color: AppColors.textHi,
               ),
               onSelected: (String v) async {
-                final UserPlaylist p = playlist!;
+                final UserPlaylist p = widget.playlist!;
                 if (v == 'rename') {
                   await renamePlaylistFlow(context, p);
                 } else if (v == 'delete') {
@@ -94,9 +139,15 @@ class SongListPage extends StatelessWidget {
                   }
                 }
               },
-              itemBuilder: (BuildContext c) => const <PopupMenuEntry<String>>[
-                PopupMenuItem<String>(value: 'rename', child: Text('重新命名')),
-                PopupMenuItem<String>(value: 'delete', child: Text('刪除播放清單')),
+              itemBuilder: (BuildContext c) => <PopupMenuEntry<String>>[
+                PopupMenuItem<String>(
+                  value: 'rename',
+                  child: Text(c.tr('rename')),
+                ),
+                PopupMenuItem<String>(
+                  value: 'delete',
+                  child: Text(c.tr('delete_playlist_menu')),
+                ),
               ],
             ),
         ],
@@ -105,6 +156,7 @@ class SongListPage extends StatelessWidget {
   }
 
   Widget _list(BuildContext context, List<SongModel> songs) {
+    final int? playingId = app.current?.id;
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 12),
       itemCount: songs.length + 1,
@@ -114,9 +166,20 @@ class SongListPage extends StatelessWidget {
         final SongModel s = songs[index];
         return SongRow(
           song: s,
-          playing: app.current?.id == s.id,
-          onTap: () => playFrom(context, songs, index),
-          onMore: () => showSongMenu(context, s, inPlaylist: playlist),
+          playing: playingId == s.id,
+          selecting: _sel.mode,
+          selected: _sel.isSelected(s.id),
+          onTap: () {
+            if (_sel.mode) {
+              _sel.toggle(s.id);
+            } else {
+              playFrom(context, songs, index);
+            }
+          },
+          onLongPress: () {
+            if (!_sel.mode) _sel.begin(s.id);
+          },
+          onMore: () => showSongMenu(context, s, inPlaylist: widget.playlist),
         );
       },
     );
@@ -128,20 +191,27 @@ class SongListPage extends StatelessWidget {
       ms += durationMs(s);
     }
     final int minutes = (ms / 60000).round();
-    final String info = minutes > 0
-        ? '${songs.length} 首歌 · $minutes 分鐘'
-        : '${songs.length} 首歌';
-    final String shownTitle = playlist != null ? playlist!.name : title;
+    String info = context.trn('n_songs', songs.length);
+    if (minutes > 0) {
+      final String mins = context.tr(
+        'n_minutes',
+        <String, String>{'m': minutes.toString()},
+      );
+      info = '$info · $mins';
+    }
+    final String shownTitle =
+        widget.playlist != null ? widget.playlist!.name : widget.title;
 
     Widget cover;
-    if (icon != null) {
+    if (widget.icon != null) {
       cover = IconCover(
         size: 128,
-        icon: icon!,
-        colors: iconColors ?? const <Color>[AppColors.violet, AppColors.pink],
+        icon: widget.icon!,
+        colors: widget.iconColors ??
+            const <Color>[AppColors.violet, AppColors.pink],
         radius: 26,
       );
-    } else if (!mosaic && songs.isNotEmpty) {
+    } else if (!widget.mosaic && songs.isNotEmpty) {
       cover = CoverArt(id: songs.first.id, size: 128, radius: 26);
     } else {
       cover = CoverMosaic(songs: songs, size: 128, radius: 26);
@@ -189,7 +259,8 @@ class SongListPage extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 36),
               child: Center(
                 child: Text(
-                  emptyText,
+                  widget.emptyText ?? context.tr('list_empty'),
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: AppColors.textLow,
                     fontSize: 14,
@@ -202,7 +273,7 @@ class SongListPage extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: GradientButton(
-                    label: '播放',
+                    label: context.tr('play'),
                     icon: Icons.play_arrow_rounded,
                     onTap: () => playFrom(context, songs, 0, shuffle: false),
                   ),
@@ -210,7 +281,7 @@ class SongListPage extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: GradientButton(
-                    label: '隨機播放',
+                    label: context.tr('shuffle'),
                     icon: Icons.shuffle_rounded,
                     filled: false,
                     onTap: () => playFrom(
@@ -242,11 +313,13 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final TextEditingController _controller = TextEditingController();
+  final SongSelection _sel = SongSelection();
   String _q = '';
 
   @override
   void dispose() {
     _controller.dispose();
+    _sel.dispose();
     super.dispose();
   }
 
@@ -259,117 +332,157 @@ class _SearchPageState extends State<SearchPage> {
     }).toList();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.base,
-      body: AuroraBackground(
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 6, 16, 6),
-                child: Row(
-                  children: <Widget>[
-                    IconButton(
-                      icon: const Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: AppColors.textHi,
-                        size: 20,
-                      ),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
-                    Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppColors.glass,
-                          borderRadius: BorderRadius.circular(26),
-                          border: Border.all(color: AppColors.line),
-                        ),
-                        child: TextField(
-                          controller: _controller,
-                          autofocus: true,
-                          textInputAction: TextInputAction.search,
-                          cursorColor: AppColors.pink,
-                          style: const TextStyle(
-                            color: AppColors.textHi,
-                            fontSize: 16,
+  Widget _searchBar(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 6, 16, 6),
+      child: Row(
+        children: <Widget>[
+          IconButton(
+            icon: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: AppColors.textHi,
+              size: 20,
+            ),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          Expanded(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.glass,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: AppColors.line),
+              ),
+              child: TextField(
+                controller: _controller,
+                autofocus: _q.isEmpty,
+                textInputAction: TextInputAction.search,
+                cursorColor: AppColors.pink,
+                style: const TextStyle(
+                  color: AppColors.textHi,
+                  fontSize: 16,
+                ),
+                decoration: InputDecoration(
+                  hintText: context.tr('search_hint'),
+                  hintStyle: const TextStyle(color: AppColors.textLow),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 13,
+                  ),
+                  suffixIcon: _q.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: AppColors.textMid,
                           ),
-                          decoration: InputDecoration(
-                            hintText: '搜尋歌曲、演出者、專輯',
-                            hintStyle: const TextStyle(color: AppColors.textLow),
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 13,
-                            ),
-                            suffixIcon: _q.isEmpty
-                                ? null
-                                : IconButton(
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      color: AppColors.textMid,
-                                    ),
-                                    onPressed: () {
-                                      _controller.clear();
-                                      setState(() {
-                                        _q = '';
-                                      });
-                                    },
-                                  ),
-                          ),
-                          onChanged: (String v) {
+                          onPressed: () {
+                            _controller.clear();
+                            _sel.exit();
                             setState(() {
-                              _q = v.trim().toLowerCase();
+                              _q = '';
                             });
                           },
                         ),
+                ),
+                onChanged: (String v) {
+                  _sel.exit();
+                  setState(() {
+                    _q = v.trim().toLowerCase();
+                  });
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _sel,
+      builder: (BuildContext context, Widget? child) {
+        return PopScope(
+          canPop: !_sel.mode,
+          onPopInvokedWithResult: (bool didPop, Object? result) {
+            if (!didPop) _sel.exit();
+          },
+          child: Scaffold(
+            backgroundColor: AppColors.base,
+            body: AuroraBackground(
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  children: <Widget>[
+                    if (_sel.mode)
+                      SelectionHeader(selection: _sel, shown: _results())
+                    else
+                      _searchBar(context),
+                    Expanded(
+                      key: const ValueKey<String>('search-body'),
+                      child: ListenableBuilder(
+                        listenable: app,
+                        builder: (BuildContext context, Widget? child) {
+                          return _body(context);
+                        },
                       ),
                     ),
+                    if (_sel.mode)
+                      SelectionActionBar(selection: _sel, shown: _results)
+                    else
+                      const MiniPlayer(),
                   ],
                 ),
               ),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: app,
-                  builder: (BuildContext context, Widget? child) {
-                    if (_q.isEmpty) {
-                      return const EmptyState(
-                        icon: Icons.search_rounded,
-                        title: '搜尋你的音樂',
-                        message: '輸入歌名、演出者或專輯名稱',
-                      );
-                    }
-                    final List<SongModel> results = _results();
-                    if (results.isEmpty) {
-                      return const EmptyState(
-                        icon: Icons.search_off_rounded,
-                        title: '找不到符合的歌曲',
-                        message: '換個關鍵字試試看',
-                      );
-                    }
-                    return ListView.builder(
-                      itemExtent: 68,
-                      itemCount: results.length,
-                      itemBuilder: (BuildContext context, int i) {
-                        final SongModel s = results[i];
-                        return SongRow(
-                          song: s,
-                          playing: app.current?.id == s.id,
-                          onTap: () => playFrom(context, results, i),
-                          onMore: () => showSongMenu(context, s),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-              const MiniPlayer(),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
+    );
+  }
+
+  Widget _body(BuildContext context) {
+    if (_q.isEmpty) {
+      return EmptyState(
+        icon: Icons.search_rounded,
+        title: context.tr('search_empty_title'),
+        message: context.tr('search_empty_msg'),
+      );
+    }
+    final List<SongModel> results = _results();
+    if (results.isEmpty) {
+      return EmptyState(
+        icon: Icons.search_off_rounded,
+        title: context.tr('search_none_title'),
+        message: context.tr('search_none_msg'),
+      );
+    }
+    final int? playingId = app.current?.id;
+    return ListView.builder(
+      itemExtent: 68,
+      itemCount: results.length,
+      itemBuilder: (BuildContext context, int i) {
+        final SongModel s = results[i];
+        return SongRow(
+          song: s,
+          playing: playingId == s.id,
+          selecting: _sel.mode,
+          selected: _sel.isSelected(s.id),
+          onTap: () {
+            if (_sel.mode) {
+              _sel.toggle(s.id);
+            } else {
+              playFrom(context, results, i);
+            }
+          },
+          onLongPress: () {
+            if (!_sel.mode) _sel.begin(s.id);
+          },
+          onMore: () => showSongMenu(context, s),
+        );
+      },
     );
   }
 }

@@ -1,19 +1,24 @@
-// 這個檔案管「彈出的東西」：提示訊息、輸入名稱的對話框、
-// 歌曲選單、加入播放清單、播放佇列、歌曲資訊。
-
-import 'dart:math';
+// 這個檔案管「彈出的東西」：提示訊息、輸入文字的對話框、
+// 歌曲選單、加入播放清單、歌曲資訊。
 
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
+import 'config.dart';
 import 'controller.dart';
+import 'i18n.dart';
 import 'theme.dart';
 
 void showToast(BuildContext context, String message) {
   if (!context.mounted) return;
   final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
+  // 首頁最下面多了一列「音樂／影片」切換，提示要再往上移一點，才不會蓋住迷你播放器。
+  final bool onHome =
+      kVideoEnabled && (ModalRoute.of(context)?.isFirst ?? false);
+  final double nav =
+      onHome ? 52.0 + MediaQuery.of(context).padding.bottom : 0.0;
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(
@@ -23,7 +28,7 @@ void showToast(BuildContext context, String message) {
         16.0,
         0.0,
         16.0,
-        app.current == null ? 16.0 : 104.0,
+        nav + (app.current == null ? 16.0 : 104.0),
       ),
       duration: const Duration(seconds: 2),
     ),
@@ -36,9 +41,12 @@ Future<String?> askText(
   required String title,
   String initial = '',
   String hint = '',
-  String okLabel = '確定',
+  String? okLabel,
+  TextInputType? keyboard,
+  int maxLength = 40,
 }) {
   final TextEditingController controller = TextEditingController(text: initial);
+  final String ok = okLabel ?? context.tr('ok');
   return showDialog<String>(
     context: context,
     builder: (BuildContext ctx) {
@@ -55,7 +63,8 @@ Future<String?> askText(
         content: TextField(
           controller: controller,
           autofocus: true,
-          maxLength: 40,
+          maxLength: maxLength,
+          keyboardType: keyboard,
           style: const TextStyle(color: AppColors.textHi),
           cursorColor: AppColors.pink,
           decoration: InputDecoration(
@@ -74,15 +83,15 @@ Future<String?> askText(
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text(
-              '取消',
-              style: TextStyle(color: AppColors.textMid),
+            child: Text(
+              ctx.tr('cancel'),
+              style: const TextStyle(color: AppColors.textMid),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text),
             child: Text(
-              okLabel,
+              ok,
               style: const TextStyle(
                 color: AppColors.pink,
                 fontWeight: FontWeight.w700,
@@ -98,10 +107,10 @@ Future<String?> askText(
 Future<void> renamePlaylistFlow(BuildContext context, UserPlaylist p) async {
   final String? name = await askText(
     context,
-    title: '重新命名',
+    title: context.tr('rename'),
     initial: p.name,
-    hint: '輸入名稱',
-    okLabel: '儲存',
+    hint: context.tr('name_hint'),
+    okLabel: context.tr('save'),
   );
   if (name == null || name.trim().isEmpty) return;
   app.renamePlaylist(p, name);
@@ -114,31 +123,31 @@ Future<bool> confirmDeletePlaylist(BuildContext context, UserPlaylist p) async {
     builder: (BuildContext ctx) {
       return AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text(
-          '刪除播放清單？',
-          style: TextStyle(
+        title: Text(
+          ctx.tr('delete_playlist_title'),
+          style: const TextStyle(
             color: AppColors.textHi,
             fontSize: 18,
             fontWeight: FontWeight.w700,
           ),
         ),
         content: Text(
-          '「${p.name}」會被刪除，裡面的歌曲檔案不會受到影響。',
+          ctx.tr('delete_playlist_msg', <String, String>{'name': p.name}),
           style: const TextStyle(color: AppColors.textMid),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text(
-              '取消',
-              style: TextStyle(color: AppColors.textMid),
+            child: Text(
+              ctx.tr('cancel'),
+              style: const TextStyle(color: AppColors.textMid),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              '刪除',
-              style: TextStyle(
+            child: Text(
+              ctx.tr('delete'),
+              style: const TextStyle(
                 color: AppColors.rose,
                 fontWeight: FontWeight.w700,
               ),
@@ -181,8 +190,8 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder) {
   );
 }
 
-class _SheetHandle extends StatelessWidget {
-  const _SheetHandle();
+class SheetHandle extends StatelessWidget {
+  const SheetHandle({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -200,8 +209,33 @@ class _SheetHandle extends StatelessWidget {
   }
 }
 
-class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({required this.song});
+/// 底部選單的標題。
+class SheetTitle extends StatelessWidget {
+  const SheetTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: AppColors.textHi,
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SheetSongHeader extends StatelessWidget {
+  const SheetSongHeader({super.key, required this.song});
 
   final SongModel song;
 
@@ -246,18 +280,21 @@ class _SheetHeader extends StatelessWidget {
   }
 }
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({
+class MenuRow extends StatelessWidget {
+  const MenuRow({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
     this.color,
+    this.trailing,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final Color? color;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -282,11 +319,44 @@ class _MenuRow extends StatelessWidget {
                 ),
               ),
             ),
+            if (trailing != null) trailing!,
           ],
         ),
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------------
+// 「播放下一首」和「加到佇列」
+// ---------------------------------------------------------------------
+
+/// 接在現在這首後面播。連按好幾次會依序排成下一首、下下一首…
+Future<void> queueNextFlow(BuildContext context, List<SongModel> songs) async {
+  if (songs.isEmpty) return;
+  final bool wasEmpty = !app.hasQueue;
+  final int n = await app.playNext(songs);
+  if (!context.mounted) return;
+  if (n == 0) {
+    showToast(context, context.tr('cant_play'));
+    return;
+  }
+  if (wasEmpty) return;
+  showToast(context, context.trn('toast_play_next', n));
+}
+
+/// 加到佇列最後面。
+Future<void> queueAddFlow(BuildContext context, List<SongModel> songs) async {
+  if (songs.isEmpty) return;
+  final bool wasEmpty = !app.hasQueue;
+  final int n = await app.addToQueue(songs);
+  if (!context.mounted) return;
+  if (n == 0) {
+    showToast(context, context.tr('cant_play'));
+    return;
+  }
+  if (wasEmpty) return;
+  showToast(context, context.trn('toast_added_queue', n));
 }
 
 // ---------------------------------------------------------------------
@@ -300,58 +370,83 @@ Future<void> showSongMenu(
 }) {
   final bool fav = app.isFav(song.id);
   return showAppSheet<void>(context, (BuildContext sheetContext) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        const _SheetHandle(),
-        _SheetHeader(song: song),
-        const Divider(height: 1, color: AppColors.line),
-        const SizedBox(height: 4),
-        _MenuRow(
-          icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          color: fav ? AppColors.pink : null,
-          label: fav ? '從我的最愛移除' : '加入我的最愛',
-          onTap: () {
-            app.toggleFav(song);
-            Navigator.of(sheetContext).pop();
-          },
-        ),
-        _MenuRow(
-          icon: Icons.playlist_add_rounded,
-          label: '加入播放清單',
-          onTap: () {
-            Navigator.of(sheetContext).pop();
-            showAddToPlaylist(context, song);
-          },
-        ),
-        if (inPlaylist != null)
-          _MenuRow(
-            icon: Icons.playlist_remove_rounded,
-            label: '從這個播放清單移除',
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SheetHandle(),
+          SheetSongHeader(song: song),
+          const Divider(height: 1, color: AppColors.line),
+          const SizedBox(height: 4),
+          MenuRow(
+            icon: Icons.playlist_play_rounded,
+            label: sheetContext.tr('menu_play_next'),
             onTap: () {
-              app.removeFromPlaylist(inPlaylist, song);
+              Navigator.of(sheetContext).pop();
+              queueNextFlow(context, <SongModel>[song]);
+            },
+          ),
+          MenuRow(
+            icon: Icons.queue_rounded,
+            label: sheetContext.tr('menu_add_queue'),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              queueAddFlow(context, <SongModel>[song]);
+            },
+          ),
+          MenuRow(
+            icon: Icons.playlist_add_rounded,
+            label: sheetContext.tr('menu_add_playlist'),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              showAddToPlaylist(context, <SongModel>[song]);
+            },
+          ),
+          MenuRow(
+            icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: fav ? AppColors.pink : null,
+            label: fav
+                ? sheetContext.tr('menu_fav_remove')
+                : sheetContext.tr('menu_fav_add'),
+            onTap: () {
+              app.toggleFav(song);
               Navigator.of(sheetContext).pop();
             },
           ),
-        _MenuRow(
-          icon: Icons.info_outline_rounded,
-          label: '歌曲資訊',
-          onTap: () {
-            Navigator.of(sheetContext).pop();
-            showSongInfo(context, song);
-          },
-        ),
-        const SizedBox(height: 8),
-      ],
+          if (inPlaylist != null)
+            MenuRow(
+              icon: Icons.playlist_remove_rounded,
+              label: sheetContext.tr('menu_remove_from_playlist'),
+              onTap: () {
+                app.removeFromPlaylist(inPlaylist, song);
+                Navigator.of(sheetContext).pop();
+              },
+            ),
+          MenuRow(
+            icon: Icons.info_outline_rounded,
+            label: sheetContext.tr('menu_song_info'),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              showSongInfo(context, song);
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
     );
   });
 }
 
 // ---------------------------------------------------------------------
-// 加入播放清單
+// 加入播放清單（可以一次加很多首）
 // ---------------------------------------------------------------------
 
-Future<void> showAddToPlaylist(BuildContext context, SongModel song) {
+Future<void> showAddToPlaylist(
+  BuildContext context,
+  List<SongModel> songs, {
+  VoidCallback? onDone,
+}) {
+  if (songs.isEmpty) return Future<void>.value();
   return showAppSheet<void>(context, (BuildContext sheetContext) {
     return ListenableBuilder(
       listenable: app,
@@ -363,37 +458,37 @@ Future<void> showAddToPlaylist(BuildContext context, SongModel song) {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const _SheetHandle(),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(22, 2, 22, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '加入播放清單',
-                    style: TextStyle(
-                      color: AppColors.textHi,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
+              const SheetHandle(),
+              SheetTitle(
+                songs.length > 1
+                    ? ctx.trn('add_n_to_playlist', songs.length)
+                    : ctx.tr('menu_add_playlist'),
               ),
-              _MenuRow(
+              MenuRow(
                 icon: Icons.add_rounded,
                 color: AppColors.violetSoft,
-                label: '建立新播放清單',
+                label: ctx.tr('new_playlist_menu'),
                 onTap: () async {
                   final String? name = await askText(
                     context,
-                    title: '新播放清單',
-                    hint: '輸入名稱',
-                    okLabel: '建立',
+                    title: ctx.tr('new_playlist_title'),
+                    hint: ctx.tr('name_hint'),
+                    okLabel: ctx.tr('create'),
                   );
                   if (name == null || name.trim().isEmpty) return;
                   final UserPlaylist created = app.createPlaylist(name);
-                  app.addToPlaylist(created, song);
+                  app.addSongsToPlaylist(created, songs);
                   if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-                  showToast(context, '已加入「${created.name}」');
+                  if (context.mounted) {
+                    showToast(
+                      context,
+                      context.tr(
+                        'toast_added_to',
+                        <String, String>{'name': created.name},
+                      ),
+                    );
+                  }
+                  if (onDone != null) onDone();
                 },
               ),
               Flexible(
@@ -403,18 +498,26 @@ Future<void> showAddToPlaylist(BuildContext context, SongModel song) {
                   itemCount: lists.length,
                   itemBuilder: (BuildContext c, int i) {
                     final UserPlaylist p = lists[i];
-                    return _MenuRow(
+                    return MenuRow(
                       icon: Icons.queue_music_rounded,
-                      label: '${p.name}（${p.songIds.length}）',
+                      label: '${p.name} (${p.songIds.length})',
                       onTap: () {
-                        final bool added = app.addToPlaylist(p, song);
+                        final int added = app.addSongsToPlaylist(p, songs);
                         Navigator.of(sheetContext).pop();
-                        showToast(
-                          context,
-                          added
-                              ? '已加入「${p.name}」'
-                              : '這首歌已經在「${p.name}」裡了',
-                        );
+                        final Map<String, String> args = <String, String>{
+                          'name': p.name,
+                          'n': added.toString(),
+                        };
+                        String msg;
+                        if (added == 0) {
+                          msg = context.tr('toast_already_in', args);
+                        } else if (added == 1) {
+                          msg = context.tr('toast_added_to', args);
+                        } else {
+                          msg = context.tr('toast_added_n_to', args);
+                        }
+                        showToast(context, msg);
+                        if (onDone != null) onDone();
                       },
                     );
                   },
@@ -427,154 +530,6 @@ Future<void> showAddToPlaylist(BuildContext context, SongModel song) {
       },
     );
   });
-}
-
-// ---------------------------------------------------------------------
-// 播放佇列
-// ---------------------------------------------------------------------
-
-Future<void> showQueueSheet(BuildContext context) {
-  return showAppSheet<void>(
-    context,
-    (BuildContext sheetContext) => const _QueueSheet(),
-  );
-}
-
-class _QueueSheet extends StatefulWidget {
-  const _QueueSheet();
-
-  @override
-  State<_QueueSheet> createState() => _QueueSheetState();
-}
-
-class _QueueSheetState extends State<_QueueSheet> {
-  static const double _row = 64;
-  late final ScrollController _scroll;
-
-  @override
-  void initState() {
-    super.initState();
-    final List<SongModel> q = app.queue;
-    final SongModel? cur = app.current;
-    int index = 0;
-    if (cur != null) {
-      index = q.indexWhere((SongModel s) => s.id == cur.id);
-      if (index < 0) index = 0;
-    }
-    _scroll = ScrollController(
-      initialScrollOffset: max(0.0, index * _row - _row * 2),
-    );
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final double h = MediaQuery.of(context).size.height * 0.68;
-    return SizedBox(
-      height: h,
-      child: Column(
-        children: <Widget>[
-          const _SheetHandle(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 2, 22, 8),
-            child: Row(
-              children: <Widget>[
-                const Text(
-                  '播放佇列',
-                  style: TextStyle(
-                    color: AppColors.textHi,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  '${app.queue.length} 首',
-                  style: const TextStyle(
-                    color: AppColors.textLow,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: app,
-              builder: (BuildContext ctx, Widget? child) {
-                final List<SongModel> q = app.queue;
-                final SongModel? cur = app.current;
-                return ListView.builder(
-                  controller: _scroll,
-                  itemExtent: _row,
-                  itemCount: q.length,
-                  itemBuilder: (BuildContext c, int i) {
-                    final SongModel s = q[i];
-                    final bool playing = cur != null && cur.id == s.id;
-                    return InkWell(
-                      onTap: () {
-                        app.jumpTo(i);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Row(
-                          children: <Widget>[
-                            CoverArt(id: s.id, size: 46, radius: 12),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    s.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: playing
-                                          ? AppColors.pink
-                                          : AppColors.textHi,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    artistOf(s),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppColors.textLow,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (playing)
-                              const Icon(
-                                Icons.graphic_eq_rounded,
-                                color: AppColors.pink,
-                                size: 22,
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ---------------------------------------------------------------------
@@ -607,9 +562,9 @@ Future<void> showSongInfo(BuildContext context, SongModel song) {
     builder: (BuildContext ctx) {
       return AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text(
-          '歌曲資訊',
-          style: TextStyle(
+        title: Text(
+          ctx.tr('menu_song_info'),
+          style: const TextStyle(
             color: AppColors.textHi,
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -620,23 +575,23 @@ Future<void> showSongInfo(BuildContext context, SongModel song) {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _infoLine('標題', song.title),
-              _infoLine('演出者', artistOf(song)),
-              _infoLine('專輯', albumOf(song)),
+              _infoLine(ctx.tr('info_title'), song.title),
+              _infoLine(ctx.tr('info_artist'), artistOf(song)),
+              _infoLine(ctx.tr('info_album'), albumOf(song)),
               _infoLine(
-                '長度',
+                ctx.tr('info_length'),
                 fmtDuration(Duration(milliseconds: durationMs(song))),
               ),
-              _infoLine('檔案位置', song.data),
+              _infoLine(ctx.tr('info_path'), song.data),
             ],
           ),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text(
-              '關閉',
-              style: TextStyle(
+            child: Text(
+              ctx.tr('close'),
+              style: const TextStyle(
                 color: AppColors.pink,
                 fontWeight: FontWeight.w700,
               ),

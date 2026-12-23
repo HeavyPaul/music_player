@@ -6,8 +6,13 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'i18n.dart';
+import 'lyrics_ui.dart';
+import 'queue_page.dart';
+import 'segment_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'util.dart';
 import 'widgets.dart';
 
 /// 從下方滑出全螢幕播放頁。
@@ -105,7 +110,7 @@ class MiniPlayer extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
                           Text(
-                            song.title,
+                            app.currentTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -175,8 +180,15 @@ class _MiniProgress extends StatelessWidget {
 // 全螢幕播放頁
 // =====================================================================
 
-class PlayerPage extends StatelessWidget {
+class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key});
+
+  @override
+  State<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<PlayerPage> {
+  bool _showLyrics = false;
 
   @override
   Widget build(BuildContext context) {
@@ -230,11 +242,11 @@ class PlayerPage extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
         ),
-        const Expanded(
+        Expanded(
           child: EmptyState(
             icon: Icons.music_note_rounded,
-            title: '還沒有播放任何歌曲',
-            message: '回到清單，點一首歌就會開始播放。',
+            title: context.tr('player_empty_title'),
+            message: context.tr('player_empty_msg'),
           ),
         ),
       ],
@@ -265,9 +277,9 @@ class PlayerPage extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const Text(
-                  '正在播放',
-                  style: TextStyle(
+                Text(
+                  context.tr('now_playing'),
+                  style: const TextStyle(
                     color: AppColors.textLow,
                     fontSize: 12,
                     letterSpacing: 1.2,
@@ -297,34 +309,102 @@ class PlayerPage extends StatelessWidget {
     );
   }
 
+  Widget _cover(SongModel song) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final double side = _fit(c.maxWidth - 56, c.maxHeight - 8);
+        return Center(
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 40,
+                  offset: Offset(0, 18),
+                ),
+              ],
+            ),
+            child: CoverArt(id: song.id, size: side, radius: 32),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _segmentBadge(BuildContext context) {
+    final AbSegment? seg = app.segment;
+    if (seg == null) return const SizedBox.shrink();
+    final String range = '${fmtMs(seg.startMs)} - ${fmtMs(seg.endMs)}';
+    final String mode =
+        seg.loop ? context.tr('seg_badge_loop') : context.tr('seg_badge_once');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 6),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0x33F472B6),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+          child: Row(
+            children: <Widget>[
+              const Icon(
+                Icons.content_cut_rounded,
+                color: AppColors.pink,
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$range · $mode',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.textHi,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: app.stopSegment,
+                child: const Padding(
+                  padding: EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.close_rounded,
+                    color: AppColors.textHi,
+                    size: 18,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _content(BuildContext context, SongModel song) {
+    String artistLine = artistOf(song);
+    if (app.currentIsClip) {
+      artistLine = '$artistLine · ${context.tr('clip_label')}';
+    }
     return Column(
       children: <Widget>[
         _topBar(context, song),
         Expanded(
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints c) {
-              final double side = _fit(c.maxWidth - 56, c.maxHeight - 8);
-              return Center(
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(32),
-                    boxShadow: const <BoxShadow>[
-                      BoxShadow(
-                        color: Color(0x66000000),
-                        blurRadius: 40,
-                        offset: Offset(0, 18),
-                      ),
-                    ],
-                  ),
-                  child: CoverArt(id: song.id, size: side, radius: 32),
-                ),
-              );
-            },
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            child: KeyedSubtree(
+              key: ValueKey<bool>(_showLyrics),
+              child: _showLyrics ? LyricsPanel(song: song) : _cover(song),
+            ),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 12, 0),
+          padding: const EdgeInsets.fromLTRB(28, 14, 12, 0),
           child: Row(
             children: <Widget>[
               Expanded(
@@ -332,7 +412,7 @@ class PlayerPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      song.title,
+                      app.currentTitle,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -343,7 +423,7 @@ class PlayerPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      artistOf(song),
+                      artistLine,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -358,29 +438,25 @@ class PlayerPage extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: SeekBar(),
         ),
+        _segmentBadge(context),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              StreamBuilder<bool>(
-                stream: app.player.shuffleModeEnabledStream,
-                builder: (BuildContext context, AsyncSnapshot<bool> snap) {
-                  final bool on = snap.data ?? false;
-                  return IconButton(
-                    iconSize: 26,
-                    icon: Icon(
-                      Icons.shuffle_rounded,
-                      color: on ? AppColors.pink : AppColors.textLow,
-                    ),
-                    onPressed: app.toggleShuffle,
-                  );
-                },
+              IconButton(
+                iconSize: 26,
+                tooltip: context.tr('shuffle'),
+                icon: Icon(
+                  Icons.shuffle_rounded,
+                  color: app.shuffleOn ? AppColors.pink : AppColors.textLow,
+                ),
+                onPressed: app.toggleShuffle,
               ),
               IconButton(
                 iconSize: 42,
@@ -405,6 +481,7 @@ class PlayerPage extends StatelessWidget {
                   final LoopMode mode = snap.data ?? LoopMode.off;
                   return IconButton(
                     iconSize: 26,
+                    tooltip: context.tr('repeat'),
                     icon: Icon(
                       mode == LoopMode.one
                           ? Icons.repeat_one_rounded
@@ -420,72 +497,89 @@ class PlayerPage extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 18),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            _ActionChip(
-              icon: Icons.playlist_add_rounded,
-              label: '加入清單',
-              onTap: () => showAddToPlaylist(context, song),
-            ),
-            const SizedBox(width: 12),
-            _ActionChip(
-              icon: Icons.queue_music_rounded,
-              label: '播放佇列',
-              onTap: () => showQueueSheet(context),
-            ),
-          ],
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: <Widget>[
+              _ChipButton(
+                icon: _showLyrics
+                    ? Icons.album_rounded
+                    : Icons.lyrics_outlined,
+                label: _showLyrics
+                    ? context.tr('chip_cover')
+                    : context.tr('chip_lyrics'),
+                highlighted: _showLyrics,
+                onTap: () {
+                  setState(() {
+                    _showLyrics = !_showLyrics;
+                  });
+                },
+              ),
+              _ChipButton(
+                icon: Icons.content_cut_rounded,
+                label: context.tr('chip_segment'),
+                highlighted: app.segment != null,
+                onTap: () => showSegmentSheet(context),
+              ),
+              _ChipButton(
+                icon: Icons.queue_music_rounded,
+                label: context.tr('chip_up_next'),
+                onTap: () => openQueue(context),
+              ),
+              _ChipButton(
+                icon: Icons.playlist_add_rounded,
+                label: context.tr('chip_playlist'),
+                onTap: () => showAddToPlaylist(context, <SongModel>[song]),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
       ],
     );
   }
 }
 
-class _ActionChip extends StatelessWidget {
-  const _ActionChip({
+class _ChipButton extends StatelessWidget {
+  const _ChipButton({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.highlighted = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
-    final BorderRadius br = BorderRadius.circular(22);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.glass,
-        borderRadius: br,
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: br,
-        child: InkWell(
-          borderRadius: br,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(icon, color: AppColors.textHi, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: AppColors.textHi,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
+    final Color c = highlighted ? AppColors.pink : AppColors.textHi;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, color: c, size: 24),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: highlighted ? AppColors.pink : AppColors.textMid,
+                  fontSize: 11.5,
+                  fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -573,7 +667,7 @@ class _SeekBarState extends State<SeekBar> {
                 ],
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
           ],
         );
       },

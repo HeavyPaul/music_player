@@ -5,22 +5,40 @@ import re
 import shutil
 import subprocess
 
-# 手機桌面上顯示的 App 名稱。改名時，lib/theme.dart 裡的 kAppName 也要一起改。
-APP_NAME = "Lumivox"
+# 手機桌面上顯示的 App 名稱（太長會被桌面截斷，所以用短名字）。
+# 改名時，lib/theme.dart 裡的 kAppName 也要一起改。
+APP_NAME = "Soundlight"
 
 HERE = pathlib.Path(__file__).resolve().parent
 root = pathlib.Path("android")
+
+# 這一版有沒有「影片」功能？看 pubspec.yaml 有沒有 video_player。
+# 精簡版（lite）沒有它，就不放任何影片相關的原生程式。
+_pubspec = pathlib.Path("pubspec.yaml").read_text(encoding="utf-8")
+VIDEO = re.search(r"^\s*video_player\s*:", _pubspec, re.M) is not None
+print("video feature:", "ON" if VIDEO else "off (lite build)")
 
 # ---- AndroidManifest.xml: music permissions and the audio service ----
 manifest = root / "app/src/main/AndroidManifest.xml"
 text = manifest.read_text(encoding="utf-8")
 
-permissions = """    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-    <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-"""
+# (權限名稱, 額外屬性)。每一個都單獨檢查，已經有的就不重複加。
+WANTED_PERMISSIONS = [
+    ("INTERNET", ""),  # 上網找歌詞
+    ("ACCESS_NETWORK_STATE", ""),
+    ("READ_MEDIA_AUDIO", ""),
+    ("READ_EXTERNAL_STORAGE", ' android:maxSdkVersion="32"'),
+    ("WAKE_LOCK", ""),
+    ("FOREGROUND_SERVICE", ""),
+    ("FOREGROUND_SERVICE_MEDIA_PLAYBACK", ""),
+]
+if VIDEO:
+    WANTED_PERMISSIONS.append(("READ_MEDIA_VIDEO", ""))
+
+permissions = ""
+for _name, _extra in WANTED_PERMISSIONS:
+    if f'android.permission.{_name}"' not in text:
+        permissions += f'    <uses-permission android:name="android.permission.{_name}"{_extra}/>\n'
 
 app_children = """
         <service android:name="com.ryanheise.audioservice.AudioService"
@@ -38,8 +56,9 @@ app_children = """
         </receiver>
 """
 
-if "READ_MEDIA_AUDIO" not in text:
+if permissions:
     text = text.replace("<application", permissions + "    <application", 1)
+if "com.ryanheise.audioservice.AudioService" not in text:
     text = re.sub(r"(<application[^>]*>)", lambda m: m.group(1) + app_children, text, count=1)
 
 # App name shown under the icon on the home screen (first android:label is <application>).
@@ -47,24 +66,68 @@ text, n_label = re.subn(r'android:label="[^"]*"', f'android:label="{APP_NAME}"',
 print("app label set to", APP_NAME if n_label else "(label not found!)")
 manifest.write_text(text, encoding="utf-8")
 
-# ---- MainActivity -> AudioServiceActivity ----
+# ---- MainActivity -> AudioServiceActivity (+ video helper channel) ----
+main_pkg = None
 for f in root.glob("app/src/main/**/MainActivity.*"):
     src = f.read_text(encoding="utf-8")
     pkg = re.search(r"^package\s+([\w.]+)", src, re.M).group(1)
+    main_pkg = pkg
     if f.suffix == ".kt":
-        f.write_text(
-            f"package {pkg}\n\n"
-            "import com.ryanheise.audioservice.AudioServiceActivity\n\n"
-            "class MainActivity : AudioServiceActivity()\n",
-            encoding="utf-8",
-        )
+        if VIDEO:
+            f.write_text(
+                f"package {pkg}\n\n"
+                "import com.ryanheise.audioservice.AudioServiceActivity\n"
+                "import io.flutter.embedding.engine.FlutterEngine\n\n"
+                "class MainActivity : AudioServiceActivity() {\n"
+                "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
+                "        super.configureFlutterEngine(flutterEngine)\n"
+                "        MediaChannel.register(flutterEngine, this)\n"
+                "    }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+        else:
+            f.write_text(
+                f"package {pkg}\n\n"
+                "import com.ryanheise.audioservice.AudioServiceActivity\n\n"
+                "class MainActivity : AudioServiceActivity()\n",
+                encoding="utf-8",
+            )
     elif f.suffix == ".java":
-        f.write_text(
-            f"package {pkg};\n\n"
-            "import com.ryanheise.audioservice.AudioServiceActivity;\n\n"
-            "public class MainActivity extends AudioServiceActivity {}\n",
-            encoding="utf-8",
-        )
+        if VIDEO:
+            f.write_text(
+                f"package {pkg};\n\n"
+                "import androidx.annotation.NonNull;\n"
+                "import com.ryanheise.audioservice.AudioServiceActivity;\n"
+                "import io.flutter.embedding.engine.FlutterEngine;\n\n"
+                "public class MainActivity extends AudioServiceActivity {\n"
+                "    @Override\n"
+                "    public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {\n"
+                "        super.configureFlutterEngine(flutterEngine);\n"
+                "        MediaChannel.register(flutterEngine, this);\n"
+                "    }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+        else:
+            f.write_text(
+                f"package {pkg};\n\n"
+                "import com.ryanheise.audioservice.AudioServiceActivity;\n\n"
+                "public class MainActivity extends AudioServiceActivity {}\n",
+                encoding="utf-8",
+            )
+
+if VIDEO:
+    if main_pkg is None:
+        raise SystemExit("MainActivity not found - cannot install the video helper")
+    tmpl = HERE / "android_native" / "MediaChannel.java.tmpl"
+    java_dir = root / "app/src/main/java" / main_pkg.replace(".", "/")
+    java_dir.mkdir(parents=True, exist_ok=True)
+    (java_dir / "MediaChannel.java").write_text(
+        tmpl.read_text(encoding="utf-8").replace("__PACKAGE__", main_pkg),
+        encoding="utf-8",
+    )
+    print("video helper installed:", java_dir / "MediaChannel.java")
 
 # ---- App icon (own artwork; adaptive icon for Android 8+, plain PNG for older) ----
 icons = HERE / "icons"
@@ -122,7 +185,13 @@ for name in ("build.gradle.kts", "build.gradle"):
     if not g.exists():
         continue
     s = g.read_text(encoding="utf-8")
-    s = re.sub(r"minSdk(?:Version)?\s*=?\s*flutter\.minSdkVersion", "minSdk = 23", s)
+    # 影片播放器需要 Android 7.0（API 24）以上。Flutter 預設更高的話就維持預設。
+    if name.endswith(".kts"):
+        min_line = "minSdk = maxOf(flutter.minSdkVersion, 24)"
+    else:
+        min_line = "minSdkVersion Math.max(flutter.minSdkVersion, 24)"
+    s, n_min = re.subn(r"minSdk(?:Version)?\s*=?\s*flutter\.minSdkVersion", min_line, s)
+    print("minSdk line patched:" if n_min else "WARNING: minSdk line not found in", g)
 
     lint = "\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }"
     s, n = re.subn(r"(\n\s*android\s*\{)", lambda x: x.group(1) + lint, s, count=1)

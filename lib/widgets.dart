@@ -6,6 +6,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'i18n.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -17,8 +18,8 @@ Future<void> playFrom(
   bool? shuffle,
 }) async {
   final bool ok = await app.playQueue(list, index, shuffle: shuffle);
-  if (!ok) {
-    showToast(context, '無法播放這首歌，檔案可能已被移除');
+  if (!ok && context.mounted) {
+    showToast(context, context.tr('cant_play'));
   }
 }
 
@@ -29,13 +30,21 @@ class SongRow extends StatelessWidget {
     required this.song,
     required this.onTap,
     this.onMore,
+    this.onLongPress,
     this.playing = false,
+    this.selecting = false,
+    this.selected = false,
   });
 
   final SongModel song;
   final VoidCallback onTap;
   final VoidCallback? onMore;
+  final VoidCallback? onLongPress;
   final bool playing;
+
+  /// true＝正在多選模式（右邊顯示打勾圓圈，不顯示「⋮」）。
+  final bool selecting;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -47,9 +56,10 @@ class SongRow extends StatelessWidget {
     return SizedBox(
       height: 68,
       child: Material(
-        color: Colors.transparent,
+        color: selected ? AppColors.glass : Colors.transparent,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
             child: Row(
@@ -84,7 +94,7 @@ class SongRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (playing)
+                if (playing && !selecting)
                   const Padding(
                     padding: EdgeInsets.only(right: 2),
                     child: Icon(
@@ -93,13 +103,25 @@ class SongRow extends StatelessWidget {
                       size: 22,
                     ),
                   ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.more_vert_rounded,
-                    color: AppColors.textLow,
+                if (selecting)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 14, left: 8),
+                    child: Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: selected ? AppColors.pink : AppColors.textLow,
+                      size: 26,
+                    ),
+                  )
+                else
+                  IconButton(
+                    icon: const Icon(
+                      Icons.more_vert_rounded,
+                      color: AppColors.textLow,
+                    ),
+                    onPressed: onMore,
                   ),
-                  onPressed: onMore,
-                ),
               ],
             ),
           ),
@@ -257,12 +279,16 @@ class GradientButton extends StatelessWidget {
               children: <Widget>[
                 Icon(icon, color: Colors.white, size: 22),
                 const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -377,7 +403,7 @@ class FavButton extends StatelessWidget {
         final bool fav = app.isFav(song.id);
         return IconButton(
           iconSize: size,
-          tooltip: fav ? '從我的最愛移除' : '加入我的最愛',
+          tooltip: fav ? context.tr('menu_fav_remove') : context.tr('menu_fav_add'),
           icon: Icon(
             fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             color: fav ? AppColors.pink : AppColors.textMid,

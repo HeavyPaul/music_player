@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 
 /// 暫定的 App 名稱。上架前請先在 Google Play 搜尋、查商標，確認沒有撞名再改。
 /// 改名要同時改兩個地方：這一行，以及 tools/patch_android.py 最上面的 APP_NAME。
-const String kAppName = 'Lumivox';
-const String kAppVersion = '1.1.0';
+const String kAppName = 'Soundlight';
+
+/// 完整名稱（桌面圖示下面、工作切換畫面顯示的名字）。
+const String kAppFullName = 'Music Player - Soundlight';
+const String kAppVersion = '1.2.0';
 
 class AppColors {
   AppColors._();

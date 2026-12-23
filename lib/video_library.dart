@@ -1,0 +1,218 @@
+// 這個檔案管「手機裡的影片清單」。
+// 影片清單和縮圖是跟 Android 系統的媒體庫要的（原生程式在 android 資料夾，
+// 由 tools/patch_android.py 自動放進去），所以這裡用一條「管道」（MethodChannel）跟它說話。
+
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+enum VideoSort { added, title, duration, size }
+
+class VideoItem {
+  const VideoItem({
+    required this.id,
+    required this.title,
+    required this.durationMs,
+    required this.sizeBytes,
+    required this.width,
+    required this.height,
+    required this.addedSec,
+    required this.folder,
+    required this.path,
+  });
+
+  final int id;
+  final String title;
+  final int durationMs;
+  final int sizeBytes;
+  final int width;
+  final int height;
+  final int addedSec;
+  final String folder;
+  final String path;
+
+  /// 系統媒體庫給每部影片的網址，播放器用它開檔案。
+  String get uri => 'content://media/external/video/media/$id';
+}
+
+final VideoLibrary videos = VideoLibrary();
+
+class VideoLibrary extends ChangeNotifier {
+  static const MethodChannel _ch = MethodChannel('soundlight/media');
+
+  bool loading = false;
+  bool denied = false;
+  bool loaded = false;
+  String? error;
+  List<VideoItem> items = <VideoItem>[];
+  VideoSort sortMode = VideoSort.added;
+
+  final Map<String, Uint8List?> _thumbs = <String, Uint8List?>{};
+  final Map<String, Future<Uint8List?>> _pending =
+      <String, Future<Uint8List?>>{};
+
+  int _int(dynamic v) => v is num ? v.toInt() : 0;
+
+  String _str(dynamic v) => v == null ? '' : v.toString();
+
+  Future<List<VideoItem>> _query() async {
+    final List<dynamic>? raw =
+        await _ch.invokeMethod<List<dynamic>>('listVideos');
+    final List<VideoItem> out = <VideoItem>[];
+    if (raw == null) return out;
+    for (final dynamic e in raw) {
+      if (e is! Map) continue;
+      final int id = _int(e['id']);
+      if (id <= 0) continue;
+      out.add(
+        VideoItem(
+          id: id,
+          title: _str(e['title']),
+          durationMs: _int(e['duration']),
+          sizeBytes: _int(e['size']),
+          width: _int(e['width']),
+          height: _int(e['height']),
+          addedSec: _int(e['added']),
+          folder: _str(e['folder']),
+          path: _str(e['path']),
+        ),
+      );
+    }
+    return out;
+  }
+
+  Future<void> load({bool silent = false}) async {
+    if (loading) return;
+    loading = true;
+    if (!silent) {
+      denied = false;
+      error = null;
+      notifyListeners();
+    }
+    try {
+      // Android 13 以上用「影片」權限，舊版本用儲存空間權限。
+      PermissionStatus status = await Permission.videos.request();
+      if (!status.isGranted) {
+        status = await Permission.storage.request();
+      }
+      if (!status.isGranted) {
+        loading = false;
+        denied = true;
+        notifyListeners();
+        return;
+      }
+      List<VideoItem> list;
+      try {
+        list = await _query();
+      } on PlatformException catch (e) {
+        if (e.code != 'permission') rethrow;
+        // 舊版 Android：影片權限不適用，改要儲存空間權限再試一次。
+        final PermissionStatus s2 = await Permission.storage.request();
+        if (!s2.isGranted) {
+          loading = false;
+          denied = true;
+          notifyListeners();
+          return;
+        }
+        list = await _query();
+      }
+      items = list;
+      _applySort();
+      loaded = true;
+      denied = false;
+      error = null;
+    } catch (e) {
+      error = '$e';
+    }
+    loading = false;
+    notifyListeners();
+  }
+
+  void setSort(VideoSort mode) {
+    sortMode = mode;
+    _applySort();
+    notifyListeners();
+  }
+
+  void _applySort() {
+    final List<VideoItem> list = List<VideoItem>.of(items);
+    switch (sortMode) {
+      case VideoSort.added:
+        list.sort((VideoItem a, VideoItem b) => b.addedSec.compareTo(a.addedSec));
+        break;
+      case VideoSort.title:
+        list.sort(
+          (VideoItem a, VideoItem b) =>
+              a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+        break;
+      case VideoSort.duration:
+        list.sort(
+          (VideoItem a, VideoItem b) => b.durationMs.compareTo(a.durationMs),
+        );
+        break;
+      case VideoSort.size:
+        list.sort(
+          (VideoItem a, VideoItem b) => b.sizeBytes.compareTo(a.sizeBytes),
+        );
+        break;
+    }
+    items = list;
+  }
+
+  /// 影片縮圖（JPEG）。拿不到就是 null。
+  Future<Uint8List?> thumb(int id, int w, int h) {
+    final String key = '${id}_${w}x$h';
+    if (_thumbs.containsKey(key)) {
+      return Future<Uint8List?>.value(_thumbs[key]);
+    }
+    final Future<Uint8List?>? running = _pending[key];
+    if (running != null) return running;
+    final Future<Uint8List?> job = _loadThumb(key, id, w, h);
+    _pending[key] = job;
+    return job;
+  }
+
+  Uint8List? peekThumb(int id, int w, int h) => _thumbs['${id}_${w}x$h'];
+
+  Future<Uint8List?> _loadThumb(String key, int id, int w, int h) async {
+    Uint8List? bytes;
+    try {
+      bytes = await _ch.invokeMethod<Uint8List>(
+        'thumb',
+        <String, dynamic>{'id': id, 'w': w, 'h': h},
+      );
+      if (bytes != null && bytes.isEmpty) bytes = null;
+    } catch (_) {
+      bytes = null;
+    }
+    if (_thumbs.length > 240) _thumbs.clear();
+    _thumbs[key] = bytes;
+    _pending.remove(key);
+    return bytes;
+  }
+
+  /// 看影片時讓螢幕不要自動變暗。
+  Future<void> keepScreenOn(bool on) async {
+    try {
+      await _ch.invokeMethod<void>('keepScreenOn', <String, dynamic>{'on': on});
+    } catch (_) {
+      // 不支援就算了，只是螢幕可能會自己變暗。
+    }
+  }
+}
+
+String fmtBytes(int bytes) {
+  if (bytes <= 0) return '';
+  const List<String> units = <String>['B', 'KB', 'MB', 'GB'];
+  double v = bytes.toDouble();
+  int u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u += 1;
+  }
+  final String text = u >= 2 ? v.toStringAsFixed(1) : v.toStringAsFixed(0);
+  return '$text ${units[u]}';
+}

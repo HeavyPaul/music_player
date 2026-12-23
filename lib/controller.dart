@@ -1,8 +1,9 @@
-// 這個檔案管「資料和動作」：歌曲清單、我的最愛、播放清單、播放紀錄，還有播放器本身。
+// 這個檔案管「資料和動作」：歌曲清單、我的最愛、播放清單、播放佇列、片段，還有播放器本身。
 // 畫面只負責顯示；需要資料或要做事情時，都來找下面的 app。
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
@@ -11,17 +12,24 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'i18n.dart';
+import 'queue_model.dart';
+
 enum SongSort { title, artist, added }
 
 String artistOf(SongModel s) {
   final String? a = s.artist;
-  if (a == null || a.isEmpty || a == '<unknown>') return '未知演出者';
+  if (a == null || a.isEmpty || a == '<unknown>') {
+    return trNow('unknown_artist');
+  }
   return a;
 }
 
 String albumOf(SongModel s) {
   final String? a = s.album;
-  if (a == null || a.isEmpty || a == '<unknown>') return '未知專輯';
+  if (a == null || a.isEmpty || a == '<unknown>') {
+    return trNow('unknown_album');
+  }
   return a;
 }
 
@@ -71,12 +79,75 @@ class LibGroup {
   final List<SongModel> songs;
 }
 
+/// 使用者存下來的「片段」：某首歌的第幾秒到第幾秒。
+class SavedClip {
+  SavedClip({
+    required this.id,
+    required this.songId,
+    required this.name,
+    required this.startMs,
+    required this.endMs,
+  });
+
+  final String id;
+  final int songId;
+  String name;
+  final int startMs;
+  final int endMs;
+
+  int get lengthMs => endMs - startMs;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'song': songId,
+        'name': name,
+        'start': startMs,
+        'end': endMs,
+      };
+
+  static SavedClip? fromJson(Map<String, dynamic> j) {
+    final dynamic song = j['song'];
+    final dynamic start = j['start'];
+    final dynamic end = j['end'];
+    if (song is! num || start is! num || end is! num) return null;
+    final int s = start.toInt();
+    final int e = end.toInt();
+    if (s < 0 || e <= s) return null;
+    return SavedClip(
+      id: (j['id'] ?? '').toString(),
+      songId: song.toInt(),
+      name: (j['name'] ?? '').toString(),
+      startMs: s,
+      endMs: e,
+    );
+  }
+}
+
+/// 現在這首歌正在進行的「只聽這一段」。
+class AbSegment {
+  const AbSegment({
+    required this.uid,
+    required this.startMs,
+    required this.endMs,
+    required this.loop,
+  });
+
+  /// 套用在佇列裡的哪一格。換歌時就會自動取消。
+  final int uid;
+  final int startMs;
+  final int endMs;
+
+  /// true＝一直重複這一段；false＝這一段播完就接下一首。
+  final bool loop;
+}
+
 /// 整個 App 共用同一個控制器。
 final AppController app = AppController();
 
 class AppController extends ChangeNotifier {
   final AudioPlayer player = AudioPlayer();
   final OnAudioQuery _query = OnAudioQuery();
+  final Random _rnd = Random();
   bool _started = false;
 
   // ---- 音樂庫 ----
@@ -91,19 +162,27 @@ class AppController extends ChangeNotifier {
   SongSort sortMode = SongSort.title;
   final Map<int, SongModel> _byId = <int, SongModel>{};
 
+  /// 看過的所有歌（不會清掉），讓佇列裡的歌隨時都找得到資料。
+  final Map<int, SongModel> _known = <int, SongModel>{};
+
   // ---- 使用者資料（存在手機裡）----
   final List<int> _favOrder = <int>[];
   final Set<int> _favSet = <int>{};
   final Map<int, int> _counts = <int, int>{};
   final List<int> _recent = <int>[];
   final List<UserPlaylist> playlists = <UserPlaylist>[];
+  final List<SavedClip> clips = <SavedClip>[];
 
   // ---- 播放狀態 ----
-  List<SongModel> _queue = <SongModel>[];
+  final QueueModel _q = QueueModel();
+  ConcatenatingAudioSource? _src;
+  Future<void> _chain = Future<void>.value();
   SongModel? current;
   int? _lastRecordedId;
-
-  List<SongModel> get queue => _queue;
+  bool shuffleOn = false;
+  AbSegment? segment;
+  StreamSubscription<Duration>? _segSub;
+  int _segSeekAt = 0;
 
   // =====================================================================
   // 啟動
@@ -114,8 +193,23 @@ class AppController extends ChangeNotifier {
     _started = true;
     player.sequenceStateStream.listen(_onSequence);
     await _loadPrefs();
+    try {
+      await player.setLoopMode(_savedLoop);
+    } catch (_) {
+      // 設定失敗就維持不重複。
+    }
     notifyListeners();
     await loadLibrary();
+  }
+
+  LoopMode _savedLoop = LoopMode.off;
+
+  /// 讓所有聽著 app 的畫面重新整理一次（例如換語言之後）。
+  void refresh() {
+    if (songs.isNotEmpty) {
+      _rebuildDerived();
+    }
+    notifyListeners();
   }
 
   Future<void> _loadPrefs() async {
@@ -159,9 +253,29 @@ class AppController extends ChangeNotifier {
         }
       }
 
+      final String? cl = p.getString('clips');
+      if (cl != null && cl.isNotEmpty) {
+        final dynamic decoded = jsonDecode(cl);
+        if (decoded is List) {
+          for (final dynamic item in decoded) {
+            if (item is Map) {
+              final SavedClip? c =
+                  SavedClip.fromJson(Map<String, dynamic>.from(item));
+              if (c != null) clips.add(c);
+            }
+          }
+        }
+      }
+
       final int? sortIdx = p.getInt('sort');
       if (sortIdx != null && sortIdx >= 0 && sortIdx < SongSort.values.length) {
         sortMode = SongSort.values[sortIdx];
+      }
+
+      shuffleOn = p.getBool('shuffle') ?? false;
+      final int? loopIdx = p.getInt('loop');
+      if (loopIdx != null && loopIdx >= 0 && loopIdx < LoopMode.values.length) {
+        _savedLoop = LoopMode.values[loopIdx];
       }
     } catch (_) {
       // 讀不到就當作第一次使用，不影響播放。
@@ -188,7 +302,13 @@ class AppController extends ChangeNotifier {
         'playlists',
         jsonEncode(playlists.map((UserPlaylist e) => e.toJson()).toList()),
       );
+      await p.setString(
+        'clips',
+        jsonEncode(clips.map((SavedClip e) => e.toJson()).toList()),
+      );
       await p.setInt('sort', sortMode.index);
+      await p.setBool('shuffle', shuffleOn);
+      await p.setInt('loop', player.loopMode.index);
     } catch (_) {
       // 存不到就算了，下次再存。
     }
@@ -228,6 +348,7 @@ class AppController extends ChangeNotifier {
       _byId.clear();
       for (final SongModel s in songs) {
         _byId[s.id] = s;
+        _known[s.id] = s;
       }
       _rebuildDerived();
       loading = false;
@@ -343,6 +464,9 @@ class AppController extends ChangeNotifier {
     return dir.substring(i + 1);
   }
 
+  /// 用編號找歌（音樂庫裡或曾經播放過的都找得到）。
+  SongModel? songById(int id) => _byId[id] ?? _known[id];
+
   // =====================================================================
   // 我的最愛、最近播放、最常播放、最近新增
   // =====================================================================
@@ -386,6 +510,22 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
     unawaited(_save());
+  }
+
+  /// 一次把很多首加進我的最愛，回傳新加了幾首。
+  int addFavourites(List<SongModel> list) {
+    int added = 0;
+    for (final SongModel s in list) {
+      if (_favSet.add(s.id)) {
+        _favOrder.insert(0, s.id);
+        added += 1;
+      }
+    }
+    if (added > 0) {
+      notifyListeners();
+      unawaited(_save());
+    }
+    return added;
   }
 
   void _recordPlay(SongModel s) {
@@ -440,26 +580,316 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
+  /// 一次加很多首，回傳新加了幾首（本來就在清單裡的不重複加）。
+  int addSongsToPlaylist(UserPlaylist p, List<SongModel> list) {
+    int added = 0;
+    for (final SongModel s in list) {
+      if (!p.songIds.contains(s.id)) {
+        p.songIds.add(s.id);
+        added += 1;
+      }
+    }
+    if (added > 0) {
+      notifyListeners();
+      unawaited(_save());
+    }
+    return added;
+  }
+
   void removeFromPlaylist(UserPlaylist p, SongModel s) {
     p.songIds.remove(s.id);
     notifyListeners();
     unawaited(_save());
   }
 
+  void removeSongsFromPlaylist(UserPlaylist p, List<SongModel> list) {
+    for (final SongModel s in list) {
+      p.songIds.remove(s.id);
+    }
+    notifyListeners();
+    unawaited(_save());
+  }
+
   // =====================================================================
-  // 播放
+  // 片段（存下來的「第幾秒到第幾秒」）
   // =====================================================================
+
+  SavedClip addClip({
+    required int songId,
+    required String name,
+    required int startMs,
+    required int endMs,
+  }) {
+    final SavedClip c = SavedClip(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      songId: songId,
+      name: name.trim(),
+      startMs: startMs,
+      endMs: endMs,
+    );
+    clips.insert(0, c);
+    notifyListeners();
+    unawaited(_save());
+    return c;
+  }
+
+  void renameClip(SavedClip c, String name) {
+    final String n = name.trim();
+    if (n.isEmpty) return;
+    c.name = n;
+    notifyListeners();
+    unawaited(_save());
+  }
+
+  void deleteClip(SavedClip c) {
+    clips.remove(c);
+    notifyListeners();
+    unawaited(_save());
+  }
+
+  // =====================================================================
+  // 播放佇列（誰排在第幾個，由 queue_model.dart 決定；這裡負責讓播放器照做）
+  // =====================================================================
+
+  QEntry? get currentEntry {
+    final int i = _q.curIndex;
+    if (i < 0 || i >= _q.entries.length) return null;
+    return _q.entries[i];
+  }
+
+  /// 還沒播的部分（不含現在這首），照真正會播的順序。
+  List<QEntry> get upcoming => _q.upcoming();
+
+  bool get hasQueue => _src != null && _q.entries.isNotEmpty;
+
+  /// 現在這格是片段時，播放器的時間要加上這個數字才是歌曲本身的時間。
+  int get positionOffsetMs {
+    final QEntry? e = currentEntry;
+    if (e != null && e.isClip) return e.clipStartMs;
+    return 0;
+  }
+
+  /// 現在這首要顯示的標題（如果是片段，就用片段的名字）。
+  String get currentTitle {
+    final SongModel? s = current;
+    if (s == null) return '';
+    final QEntry? e = currentEntry;
+    if (e != null && e.songId == s.id) return entryTitle(e);
+    return s.title;
+  }
+
+  /// 佇列裡一格要顯示的標題（片段用片段的名字）。
+  String entryTitle(QEntry e) {
+    if (e.isClip && e.label.isNotEmpty) return e.label;
+    final SongModel? s = songById(e.songId);
+    return s == null ? '' : s.title;
+  }
+
+  void _remember(List<SongModel> list) {
+    for (final SongModel s in list) {
+      if (s.uri != null) _known[s.id] = s;
+    }
+  }
+
+  int _upBase() {
+    final int ci = _q.curIndex;
+    return ci < 0 ? 0 : ci + 1;
+  }
+
+  /// 讓所有「排隊」的工作一個接一個做，不會互相打架。
+  Future<void> _enqueue(Future<void> Function() job) {
+    final Future<void> next = _chain.then((_) async {
+      try {
+        await job();
+      } catch (_) {
+        // 一個工作失敗，不要讓後面的工作也跟著卡住。
+      }
+    });
+    _chain = next;
+    return next;
+  }
+
+  void _changed() {
+    notifyListeners();
+    unawaited(_enqueue(_syncNow));
+  }
+
+  int _uidOfTag(MediaItem tag) {
+    final Map<String, dynamic>? ex = tag.extras;
+    if (ex == null) return -1;
+    final dynamic raw = ex['uid'];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return -1;
+  }
+
+  AudioSource _buildSource(QEntry e) {
+    final SongModel s = _known[e.songId]!;
+    final bool clip = e.isClip;
+    final MediaItem tag = MediaItem(
+      id: s.id.toString(),
+      title: (clip && e.label.isNotEmpty) ? e.label : s.title,
+      artist: artistOf(s),
+      album: clip ? s.title : s.album,
+      extras: <String, dynamic>{'uid': e.uid},
+    );
+    final UriAudioSource base = AudioSource.uri(Uri.parse(s.uri!), tag: tag);
+    if (!clip) return base;
+    return ClippingAudioSource(
+      child: base,
+      start: Duration(milliseconds: e.clipStartMs),
+      end: Duration(milliseconds: e.clipEndMs),
+      tag: tag,
+    );
+  }
+
+  List<int> _haveUids(ConcatenatingAudioSource src) {
+    final List<int> out = <int>[];
+    for (final AudioSource c in src.children) {
+      int uid = -1;
+      if (c is IndexedAudioSource) {
+        final Object? tag = c.tag;
+        if (tag is MediaItem) uid = _uidOfTag(tag);
+      }
+      out.add(uid);
+    }
+    return out;
+  }
+
+  /// 讓播放器裡的清單跟佇列模型一模一樣。
+  /// 做法是「比較再補差異」，所以重複執行也不會有問題。
+  Future<void> _syncNow() async {
+    final ConcatenatingAudioSource? src = _src;
+    if (src == null) return;
+
+    // 找不到資料的歌（不應該發生）先從模型拿掉，免得卡住。
+    for (int i = _q.entries.length - 1; i >= 0; i--) {
+      final QEntry e = _q.entries[i];
+      if (e.uid == _q.curUid) continue;
+      final SongModel? s = _known[e.songId];
+      if (s == null || s.uri == null) {
+        _q.entries.removeAt(i);
+      }
+    }
+
+    final List<QEntry> want = List<QEntry>.of(_q.entries);
+    final Set<int> wantSet = <int>{};
+    for (final QEntry e in want) {
+      wantSet.add(e.uid);
+    }
+    final List<int> have = _haveUids(src);
+
+    // 第一步：把不需要的都移除（連續的一次移除）。
+    int i = have.length - 1;
+    while (i >= 0) {
+      if (wantSet.contains(have[i])) {
+        i -= 1;
+        continue;
+      }
+      int j = i;
+      while (j - 1 >= 0 && !wantSet.contains(have[j - 1])) {
+        j -= 1;
+      }
+      await src.removeRange(j, i + 1);
+      have.removeRange(j, i + 1);
+      i = j - 1;
+    }
+
+    // 如果要大搬風（例如幾百首重新隨機），而且正在播的在前面不動的那一段，
+    // 就把後面整段砍掉再一次補回去，比一首一首搬快很多。
+    // 但如果只是插進幾首（後面的順序都沒變），就直接插入，不要砍掉重建。
+    int p = 0;
+    while (p < have.length && p < want.length && have[p] == want[p].uid) {
+      p += 1;
+    }
+    final int curAt = have.indexOf(_q.curUid);
+    bool tailInOrder = true;
+    int wi = p;
+    for (int hi = p; hi < have.length; hi++) {
+      while (wi < want.length && want[wi].uid != have[hi]) {
+        wi += 1;
+      }
+      if (wi >= want.length) {
+        tailInOrder = false;
+        break;
+      }
+      wi += 1;
+    }
+    if (!tailInOrder &&
+        p < have.length &&
+        have.length - p > 40 &&
+        curAt >= 0 &&
+        curAt < p) {
+      await src.removeRange(p, have.length);
+      have.removeRange(p, have.length);
+    }
+
+    // 第二步：照順序一格一格補齊（搬動或插入）。
+    final Set<int> haveSet = <int>{};
+    haveSet.addAll(have);
+    int idx = 0;
+    while (idx < want.length) {
+      final QEntry w = want[idx];
+      if (idx < have.length && have[idx] == w.uid) {
+        idx += 1;
+        continue;
+      }
+      if (haveSet.contains(w.uid)) {
+        int found = -1;
+        for (int k = idx + 1; k < have.length; k++) {
+          if (have[k] == w.uid) {
+            found = k;
+            break;
+          }
+        }
+        if (found < 0) break;
+        await src.move(found, idx);
+        final int moved = have.removeAt(found);
+        have.insert(idx, moved);
+        idx += 1;
+        continue;
+      }
+      // 整排都還沒進播放器的，一次插入。
+      final List<AudioSource> fresh = <AudioSource>[];
+      final List<int> freshUids = <int>[];
+      int k = idx;
+      while (k < want.length && !haveSet.contains(want[k].uid)) {
+        fresh.add(_buildSource(want[k]));
+        freshUids.add(want[k].uid);
+        k += 1;
+      }
+      await src.insertAll(idx, fresh);
+      have.insertAll(idx, freshUids);
+      haveSet.addAll(freshUids);
+      idx += fresh.length;
+    }
+
+    // 保險：如果還有多的，砍掉。
+    if (have.length > want.length) {
+      await src.removeRange(want.length, have.length);
+    }
+  }
 
   void _onSequence(SequenceState? state) {
     final Object? tag = state?.currentSource?.tag;
     if (tag is! MediaItem) return;
-    final int? id = int.tryParse(tag.id);
-    if (id == null) return;
-    final SongModel? song = _byId[id];
+    final int? songId = int.tryParse(tag.id);
+    if (songId == null) return;
+    final int uid = _uidOfTag(tag);
+    if (uid < 0 || _q.indexOfUid(uid) < 0) return;
+    final SongModel? song = _known[songId];
     if (song == null) return;
-    if (current?.id == song.id) return;
+    if (_q.curUid == uid && current?.id == song.id) return;
+    _q.curUid = uid;
     current = song;
-    _recordPlay(song);
+    final AbSegment? seg = segment;
+    if (seg != null && seg.uid != uid) {
+      _dropSegment();
+    }
+    final QEntry? e = currentEntry;
+    if (e == null || !e.isClip) {
+      _recordPlay(song);
+    }
     notifyListeners();
   }
 
@@ -471,37 +901,187 @@ class AppController extends ChangeNotifier {
     bool? shuffle,
   }) async {
     if (list.isEmpty || index < 0 || index >= list.length) return false;
-    try {
-      _queue = List<SongModel>.of(list);
-      final List<AudioSource> children = <AudioSource>[];
-      for (final SongModel s in _queue) {
-        children.add(
-          AudioSource.uri(
-            Uri.parse(s.uri!),
-            tag: MediaItem(
-              id: s.id.toString(),
-              title: s.title,
-              artist: artistOf(s),
-              album: s.album,
-            ),
-          ),
-        );
-      }
-      if (shuffle != null) {
-        await player.setShuffleModeEnabled(shuffle);
-      }
-      await player.setAudioSource(
-        ConcatenatingAudioSource(children: children),
-        initialIndex: index,
-      );
-      if (shuffle == true) {
-        await player.shuffle();
-      }
-      unawaited(player.play());
-      return true;
-    } catch (_) {
-      return false;
+    if (shuffle != null) {
+      shuffleOn = shuffle;
     }
+    _remember(list);
+    final List<int> ids = <int>[];
+    for (final SongModel s in list) {
+      ids.add(s.id);
+    }
+    final int start = _q.resetSongs(ids, index, shuffleOn, _rnd);
+    return _startFromModel(start);
+  }
+
+  /// 播放一串片段，從第 index 個開始。
+  Future<bool> playClips(List<SavedClip> list, int index) async {
+    if (list.isEmpty || index < 0 || index >= list.length) return false;
+    final List<QEntry> entries = <QEntry>[];
+    for (int i = 0; i < list.length; i++) {
+      final QEntry? e = _clipEntry(list[i], kKindContext, i);
+      if (e != null) entries.add(e);
+    }
+    if (entries.isEmpty) return false;
+    int start = 0;
+    for (int i = 0; i < entries.length; i++) {
+      if (entries[i].rank == index) {
+        start = i;
+        break;
+      }
+    }
+    _q.resetWith(entries, start);
+    return _startFromModel(start);
+  }
+
+  QEntry? _clipEntry(SavedClip c, int kind, int rank) {
+    final SongModel? s = songById(c.songId);
+    if (s == null || s.uri == null) return null;
+    _known[s.id] = s;
+    return _q.make(
+      s.id,
+      kind: kind,
+      rank: rank,
+      clipStartMs: c.startMs,
+      clipEndMs: c.endMs,
+      label: c.name,
+    );
+  }
+
+  Future<bool> _startFromModel(int start) async {
+    _dropSegment();
+    notifyListeners();
+    // 現在就把清單拍下來：排隊的工作可能晚一點才輪到，這時模型可能又被改了。
+    final List<QEntry> snapshot = List<QEntry>.of(_q.entries);
+    bool ok = false;
+    await _enqueue(() async {
+      final List<AudioSource> children = <AudioSource>[];
+      for (final QEntry e in snapshot) {
+        children.add(_buildSource(e));
+      }
+      final ConcatenatingAudioSource src =
+          ConcatenatingAudioSource(children: children);
+      _src = src;
+      await player.setAudioSource(src, initialIndex: start);
+      ok = true;
+      unawaited(player.play());
+    });
+    unawaited(_save());
+    return ok;
+  }
+
+  /// 接在「現在這首」後面播（連按好幾次，會依序排成下一首、下下一首…）。
+  /// 回傳實際排進去幾首；佇列是空的就直接開始播。
+  Future<int> playNext(List<SongModel> list) async {
+    if (list.isEmpty) return 0;
+    _remember(list);
+    if (!hasQueue) {
+      final bool ok = await playQueue(list, 0);
+      return ok ? list.length : 0;
+    }
+    final List<QEntry> es = <QEntry>[];
+    for (final SongModel s in list) {
+      es.add(_q.make(s.id, kind: kKindNext));
+    }
+    _q.insertNextMany(es);
+    _afterAdd();
+    return es.length;
+  }
+
+  /// 加到佇列最後面。
+  Future<int> addToQueue(List<SongModel> list) async {
+    if (list.isEmpty) return 0;
+    _remember(list);
+    if (!hasQueue) {
+      final bool ok = await playQueue(list, 0);
+      return ok ? list.length : 0;
+    }
+    final List<QEntry> es = <QEntry>[];
+    for (final SongModel s in list) {
+      es.add(_q.make(s.id, kind: kKindAdded));
+    }
+    _q.addToEnd(es);
+    _afterAdd();
+    return es.length;
+  }
+
+  Future<int> playClipsNext(List<SavedClip> list) async {
+    final List<QEntry> es = <QEntry>[];
+    for (int i = 0; i < list.length; i++) {
+      final QEntry? e = _clipEntry(list[i], kKindNext, i);
+      if (e != null) es.add(e);
+    }
+    if (es.isEmpty) return 0;
+    if (!hasQueue) {
+      final bool ok = await playClips(list, 0);
+      return ok ? es.length : 0;
+    }
+    _q.insertNextMany(es);
+    _afterAdd();
+    return es.length;
+  }
+
+  Future<int> addClipsToQueue(List<SavedClip> list) async {
+    final List<QEntry> es = <QEntry>[];
+    for (int i = 0; i < list.length; i++) {
+      final QEntry? e = _clipEntry(list[i], kKindAdded, i);
+      if (e != null) es.add(e);
+    }
+    if (es.isEmpty) return 0;
+    if (!hasQueue) {
+      final bool ok = await playClips(list, 0);
+      return ok ? es.length : 0;
+    }
+    _q.addToEnd(es);
+    _afterAdd();
+    return es.length;
+  }
+
+  void _afterAdd() {
+    _changed();
+    // 如果整份清單已經播完，新加的歌要接著播。
+    unawaited(_enqueue(() async {
+      if (player.processingState == ProcessingState.completed &&
+          player.hasNext) {
+        await player.seekToNext();
+        unawaited(player.play());
+      }
+    }));
+  }
+
+  /// 移除「還沒播」的第 i 首（從 0 算起）。
+  void removeUpcoming(int i) {
+    if (i < 0) return;
+    if (_q.removeAt(_upBase() + i)) {
+      _changed();
+    }
+  }
+
+  /// 把「還沒播」的第 from 首搬到第 to 首的位置（從 0 算起）。
+  void moveUpcoming(int from, int to) {
+    final int n = _q.upcoming().length;
+    if (from < 0 || to < 0 || from >= n || to >= n) return;
+    final int base = _upBase();
+    if (_q.move(base + from, base + to)) {
+      _changed();
+    }
+  }
+
+  /// 清掉所有還沒播的，回傳清掉幾首。
+  int clearUpcoming() {
+    final int n = _q.clearUpcoming();
+    if (n > 0) _changed();
+    return n;
+  }
+
+  /// 跳去播佇列裡的某一格（用那一格的 uid 找）。
+  Future<void> jumpToEntry(int uid) {
+    return _enqueue(() async {
+      await _syncNow();
+      final int idx = _q.indexOfUid(uid);
+      if (idx < 0) return;
+      await player.seek(Duration.zero, index: idx);
+      unawaited(player.play());
+    });
   }
 
   void togglePlay() {
@@ -524,17 +1104,11 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> jumpTo(int index) async {
-    await player.seek(Duration.zero, index: index);
-    unawaited(player.play());
-  }
-
-  Future<void> toggleShuffle() async {
-    final bool enable = !player.shuffleModeEnabled;
-    if (enable) {
-      await player.shuffle();
-    }
-    await player.setShuffleModeEnabled(enable);
+  void toggleShuffle() {
+    shuffleOn = !shuffleOn;
+    _q.reorderUpcoming(shuffleOn, _rnd);
+    _changed();
+    unawaited(_save());
   }
 
   Future<void> cycleRepeat() async {
@@ -548,6 +1122,83 @@ class AppController extends ChangeNotifier {
       case LoopMode.one:
         await player.setLoopMode(LoopMode.off);
         break;
+    }
+    unawaited(_save());
+    notifyListeners();
+  }
+
+  // =====================================================================
+  // 只聽這一段（A～B）
+  // =====================================================================
+
+  /// 現在這一格是不是已經是片段（片段不能再切一次）。
+  bool get currentIsClip {
+    final QEntry? e = currentEntry;
+    return e != null && e.isClip;
+  }
+
+  /// 開始只聽 startMs～endMs（歌曲本身的時間）。loop 為 true 就一直重複。
+  void startSegment(int startMs, int endMs, bool loop) {
+    final QEntry? e = currentEntry;
+    if (e == null || e.isClip) return;
+    int end = endMs;
+    // 結束點就是歌曲最後面的話，提早 0.25 秒：不然播放器可能先跳到下一首，來不及重複。
+    final int total = player.duration?.inMilliseconds ?? 0;
+    if (total > 0 && end > total - 250) end = total - 250;
+    if (startMs < 0 || end <= startMs) return;
+    _segSub?.cancel();
+    segment = AbSegment(
+      uid: e.uid,
+      startMs: startMs,
+      endMs: end,
+      loop: loop,
+    );
+    _segSeekAt = DateTime.now().millisecondsSinceEpoch;
+    _segSub = player
+        .createPositionStream(
+          minPeriod: const Duration(milliseconds: 30),
+          maxPeriod: const Duration(milliseconds: 80),
+        )
+        .listen(_onSegmentTick);
+    unawaited(player.seek(Duration(milliseconds: startMs)));
+    unawaited(player.play());
+    notifyListeners();
+  }
+
+  void stopSegment() {
+    if (segment == null) return;
+    _dropSegment();
+    notifyListeners();
+  }
+
+  void _dropSegment() {
+    _segSub?.cancel();
+    _segSub = null;
+    segment = null;
+  }
+
+  void _onSegmentTick(Duration pos) {
+    final AbSegment? seg = segment;
+    if (seg == null) return;
+    if (seg.uid != _q.curUid) {
+      _dropSegment();
+      notifyListeners();
+      return;
+    }
+    if (pos.inMilliseconds < seg.endMs) return;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _segSeekAt < 350) return;
+    _segSeekAt = now;
+    if (seg.loop) {
+      unawaited(player.seek(Duration(milliseconds: seg.startMs)));
+    } else {
+      _dropSegment();
+      notifyListeners();
+      if (player.hasNext) {
+        unawaited(player.seekToNext());
+      } else {
+        unawaited(player.pause());
+      }
     }
   }
 }

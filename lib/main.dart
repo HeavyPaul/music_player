@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import 'home_page.dart';
+import 'i18n.dart';
+import 'settings.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 先讀出使用者選的語言（預設英文），這樣第一個畫面就是正確的語言。
+  await settings.load();
   String? startupNote;
   try {
     await JustAudioBackground.init(
@@ -16,7 +21,7 @@ Future<void> main() async {
     );
   } catch (e) {
     // 就算這一步失敗，App 還是可以正常播放，只是沒有通知列的控制鍵。
-    startupNote = '背景播放無法啟動：$e';
+    startupNote = trNow('startup_bg_error', <String, String>{'error': '$e'});
   }
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -36,11 +41,26 @@ class MusicApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: kAppName,
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      home: HomePage(startupNote: startupNote),
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (BuildContext context, Widget? child) {
+        return MaterialApp(
+          title: kAppFullName,
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(),
+          locale: settings.locale,
+          supportedLocales: <Locale>[
+            for (final AppLang l in kLanguages) l.locale,
+          ],
+          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+            AppStrings.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: HomePage(startupNote: startupNote),
+        );
+      },
     );
   }
 }

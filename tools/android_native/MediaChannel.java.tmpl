@@ -1,0 +1,248 @@
+package __PACKAGE__;
+
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.util.Size;
+import android.view.Window;
+import android.view.WindowManager;
+
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.plugin.common.MethodCall;
+import io.flutter.plugin.common.MethodChannel;
+
+/**
+ * Soundlight: lists the videos on the phone (MediaStore), makes thumbnails,
+ * and keeps the screen on while a video is playing.
+ * This file is copied into the Android project by tools/patch_android.py.
+ */
+public final class MediaChannel implements MethodChannel.MethodCallHandler {
+    private static final String CHANNEL = "soundlight/media";
+
+    private static final ThreadPoolExecutor POOL = createPool();
+
+    private static ThreadPoolExecutor createPool() {
+        ThreadPoolExecutor ex = new ThreadPoolExecutor(
+                2, 2, 30L, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
+        ex.allowCoreThreadTimeOut(true);
+        return ex;
+    }
+
+    private final Activity activity;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private MediaChannel(Activity activity) {
+        this.activity = activity;
+    }
+
+    public static void register(FlutterEngine engine, Activity activity) {
+        MethodChannel channel = new MethodChannel(
+                engine.getDartExecutor().getBinaryMessenger(), CHANNEL);
+        channel.setMethodCallHandler(new MediaChannel(activity));
+    }
+
+    @Override
+    public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        String method = call.method;
+        if ("listVideos".equals(method)) {
+            listVideos(result);
+        } else if ("thumb".equals(method)) {
+            Number id = call.argument("id");
+            Number w = call.argument("w");
+            Number h = call.argument("h");
+            if (id == null) {
+                result.success(null);
+                return;
+            }
+            int width = w == null ? 256 : w.intValue();
+            int height = h == null ? 144 : h.intValue();
+            thumb(id.longValue(), width, height, result);
+        } else if ("keepScreenOn".equals(method)) {
+            Boolean on = call.argument("on");
+            setKeepScreenOn(on != null && on.booleanValue());
+            result.success(null);
+        } else {
+            result.notImplemented();
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // video list
+    // ---------------------------------------------------------------
+
+    private void listVideos(final MethodChannel.Result result) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final List<Map<String, Object>> out = queryVideos();
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            result.success(out);
+                        }
+                    });
+                } catch (final SecurityException e) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            result.error("permission", String.valueOf(e.getMessage()), null);
+                        }
+                    });
+                } catch (final Exception e) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            result.error("query", String.valueOf(e), null);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private List<Map<String, Object>> queryVideos() {
+        ContentResolver cr = activity.getContentResolver();
+        Uri collection;
+        if (Build.VERSION.SDK_INT >= 29) {
+            collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL);
+        } else {
+            collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+        }
+        String[] projection = new String[] {
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.SIZE,
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT,
+                MediaStore.Video.Media.DATE_ADDED,
+                MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+                MediaStore.Video.Media.DATA
+        };
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        Cursor c = cr.query(collection, projection, null, null,
+                MediaStore.Video.Media.DATE_ADDED + " DESC");
+        if (c == null) {
+            return out;
+        }
+        try {
+            int iId = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID);
+            int iName = c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME);
+            int iDur = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION);
+            int iSize = c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE);
+            int iW = c.getColumnIndexOrThrow(MediaStore.Video.Media.WIDTH);
+            int iH = c.getColumnIndexOrThrow(MediaStore.Video.Media.HEIGHT);
+            int iAdded = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_ADDED);
+            int iBucket = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME);
+            int iData = c.getColumnIndexOrThrow(MediaStore.Video.Media.DATA);
+            while (c.moveToNext()) {
+                String name = c.getString(iName);
+                if (name == null) {
+                    name = "";
+                }
+                int dot = name.lastIndexOf('.');
+                if (dot > 0) {
+                    name = name.substring(0, dot);
+                }
+                String bucket = c.getString(iBucket);
+                String data = c.getString(iData);
+                Map<String, Object> m = new HashMap<String, Object>();
+                m.put("id", Long.valueOf(c.getLong(iId)));
+                m.put("title", name);
+                m.put("duration", Long.valueOf(c.getLong(iDur)));
+                m.put("size", Long.valueOf(c.getLong(iSize)));
+                m.put("width", Integer.valueOf(c.getInt(iW)));
+                m.put("height", Integer.valueOf(c.getInt(iH)));
+                m.put("added", Long.valueOf(c.getLong(iAdded)));
+                m.put("folder", bucket == null ? "" : bucket);
+                m.put("path", data == null ? "" : data);
+                out.add(m);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------
+    // thumbnails
+    // ---------------------------------------------------------------
+
+    private void thumb(final long id, final int w, final int h,
+                       final MethodChannel.Result result) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                byte[] bytes = null;
+                try {
+                    bytes = loadThumb(id, w, h);
+                } catch (Throwable t) {
+                    bytes = null;
+                }
+                final byte[] fin = bytes;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        result.success(fin);
+                    }
+                });
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private byte[] loadThumb(long id, int w, int h) throws Exception {
+        ContentResolver cr = activity.getContentResolver();
+        Bitmap bmp;
+        if (Build.VERSION.SDK_INT >= 29) {
+            Uri uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
+            bmp = cr.loadThumbnail(uri, new Size(w, h), null);
+        } else {
+            bmp = MediaStore.Video.Thumbnails.getThumbnail(
+                    cr, id, MediaStore.Video.Thumbnails.MINI_KIND, null);
+        }
+        if (bmp == null) {
+            return null;
+        }
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos);
+        bmp.recycle();
+        return bos.toByteArray();
+    }
+
+    // ---------------------------------------------------------------
+    // screen
+    // ---------------------------------------------------------------
+
+    private void setKeepScreenOn(final boolean on) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Window window = activity.getWindow();
+                if (on) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
+        });
+    }
+}

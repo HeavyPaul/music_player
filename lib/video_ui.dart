@@ -1,0 +1,350 @@
+// 這個檔案管「影片分頁」：手機裡的影片清單（縮圖、片名、長度、大小）。
+// 點一部影片就會開啟全螢幕播放頁（video_player_page.dart）。
+
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import 'i18n.dart';
+import 'theme.dart';
+import 'util.dart';
+import 'video_library.dart';
+import 'video_player_page.dart';
+import 'widgets.dart';
+
+void openVideo(BuildContext context, List<VideoItem> list, int index) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (BuildContext c) => VideoPlayerPage(items: list, index: index),
+    ),
+  );
+}
+
+/// 「影片」整個區塊（標題列下面的內容）。
+class VideosSection extends StatefulWidget {
+  const VideosSection({super.key});
+
+  @override
+  State<VideosSection> createState() => _VideosSectionState();
+}
+
+class _VideosSectionState extends State<VideosSection> {
+  @override
+  void initState() {
+    super.initState();
+    if (!videos.loaded && !videos.loading) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        videos.load();
+      });
+    }
+  }
+
+  String _sortLabel(BuildContext context, VideoSort m) {
+    switch (m) {
+      case VideoSort.added:
+        return context.tr('video_sort_added');
+      case VideoSort.title:
+        return context.tr('video_sort_title');
+      case VideoSort.duration:
+        return context.tr('video_sort_duration');
+      case VideoSort.size:
+        return context.tr('video_sort_size');
+    }
+  }
+
+  Widget _header(BuildContext context, int count) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+      child: Row(
+        children: <Widget>[
+          Text(
+            context.trn('n_videos', count),
+            style: const TextStyle(color: AppColors.textMid, fontSize: 13.5),
+          ),
+          const Spacer(),
+          PopupMenuButton<VideoSort>(
+            color: AppColors.surface,
+            onSelected: videos.setSort,
+            itemBuilder: (BuildContext c) => <PopupMenuEntry<VideoSort>>[
+              for (final VideoSort m in VideoSort.values)
+                PopupMenuItem<VideoSort>(
+                  value: m,
+                  child: Text(_sortLabel(c, m)),
+                ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(
+                    Icons.sort_rounded,
+                    color: AppColors.textMid,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _sortLabel(context, videos.sortMode),
+                    style: const TextStyle(
+                      color: AppColors.textMid,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: videos,
+      builder: (BuildContext context, Widget? child) {
+        if (videos.items.isEmpty &&
+            !videos.denied &&
+            videos.error == null &&
+            (videos.loading || !videos.loaded)) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.pink),
+          );
+        }
+        if (videos.denied) {
+          return EmptyState(
+            icon: Icons.video_library_outlined,
+            title: context.tr('video_perm_title'),
+            message: context.tr('video_perm_msg'),
+            primaryLabel: context.tr('video_perm_allow'),
+            primaryIcon: Icons.settings_rounded,
+            onPrimary: openAppSettings,
+            secondaryLabel: context.tr('perm_retry'),
+            onSecondary: videos.load,
+          );
+        }
+        if (videos.error != null && videos.items.isEmpty) {
+          return EmptyState(
+            icon: Icons.error_outline_rounded,
+            title: context.tr('video_error_title'),
+            message: videos.error,
+            primaryLabel: context.tr('retry'),
+            onPrimary: videos.load,
+          );
+        }
+        if (videos.items.isEmpty) {
+          return EmptyState(
+            icon: Icons.movie_outlined,
+            title: context.tr('video_none_title'),
+            message: context.tr('video_none_msg'),
+            primaryLabel: context.tr('rescan'),
+            onPrimary: videos.load,
+          );
+        }
+        final List<VideoItem> list = videos.items;
+        return Column(
+          children: <Widget>[
+            _header(context, list.length),
+            Expanded(
+              child: RefreshIndicator(
+                color: AppColors.pink,
+                backgroundColor: AppColors.surface,
+                onRefresh: () => videos.load(silent: true),
+                child: ListView.builder(
+                  key: const PageStorageKey<String>('videos'),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  itemExtent: 84,
+                  itemCount: list.length,
+                  itemBuilder: (BuildContext context, int i) {
+                    return VideoRow(
+                      item: list[i],
+                      onTap: () => openVideo(context, list, i),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+String _resolutionLabel(VideoItem v) {
+  final int s = min(v.width, v.height);
+  if (s <= 0) return '';
+  if (s >= 2000) return '4K';
+  if (s >= 1400) return '2K';
+  if (s >= 1000) return '1080p';
+  if (s >= 700) return '720p';
+  return '${s}p';
+}
+
+class VideoRow extends StatelessWidget {
+  const VideoRow({super.key, required this.item, required this.onTap});
+
+  final VideoItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> bits = <String>[
+      if (item.folder.isNotEmpty) item.folder,
+      if (item.sizeBytes > 0) fmtBytes(item.sizeBytes),
+      if (_resolutionLabel(item).isNotEmpty) _resolutionLabel(item),
+    ];
+    return SizedBox(
+      height: 84,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+            child: Row(
+              children: <Widget>[
+                VideoThumb(item: item),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        item.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textHi,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        bits.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textLow,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class VideoThumb extends StatefulWidget {
+  const VideoThumb({super.key, required this.item});
+
+  final VideoItem item;
+
+  @override
+  State<VideoThumb> createState() => _VideoThumbState();
+}
+
+class _VideoThumbState extends State<VideoThumb> {
+  static const int _w = 320;
+  static const int _h = 180;
+  Uint8List? _bytes;
+  int _token = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = videos.peekThumb(widget.item.id, _w, _h);
+    if (_bytes == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(VideoThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) {
+      _token += 1; // 舊影片還在載入的縮圖作廢，不要蓋到新的
+      _bytes = videos.peekThumb(widget.item.id, _w, _h);
+      if (_bytes == null) _load();
+    }
+  }
+
+  Future<void> _load() async {
+    _token += 1;
+    final int token = _token;
+    final Uint8List? b = await videos.thumb(widget.item.id, _w, _h);
+    if (!mounted || token != _token) return;
+    setState(() {
+      _bytes = b;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Uint8List? b = _bytes;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 112,
+        height: 63,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            if (b != null)
+              Image.memory(b, fit: BoxFit.cover, gaplessPlayback: true)
+            else
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      hueColor(widget.item.id, lightness: 0.30),
+                      hueColor(widget.item.id + 90, lightness: 0.22),
+                    ],
+                  ),
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.play_circle_outline_rounded,
+                    color: Color(0xAAFFFFFF),
+                    size: 28,
+                  ),
+                ),
+              ),
+            Positioned(
+              right: 4,
+              bottom: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: const Color(0xB3000000),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  fmtMs(widget.item.durationMs),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

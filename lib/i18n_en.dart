@@ -1,0 +1,236 @@
+// English (default language). Every other language falls back to these texts
+// when a key is missing, so this file must contain ALL keys.
+//
+// Placeholders: {n} = a number, {name} = a name, {m} minutes, {t} a time, {error} an error text.
+// Keys that end in _1 are used when the number is exactly 1.
+
+const Map<String, String> kStringsEn = <String, String>{
+  // ---- general ----
+  'ok': 'OK',
+  'cancel': 'Cancel',
+  'save': 'Save',
+  'delete': 'Delete',
+  'close': 'Close',
+  'rename': 'Rename',
+  'create': 'Create',
+  'retry': 'Retry',
+  'search': 'Search',
+  'select': 'Select',
+  'play': 'Play',
+  'play_all': 'Play all',
+  'shuffle': 'Shuffle',
+  'repeat': 'Repeat',
+  'rescan': 'Rescan',
+  'cant_play': "Can't play this file",
+  'name_hint': 'Enter a name',
+  'unknown_artist': 'Unknown artist',
+  'unknown_album': 'Unknown album',
+  'internal_storage': 'Internal storage',
+  'startup_bg_error': "Background playback couldn't start: {error}",
+
+  // ---- home ----
+  'tab_songs': 'Songs',
+  'tab_playlists': 'Playlists',
+  'tab_albums': 'Albums',
+  'tab_artists': 'Artists',
+  'tab_folders': 'Folders',
+  'nav_music': 'Music',
+  'nav_videos': 'Videos',
+  'sort_title': 'Name',
+  'sort_artist': 'Artist',
+  'sort_added': 'Recently added',
+  'n_songs': '{n} songs',
+  'n_songs_1': '1 song',
+  'n_clips': '{n} clips',
+  'n_clips_1': '1 clip',
+  'n_videos': '{n} videos',
+  'n_videos_1': '1 video',
+  'n_minutes': '{m} min',
+  'perm_title': 'Music permission needed',
+  'perm_msg': 'Please allow access to your music so your songs can be shown.',
+  'perm_open_settings': 'Open settings',
+  'perm_retry': "I've allowed it, try again",
+  'lib_error_title': "Couldn't read your music",
+  'lib_none_title': 'No music found',
+  'lib_none_msg':
+      "Put music files in your phone's Music or Download folder, then tap Rescan.",
+  'new_playlist_title': 'New playlist',
+  'pl_create_row': 'Create new playlist',
+  'pl_favourites': 'Favourites',
+  'pl_favourites_empty':
+      'No favourites yet. Tap the heart next to a song and it will show up here.',
+  'pl_recent': 'Recently played',
+  'pl_recent_empty': 'Nothing played yet.',
+  'pl_most_played': 'Most played',
+  'pl_most_played_empty':
+      'Play a few songs and the ones you play most will appear here.',
+  'pl_recently_added': 'Recently added',
+  'pl_user_empty': 'No songs yet. Tap \u22ee on a song to add it here.',
+  'list_empty': 'No songs',
+  'clips_title': 'Clips',
+
+  // ---- lists and search ----
+  'delete_playlist_menu': 'Delete playlist',
+  'delete_playlist_title': 'Delete playlist?',
+  'delete_playlist_msg':
+      '\u201c{name}\u201d will be deleted. Your songs are not deleted.',
+  'search_hint': 'Search songs, artists, albums',
+  'search_empty_title': 'Search your music',
+  'search_empty_msg': 'Type a song, artist or album name.',
+  'search_none_title': 'No results',
+  'search_none_msg': 'Try a different spelling or fewer words.',
+
+  // ---- song menu ----
+  'menu_play_next': 'Play next',
+  'menu_add_queue': 'Add to queue',
+  'menu_add_playlist': 'Add to playlist',
+  'menu_fav_add': 'Add to favourites',
+  'menu_fav_remove': 'Remove from favourites',
+  'menu_remove_from_playlist': 'Remove from this playlist',
+  'menu_song_info': 'Song info',
+  'add_n_to_playlist': 'Add {n} songs to a playlist',
+  'new_playlist_menu': 'New playlist',
+  'toast_added_to': 'Added to \u201c{name}\u201d',
+  'toast_already_in': 'Already in \u201c{name}\u201d',
+  'toast_added_n_to': 'Added {n} songs to \u201c{name}\u201d',
+  'toast_play_next': '{n} songs will play next',
+  'toast_play_next_1': 'Playing next',
+  'toast_added_queue': 'Added {n} songs to the queue',
+  'toast_added_queue_1': 'Added to the queue',
+  'toast_fav_added': '{n} songs added to favourites',
+  'toast_fav_added_1': 'Added to favourites',
+  'toast_queue_cleared': 'Removed {n} songs from the queue',
+  'toast_queue_cleared_1': 'Removed 1 song from the queue',
+  'info_title': 'Title',
+  'info_artist': 'Artist',
+  'info_album': 'Album',
+  'info_length': 'Length',
+  'info_path': 'File',
+
+  // ---- selecting many songs ----
+  'n_selected': '{n} selected',
+  'select_all': 'Select all',
+  'select_none': 'Select none',
+  'sel_play_next': 'Play next',
+  'sel_add_queue': 'Queue',
+  'sel_playlist': 'Playlist',
+  'sel_favourite': 'Favourite',
+  'sel_remove': 'Remove',
+
+  // ---- queue page ----
+  'queue_title': 'Up next',
+  'now_playing': 'Now playing',
+  'queue_next_up': 'Next up',
+  'queue_clear': 'Clear',
+  'queue_drag_hint': 'Drag to reorder',
+  'queue_empty_title': 'Nothing queued',
+  'queue_empty_msg':
+      'Use \u201cPlay next\u201d or \u201cAdd to queue\u201d on any song and it will show up here.',
+  'queue_remove': 'Remove',
+  'badge_queued': 'Queued',
+  'clip_label': 'Clip',
+
+  // ---- player ----
+  'player_empty_title': 'Nothing is playing',
+  'player_empty_msg': 'Pick a song from your library to start.',
+  'chip_cover': 'Cover',
+  'chip_lyrics': 'Lyrics',
+  'chip_segment': 'Section',
+  'chip_up_next': 'Up next',
+  'chip_playlist': 'Playlist',
+  'seg_badge_loop': 'Repeating',
+  'seg_badge_once': 'Once',
+
+  // ---- play a section / clips ----
+  'seg_title': 'Play only a section',
+  'seg_hint':
+      'Choose the part you want to hear. Drag the sliders, or tap a time to type it.',
+  'seg_start': 'Start',
+  'seg_end': 'End',
+  'seg_use_now': 'Use current position',
+  'seg_length': 'Length: {t}',
+  'seg_loop': 'Repeat section',
+  'seg_once': 'Play once',
+  'seg_save_clip': 'Save section as a clip',
+  'seg_stop': 'Stop section',
+  'seg_is_clip':
+      'This is already a saved clip. Open the original song to choose a different section.',
+  'seg_unavailable':
+      "This song's length isn't known yet, or it is too short to pick a section.",
+  'seg_bad_time': 'Please enter a time like 1:23',
+  'clip_name_title': 'Name this clip',
+  'clip_saved': 'Clip saved',
+  'clips_empty_title': 'No clips yet',
+  'clips_empty_msg':
+      'In the player, tap \u201cSection\u201d, choose a part and tap \u201cSave section as a clip\u201d.',
+  'clips_play_all': 'Play all clips',
+  'clip_delete_title': 'Delete clip?',
+  'clip_delete_msg':
+      '\u201c{name}\u201d will be deleted. The original song is not changed.',
+  'clip_song_missing': 'The original song was not found',
+
+  // ---- lyrics ----
+  'lyrics_searching': 'Looking for lyrics\u2026',
+  'lyrics_none_title': 'No lyrics yet',
+  'lyrics_none_hint': 'Tap Search to look for them, or write them yourself.',
+  'lyrics_none_auto_off':
+      'Automatic lyrics search is off. Tap Search to look them up, or write your own.',
+  'lyrics_none_failed':
+      "Couldn't reach the lyrics service. Check your internet connection and try again, or write your own.",
+  'lyrics_none_offline_build': 'Tap Write to type or paste the lyrics yourself.',
+  'lyrics_retry': 'Try again',
+  'lyrics_search': 'Search',
+  'lyrics_edit': 'Edit',
+  'lyrics_write': 'Write',
+  'lyrics_remove': 'Remove',
+  'lyrics_removed': 'Lyrics removed',
+  'lyrics_applied': 'Lyrics added',
+  'lyrics_search_title': 'Find lyrics',
+  'lyrics_search_hint': 'Song title and artist',
+  'lyrics_net_error_title': "Can't connect",
+  'lyrics_net_error_msg': 'Check your internet connection and try again.',
+  'lyrics_no_results_title': 'No lyrics found',
+  'lyrics_no_results_msg': 'Try a shorter search, such as only the song title.',
+  'lyrics_badge_synced': 'Synced',
+  'lyrics_badge_text': 'Text',
+  'lyrics_editor_title': 'Lyrics',
+  'lyrics_editor_hint':
+      'Type or paste the lyrics. Lines that start with a time, like [01:23.45], will follow the music.',
+  'lyrics_editor_placeholder': 'Type or paste lyrics here',
+
+  // ---- settings ----
+  'settings_title': 'Settings',
+  'settings_general': 'General',
+  'settings_language': 'Language',
+  'settings_lyrics': 'Lyrics',
+  'settings_lyrics_auto': 'Find lyrics automatically',
+  'settings_lyrics_auto_sub':
+      'Sends the song title, artist and length to lrclib.net when you open the lyrics. Turn off to use only lyrics you add yourself.',
+  'settings_library': 'Library',
+  'settings_rescan': 'Rescan library',
+  'settings_rescan_sub': 'Look for new music and videos on your phone',
+  'settings_rescanning': 'Scanning\u2026',
+  'settings_about': 'About',
+  'settings_about_app': 'About this app',
+  'about_legal':
+      'Plays only the music and videos stored on your phone. Nothing is uploaded or downloaded.',
+  'about_body':
+      'Lyrics come from the community database lrclib.net and may be incomplete. You can always write or paste your own.',
+
+  // ---- videos ----
+  'video_cannot_play': "Can't play this video",
+  'video_cannot_play_msg':
+      "The file may be damaged or in a format this phone can't play.",
+  'video_speed': 'Playback speed',
+  'video_rotate': 'Rotate screen',
+  'video_sort_added': 'Recently added',
+  'video_sort_title': 'Name',
+  'video_sort_duration': 'Longest',
+  'video_sort_size': 'Largest',
+  'video_perm_title': 'Video permission needed',
+  'video_perm_msg': 'Please allow access to your videos so they can be shown.',
+  'video_perm_allow': 'Open settings',
+  'video_error_title': "Couldn't read your videos",
+  'video_none_title': 'No videos found',
+  'video_none_msg': 'Videos saved on your phone will show up here.',
+};
