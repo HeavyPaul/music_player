@@ -8,12 +8,22 @@ import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
+import 'queue_page.dart';
+import 'segment_ui.dart';
 import 'theme.dart';
 
-void showToast(BuildContext context, String message) {
+void showToast(
+  BuildContext context,
+  String message, {
+  bool queueLink = false,
+}) {
   if (!context.mounted) return;
   final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
+  // 要有「待播清單」捷徑時，先把 Navigator 和文字拿好（之後原本的頁面可能已經關了）。
+  final NavigatorState? navigator =
+      queueLink ? Navigator.maybeOf(context) : null;
+  final String linkLabel = context.tr('queue_title');
   // 首頁最下面多了一列「音樂／影片」切換，提示要再往上移一點，才不會蓋住迷你播放器。
   final bool onHome =
       kVideoEnabled && (ModalRoute.of(context)?.isFirst ?? false);
@@ -30,7 +40,19 @@ void showToast(BuildContext context, String message) {
         16.0,
         nav + (app.current == null ? 16.0 : 104.0),
       ),
-      duration: const Duration(seconds: 2),
+      duration: Duration(seconds: navigator == null ? 2 : 4),
+      action: navigator == null
+          ? null
+          : SnackBarAction(
+              label: linkLabel,
+              onPressed: () {
+                navigator.push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext c) => const QueuePage(),
+                  ),
+                );
+              },
+            ),
     ),
   );
 }
@@ -342,7 +364,7 @@ Future<void> queueNextFlow(BuildContext context, List<SongModel> songs) async {
     return;
   }
   if (wasEmpty) return;
-  showToast(context, context.trn('toast_play_next', n));
+  showToast(context, context.trn('toast_play_next', n), queueLink: true);
 }
 
 /// 加到佇列最後面。
@@ -356,7 +378,7 @@ Future<void> queueAddFlow(BuildContext context, List<SongModel> songs) async {
     return;
   }
   if (wasEmpty) return;
-  showToast(context, context.trn('toast_added_queue', n));
+  showToast(context, context.trn('toast_added_queue', n), queueLink: true);
 }
 
 // ---------------------------------------------------------------------
@@ -400,6 +422,14 @@ Future<void> showSongMenu(
             onTap: () {
               Navigator.of(sheetContext).pop();
               showAddToPlaylist(context, <SongModel>[song]);
+            },
+          ),
+          MenuRow(
+            icon: Icons.content_cut_rounded,
+            label: sheetContext.tr('seg_title'),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              segmentForSong(context, song);
             },
           ),
           MenuRow(

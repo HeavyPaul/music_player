@@ -132,6 +132,16 @@ class MiniPlayer extends StatelessWidget {
                         ],
                       ),
                     ),
+                    IconButton(
+                      tooltip: context.tr('queue_title'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.queue_music_rounded,
+                        color: AppColors.textMid,
+                        size: 24,
+                      ),
+                      onPressed: () => openQueue(context),
+                    ),
                     FavButton(song: song, size: 24),
                     const PlayPauseButton(size: 42),
                     const SizedBox(width: 4),
