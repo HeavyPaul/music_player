@@ -1,0 +1,65 @@
+name: Apply update zip
+
+# HOW TO USE (works from a phone browser): upload the "Soundlight_v....zip" that Claude gave you to the TOP of this
+# repository (Add file > Upload files > choose the zip > Commit changes). Do NOT unzip it first.
+# This workflow unpacks it into the project, deletes the zip, and starts the APK build by itself.
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "Soundlight_v*.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: apply-update
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The upload itself also starts the normal build, which would build the OLD code. Stop it.
+      - name: Stop the extra build started by the upload
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh run list --workflow build.yml --commit "$GITHUB_SHA" --json databaseId --jq '.[].databaseId' 2>/dev/null); do
+            gh run cancel "$id" || true
+          done
+
+      - name: Unpack the zip into the project
+        run: |
+          shopt -s nullglob
+          zips=(Soundlight_v*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No Soundlight_v*.zip at the top of the repository - nothing to do."
+            exit 0
+          fi
+          for z in "${zips[@]}"; do
+            echo "Unpacking: $z"
+            unzip -o -q "$z" -x ".github/*" -d .
+            git rm -q -f -- "$z"
+          done
+
+      - name: Commit the update and start the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Apply update from zip"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          gh workflow run build.yml --ref "$GITHUB_REF_NAME"
+          echo "Update applied. The APK build has been started (Actions > Build Android APK)."
