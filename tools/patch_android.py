@@ -66,4 +66,27 @@ for name in ("build.gradle.kts", "build.gradle"):
         s = re.sub(r"minSdk(?:Version)?\s*=?\s*flutter\.minSdkVersion", "minSdk = 23", s)
         g.write_text(s, encoding="utf-8")
 
+# ---- Old plugins without a namespace (AGP 8 requires one) ----
+import os
+import subprocess
+
+subprocess.run(["flutter", "pub", "get"], check=True)
+cache = pathlib.Path(os.environ.get("PUB_CACHE", str(pathlib.Path.home() / ".pub-cache")))
+for name in ("build.gradle", "build.gradle.kts"):
+    for g in cache.glob(f"hosted/pub.dev/*/android/{name}"):
+        s = g.read_text(encoding="utf-8")
+        if re.search(r"^\s*namespace\b", s, re.M):
+            continue
+        mf = g.parent / "src/main/AndroidManifest.xml"
+        if not mf.exists():
+            continue
+        m = re.search(r'package\s*=\s*"([^"]+)"', mf.read_text(encoding="utf-8"))
+        if not m:
+            continue
+        line = f'namespace = "{m.group(1)}"' if name.endswith(".kts") else f'namespace "{m.group(1)}"'
+        s2, n = re.subn(r"(\n\s*android\s*\{)", lambda x: x.group(1) + "\n    " + line, s, count=1)
+        if n:
+            g.write_text(s2, encoding="utf-8")
+            print("namespace added:", g)
+
 print("Android project patched.")
