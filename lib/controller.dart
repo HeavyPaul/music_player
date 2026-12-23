@@ -12,7 +12,10 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'config.dart';
+import 'eq_controller.dart';
 import 'i18n.dart';
+import 'native_tools.dart';
 import 'playback_fx.dart';
 import 'queue_model.dart';
 
@@ -124,6 +127,63 @@ class SavedClip {
   }
 }
 
+const int kDayMs = 24 * 60 * 60 * 1000;
+
+/// 手機會把垃圾桶裡的東西保留大約 30 天，然後自己清掉。
+const int kTrashKeepMs = 30 * kDayMs;
+
+/// 一首被刪除（放進系統垃圾桶）的歌。這裡只記「最近刪除」頁面要顯示的資料。
+class TrashedSong {
+  TrashedSong({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.durationMs,
+    required this.at,
+  });
+
+  final int id;
+  final String title;
+
+  /// 沒有演出者資料的時候是空字串。
+  final String artist;
+  final int durationMs;
+
+  /// 刪除的時間（毫秒）。
+  final int at;
+
+  int get expiresAt => at + kTrashKeepMs;
+
+  /// 還剩幾天（無條件進位）。已經到期就是 0。
+  int daysLeft(int nowMs) {
+    final int left = expiresAt - nowMs;
+    if (left <= 0) return 0;
+    return (left + kDayMs - 1) ~/ kDayMs;
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'ms': durationMs,
+        'at': at,
+      };
+
+  static TrashedSong? fromJson(Map<String, dynamic> j) {
+    final dynamic id = j['id'];
+    final dynamic at = j['at'];
+    if (id is! num || at is! num) return null;
+    final dynamic ms = j['ms'];
+    return TrashedSong(
+      id: id.toInt(),
+      title: (j['title'] ?? '').toString(),
+      artist: (j['artist'] ?? '').toString(),
+      durationMs: ms is num ? ms.toInt() : 0,
+      at: at.toInt(),
+    );
+  }
+}
+
 /// 現在這首歌正在進行的「只聽這一段」。
 class AbSegment {
   const AbSegment({
@@ -174,6 +234,12 @@ class AppController extends ChangeNotifier {
   final List<UserPlaylist> playlists = <UserPlaylist>[];
   final List<SavedClip> clips = <SavedClip>[];
 
+  /// 「最近刪除」：刪掉、還在垃圾桶裡的歌（新的在前面）。
+  final List<TrashedSong> trashed = <TrashedSong>[];
+
+  /// 這次開著 App 的時候刪掉的歌（用來把它們從佇列和片段裡拿掉）。
+  final Set<int> _gone = <int>{};
+
   // ---- 播放狀態 ----
   final QueueModel _q = QueueModel();
   ConcatenatingAudioSource? _src;
@@ -194,6 +260,7 @@ class AppController extends ChangeNotifier {
     _started = true;
     player.sequenceStateStream.listen(_onSequence);
     fx.attach(player, () => segment != null);
+    unawaited(eq.attach(player));
     await _loadPrefs();
     try {
       await player.setLoopMode(_savedLoop);
@@ -269,6 +336,20 @@ class AppController extends ChangeNotifier {
         }
       }
 
+      final String? trashJson = p.getString('trash');
+      if (trashJson != null && trashJson.isNotEmpty) {
+        final dynamic decoded = jsonDecode(trashJson);
+        if (decoded is List) {
+          for (final dynamic item in decoded) {
+            if (item is Map) {
+              final TrashedSong? t =
+                  TrashedSong.fromJson(Map<String, dynamic>.from(item));
+              if (t != null) trashed.add(t);
+            }
+          }
+        }
+      }
+
       final int? sortIdx = p.getInt('sort');
       if (sortIdx != null && sortIdx >= 0 && sortIdx < SongSort.values.length) {
         sortMode = SongSort.values[sortIdx];
@@ -307,6 +388,10 @@ class AppController extends ChangeNotifier {
       await p.setString(
         'clips',
         jsonEncode(clips.map((SavedClip e) => e.toJson()).toList()),
+      );
+      await p.setString(
+        'trash',
+        jsonEncode(trashed.map((TrashedSong e) => e.toJson()).toList()),
       );
       await p.setInt('sort', sortMode.index);
       await p.setBool('shuffle', shuffleOn);
@@ -352,6 +437,7 @@ class AppController extends ChangeNotifier {
         _byId[s.id] = s;
         _known[s.id] = s;
       }
+      _pruneTrash();
       _rebuildDerived();
       loading = false;
       denied = false;
@@ -650,6 +736,102 @@ class AppController extends ChangeNotifier {
   }
 
   // =====================================================================
+  // 刪除歌曲 → 「最近刪除」（系統垃圾桶，大約 30 天後手機自己清掉）
+  // =====================================================================
+
+  /// 把歌移到垃圾桶。系統會先跳出確認視窗；使用者按「允許」才會真的移動。
+  /// 成功時，音樂庫和播放佇列會一起更新。
+  Future<MediaOutcome> trashSongs(List<SongModel> list) async {
+    if (!kNativeEnabled || list.isEmpty) return MediaOutcome.error;
+    final List<int> ids = <int>[for (final SongModel s in list) s.id];
+    final MediaOutcome r = await nativeTools.trash(ids);
+    if (r != MediaOutcome.ok) return r;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    for (final SongModel s in list) {
+      trashed.removeWhere((TrashedSong t) => t.id == s.id);
+      final String a = s.artist ?? '';
+      trashed.insert(
+        0,
+        TrashedSong(
+          id: s.id,
+          title: s.title,
+          artist: a == '<unknown>' ? '' : a,
+          durationMs: durationMs(s),
+          at: now,
+        ),
+      );
+      _gone.add(s.id);
+    }
+    // 正在播的那首被刪了：馬上換下一首（沒有下一首就暫停）。
+    final QEntry? cur = currentEntry;
+    if (cur != null && _gone.contains(cur.songId)) {
+      if (player.hasNext) {
+        next();
+      } else {
+        unawaited(player.pause());
+      }
+    }
+    _purgeGone();
+    notifyListeners();
+    unawaited(_save());
+    await loadLibrary(silent: true);
+    return MediaOutcome.ok;
+  }
+
+  /// 從垃圾桶還原。
+  Future<MediaOutcome> restoreTrashed(List<TrashedSong> list) async {
+    if (!kNativeEnabled || list.isEmpty) return MediaOutcome.error;
+    final List<int> ids = <int>[for (final TrashedSong t in list) t.id];
+    final MediaOutcome r = await nativeTools.restore(ids);
+    if (r != MediaOutcome.ok) return r;
+    final Set<int> done = ids.toSet();
+    trashed.removeWhere((TrashedSong t) => done.contains(t.id));
+    _gone.removeAll(done);
+    notifyListeners();
+    unawaited(_save());
+    await loadLibrary(silent: true);
+    return MediaOutcome.ok;
+  }
+
+  /// 永久刪除（不能復原）。
+  Future<MediaOutcome> deleteTrashedForever(List<TrashedSong> list) async {
+    if (!kNativeEnabled || list.isEmpty) return MediaOutcome.error;
+    final List<int> ids = <int>[for (final TrashedSong t in list) t.id];
+    final MediaOutcome r = await nativeTools.deleteForever(ids);
+    if (r != MediaOutcome.ok) return r;
+    final Set<int> done = ids.toSet();
+    trashed.removeWhere((TrashedSong t) => done.contains(t.id));
+    notifyListeners();
+    unawaited(_save());
+    return MediaOutcome.ok;
+  }
+
+  /// 把已經刪掉的歌從播放佇列拿掉（正在播的那一格拿不掉，等換歌之後再拿）。
+  void _purgeGone() {
+    if (_gone.isEmpty) return;
+    bool changed = false;
+    for (int i = _q.entries.length - 1; i >= 0; i--) {
+      if (_gone.contains(_q.entries[i].songId) && _q.removeAt(i)) {
+        changed = true;
+      }
+    }
+    if (changed) _changed();
+  }
+
+  /// 紀錄裡已經不在垃圾桶的拿掉：回到音樂庫的（被別的 App 還原了），
+  /// 和超過 30 天的（手機已經清掉了）。
+  void _pruneTrash() {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final int before = trashed.length;
+    trashed.removeWhere(
+      (TrashedSong t) => t.daysLeft(now) <= 0 || _byId.containsKey(t.id),
+    );
+    if (trashed.length != before) unawaited(_save());
+    // 已經回到音樂庫的歌，不再當成「已刪除」（例如被別的 App 還原了）。
+    _gone.removeWhere(_byId.containsKey);
+  }
+
+  // =====================================================================
   // 播放佇列（誰排在第幾個，由 queue_model.dart 決定；這裡負責讓播放器照做）
   // =====================================================================
 
@@ -890,6 +1072,7 @@ class AppController extends ChangeNotifier {
     if (_q.curUid == uid && current?.id == song.id) return;
     _q.curUid = uid;
     current = song;
+    if (_gone.isNotEmpty) _purgeGone();
     final AbSegment? seg = segment;
     if (seg != null && seg.uid != uid) {
       _dropSegment();
@@ -942,6 +1125,7 @@ class AppController extends ChangeNotifier {
   }
 
   QEntry? _clipEntry(SavedClip c, int kind, int rank) {
+    if (_gone.contains(c.songId)) return null;
     final SongModel? s = songById(c.songId);
     if (s == null || s.uri == null) return null;
     _known[s.id] = s;

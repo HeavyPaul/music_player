@@ -1,0 +1,178 @@
+// 這個檔案是「原生功能」的橋：等化器／重低音、刪除歌曲（最近刪除）、分享歌曲。
+// 原生那一半是 tools/android_native/ToolsChannel.java.tmpl，打包時會自動放進去。
+//
+// 這裡的每個函式都不會丟出錯誤：不能用的時候會回傳「不能用」的結果，畫面再決定怎麼顯示。
+
+import 'package:flutter/services.dart';
+
+import 'config.dart';
+
+const MethodChannel _channel = MethodChannel('soundlight/tools');
+
+/// 系統對話框（移到垃圾桶、還原、永久刪除）的結果。
+enum MediaOutcome {
+  /// 使用者按了「允許」，已經完成。
+  ok,
+
+  /// 使用者按了「不允許」，什麼都沒變。
+  cancel,
+
+  /// 這支手機的 Android 版本太舊（要 Android 11 以上）。
+  unsupported,
+
+  /// 其他錯誤，什麼都沒變。
+  error,
+}
+
+/// 原生等化器的狀態。
+class NativeEq {
+  const NativeEq({
+    required this.ok,
+    this.reason = '',
+    this.via = '',
+    this.freqsHz = const <int>[],
+    this.minMb = -1500,
+    this.maxMb = 1500,
+    this.bassSupported = false,
+  });
+
+  /// 等化器已經接上正在播放的聲音。
+  final bool ok;
+
+  /// 不能用的原因代碼（給畫面和除錯用）。
+  final String reason;
+
+  /// 播放的 audio session 是從哪裡找到的：dart（播放器告訴我們）或 native（原生自己找）。
+  final String via;
+
+  /// 每一段頻率的中心點（Hz）。
+  final List<int> freqsHz;
+
+  /// 每一段可以調的範圍（毫貝，1 dB ＝ 100 毫貝）。
+  final int minMb;
+  final int maxMb;
+
+  /// 這支手機有沒有重低音。
+  final bool bassSupported;
+
+  static const NativeEq unavailable = NativeEq(ok: false, reason: 'off');
+}
+
+int _asInt(Object? v, int def) => v is num ? v.toInt() : def;
+
+String _asStr(Object? v) => v is String ? v : '';
+
+NativeEq _parseEq(Object? raw) {
+  if (raw is! Map) return const NativeEq(ok: false, reason: 'bad_reply');
+  final List<int> freqs = <int>[];
+  final Object? f = raw['freqs'];
+  if (f is List) {
+    for (final Object? e in f) {
+      if (e is num) freqs.add(e.toInt());
+    }
+  }
+  final bool ok = raw['ok'] == true && freqs.isNotEmpty;
+  return NativeEq(
+    ok: ok,
+    reason: ok ? '' : (_asStr(raw['reason']).isEmpty ? 'no_bands' : _asStr(raw['reason'])),
+    via: _asStr(raw['via']),
+    freqsHz: freqs,
+    minMb: _asInt(raw['minMb'], -1500),
+    maxMb: _asInt(raw['maxMb'], 1500),
+    bassSupported: raw['bassSupported'] == true,
+  );
+}
+
+MediaOutcome _parseOutcome(Object? raw) {
+  switch (raw) {
+    case 'ok':
+      return MediaOutcome.ok;
+    case 'cancel':
+      return MediaOutcome.cancel;
+    case 'unsupported':
+      return MediaOutcome.unsupported;
+    default:
+      return MediaOutcome.error;
+  }
+}
+
+class NativeTools {
+  const NativeTools();
+
+  /// 把等化器接上播放中的聲音，並問它有幾段、範圍多大。不會改任何設定。
+  /// [sessionId] 是播放器告訴我們的 audio session（不知道就給 0，原生會自己找）。
+  Future<NativeEq> eqBind(int sessionId) async {
+    if (!kNativeEnabled) return NativeEq.unavailable;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'eqBind',
+        <String, Object?>{'sessionId': sessionId},
+      );
+      return _parseEq(raw);
+    } catch (_) {
+      return NativeEq(ok: false, reason: 'channel_error');
+    }
+  }
+
+  /// 套用設定。[levelsMb] 是每一段的增益（毫貝），[bass] 是重低音強度 0–1000。
+  Future<NativeEq> eqApply({
+    required int sessionId,
+    required bool enabled,
+    required List<int> levelsMb,
+    required int bass,
+  }) async {
+    if (!kNativeEnabled) return NativeEq.unavailable;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'eqApply',
+        <String, Object?>{
+          'sessionId': sessionId,
+          'enabled': enabled,
+          'levels': levelsMb,
+          'bass': bass,
+        },
+      );
+      return _parseEq(raw);
+    } catch (_) {
+      return NativeEq(ok: false, reason: 'channel_error');
+    }
+  }
+
+  /// 開啟「分享」選單，把這首歌傳給別的 App。回傳有沒有成功開啟。
+  Future<bool> share(int songId, String title) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'share',
+        <String, Object?>{'id': songId, 'title': title},
+      );
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 移到系統垃圾桶（Android 11 以上；系統會跳出一個確認視窗）。
+  Future<MediaOutcome> trash(List<int> ids) => _media('trash', ids);
+
+  /// 從垃圾桶還原。
+  Future<MediaOutcome> restore(List<int> ids) => _media('restore', ids);
+
+  /// 永久刪除（不能復原；系統會跳出一個確認視窗）。
+  Future<MediaOutcome> deleteForever(List<int> ids) => _media('deleteForever', ids);
+
+  Future<MediaOutcome> _media(String method, List<int> ids) async {
+    if (!kNativeEnabled || ids.isEmpty) return MediaOutcome.error;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        method,
+        <String, Object?>{'ids': ids},
+      );
+      return _parseOutcome(raw);
+    } catch (_) {
+      return MediaOutcome.error;
+    }
+  }
+}
+
+const NativeTools nativeTools = NativeTools();

@@ -8,7 +8,9 @@ import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
+import 'fx_ui.dart';
 import 'i18n.dart';
+import 'native_tools.dart';
 import 'queue_page.dart';
 import 'segment_ui.dart';
 import 'theme.dart';
@@ -185,6 +187,92 @@ Future<bool> confirmDeletePlaylist(BuildContext context, UserPlaylist p) async {
     return true;
   }
   return false;
+}
+
+/// 通用的確認視窗。按下確定回傳 true。
+Future<bool> askConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String okLabel,
+}) async {
+  final bool? yes = await showDialog<bool>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.textHi,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(color: AppColors.textMid),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              ctx.tr('cancel'),
+              style: const TextStyle(color: AppColors.textMid),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              okLabel,
+              style: const TextStyle(
+                color: AppColors.rose,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+  return yes == true;
+}
+
+/// 把一首歌分享給別的 App（LINE、藍牙、雲端硬碟…）。
+Future<void> shareSongFlow(BuildContext context, SongModel song) async {
+  final bool ok = await nativeTools.share(song.id, song.title);
+  if (!ok && context.mounted) {
+    showToast(context, context.tr('share_failed'));
+  }
+}
+
+/// 確認之後，把歌移到「最近刪除」。回傳有沒有真的刪掉。
+Future<bool> deleteSongsFlow(BuildContext context, List<SongModel> songs) async {
+  if (songs.isEmpty) return false;
+  final bool yes = await askConfirm(
+    context,
+    title: context.tr('del_title'),
+    message: songs.length == 1
+        ? context.tr('del_msg_1', <String, String>{'name': songs.first.title})
+        : context.trn('del_msg', songs.length),
+    okLabel: context.tr('delete'),
+  );
+  if (!yes) return false;
+  final MediaOutcome r = await app.trashSongs(songs);
+  if (!context.mounted) return r == MediaOutcome.ok;
+  switch (r) {
+    case MediaOutcome.ok:
+      showToast(context, context.trn('del_done', songs.length));
+      return true;
+    case MediaOutcome.cancel:
+      return false;
+    case MediaOutcome.unsupported:
+      showToast(context, context.tr('del_unsupported'));
+      return false;
+    case MediaOutcome.error:
+      showToast(context, context.tr('del_failed'));
+      return false;
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -377,6 +465,7 @@ Future<void> showSongMenu(
   BuildContext context,
   SongModel song, {
   UserPlaylist? inPlaylist,
+  bool fromPlayer = false,
 }) {
   final bool fav = app.isFav(song.id);
   return showAppSheet<void>(context, (BuildContext sheetContext) {
@@ -388,6 +477,10 @@ Future<void> showSongMenu(
           SheetSongHeader(song: song),
           const Divider(height: 1, color: AppColors.line),
           const SizedBox(height: 4),
+          if (fromPlayer) ...<Widget>[
+            ...playbackMenuRows(context, sheetContext),
+            const Divider(height: 8, color: AppColors.line),
+          ],
           MenuRow(
             icon: Icons.playlist_play_rounded,
             label: sheetContext.tr('menu_play_next'),
@@ -440,6 +533,15 @@ Future<void> showSongMenu(
                 Navigator.of(sheetContext).pop();
               },
             ),
+          if (kNativeEnabled)
+            MenuRow(
+              icon: Icons.share_outlined,
+              label: sheetContext.tr('menu_share'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                shareSongFlow(context, song);
+              },
+            ),
           MenuRow(
             icon: Icons.info_outline_rounded,
             label: sheetContext.tr('menu_song_info'),
@@ -448,6 +550,16 @@ Future<void> showSongMenu(
               showSongInfo(context, song);
             },
           ),
+          if (kNativeEnabled)
+            MenuRow(
+              icon: Icons.delete_outline_rounded,
+              color: AppColors.rose,
+              label: sheetContext.tr('delete'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                deleteSongsFlow(context, <SongModel>[song]);
+              },
+            ),
           const SizedBox(height: 8),
         ],
       ),

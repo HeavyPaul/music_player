@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
+import 'entitlements.dart';
 import 'home_page.dart';
 import 'i18n.dart';
 import 'settings.dart';
@@ -12,6 +13,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 先讀出使用者選的語言（預設英文），這樣第一個畫面就是正確的語言。
   await settings.load();
+  await vip.load();
   String? startupNote;
   try {
     await JustAudioBackground.init(

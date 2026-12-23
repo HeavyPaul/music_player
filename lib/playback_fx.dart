@@ -73,6 +73,7 @@ class PlaybackFx extends ChangeNotifier {
     if (_player != null) return;
     _player = player;
     _segmentActive = segmentActive;
+    vip.addListener(_onVipChanged);
     // 換歌、開始播放、載入新歌的那一瞬間，馬上重新算一次音量，才不會有一小段爆音。
     player.playingStream.listen((bool playing) {
       _tick();
@@ -84,6 +85,13 @@ class PlaybackFx extends ChangeNotifier {
       _tick();
     });
     unawaited(_load());
+  }
+
+  /// 進階功能的限制變嚴格時（例如測試開關被打開），速度超過上限就拉回上限。
+  void _onVipChanged() {
+    if (speed > vip.maxSpeed + 0.0001) {
+      unawaited(setSpeed(vip.maxSpeed));
+    }
   }
 
   Future<void> _load() async {

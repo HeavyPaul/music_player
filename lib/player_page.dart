@@ -6,6 +6,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'eq_controller.dart';
 import 'fx_ui.dart';
 import 'i18n.dart';
 import 'lyrics_ui.dart';
@@ -312,22 +313,20 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
           ),
+          // 睡眠、速度、淡入淡出、等化器都收在這個「⋮」選單裡；有任何一個開著，三個點就會變粉紅色。
           ListenableBuilder(
-            listenable: fx,
+            listenable: Listenable.merge(<Listenable>[fx, eq]),
             builder: (BuildContext c, Widget? child) {
               return IconButton(
-                tooltip: c.tr('fx_title'),
                 icon: Icon(
-                  Icons.tune_rounded,
-                  color: fx.anyActive ? AppColors.pink : AppColors.textHi,
+                  Icons.more_vert_rounded,
+                  color: (fx.anyActive || eq.enabled)
+                      ? AppColors.pink
+                      : AppColors.textHi,
                 ),
-                onPressed: () => showPlaybackOptions(context),
+                onPressed: () => showSongMenu(context, song, fromPlayer: true),
               );
             },
-          ),
-          IconButton(
-            icon: const Icon(Icons.more_vert_rounded, color: AppColors.textHi),
-            onPressed: () => showSongMenu(context, song),
           ),
         ],
       ),
@@ -541,6 +540,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   });
                 },
               ),
+              const _PlaybackChip(),
               _ChipButton(
                 icon: Icons.content_cut_rounded,
                 label: context.tr('chip_segment'),
@@ -562,6 +562,27 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
         const SizedBox(height: 12),
       ],
+    );
+  }
+}
+
+/// 「播放設定」按鈕：點下去就是睡眠定時、速度（0.5–5 倍）、淡入淡出、等化器。
+/// 任何一個開著的時候，按鈕會變粉紅色，一眼就知道現在有沒有改過。
+class _PlaybackChip extends StatelessWidget {
+  const _PlaybackChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[fx, eq]),
+      builder: (BuildContext c, Widget? child) {
+        return _ChipButton(
+          icon: Icons.tune_rounded,
+          label: c.tr('chip_playback'),
+          highlighted: fx.anyActive || eq.enabled,
+          onTap: () => showPlaybackOptions(c),
+        );
+      },
     );
   }
 }

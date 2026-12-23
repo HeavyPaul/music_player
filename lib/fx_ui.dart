@@ -1,9 +1,13 @@
 // 這個檔案管「播放選項」的畫面：睡眠定時、播放速度、歌曲之間的淡入淡出。
-// 入口在播放頁右上角的調整圖示；淡入淡出也可以在「設定」裡改。
+// 入口有三個：播放頁下方的「播放設定」按鈕、播放頁右上角「⋮」選單最上面幾列、
+// 還有「設定」頁；淡入淡出和等化器在「設定」裡也能改。
 
 import 'package:flutter/material.dart';
 
+import 'config.dart';
 import 'entitlements.dart';
+import 'eq_controller.dart';
+import 'eq_ui.dart';
 import 'i18n.dart';
 import 'playback_fx.dart';
 import 'sheets.dart';
@@ -17,7 +21,7 @@ import 'util.dart';
 Future<void> showPlaybackOptions(BuildContext context) {
   return showAppSheet<void>(context, (BuildContext sheetContext) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[fx, fx.sleepLeftSec]),
+      listenable: Listenable.merge(<Listenable>[fx, fx.sleepLeftSec, eq]),
       builder: (BuildContext c, Widget? child) {
         return SingleChildScrollView(
           child: Column(
@@ -49,6 +53,14 @@ Future<void> showPlaybackOptions(BuildContext context) {
                 trailing: _ValueText(fadeSummary(c), on: fx.fadeSec > 0),
                 onTap: () => showFadeSheet(c),
               ),
+              if (kNativeEnabled)
+                MenuRow(
+                  icon: Icons.equalizer_rounded,
+                  color: eq.enabled ? AppColors.pink : null,
+                  label: c.tr('eq_title'),
+                  trailing: _ValueText(eqSummary(c), on: eq.enabled),
+                  onTap: () => showEqSheet(c),
+                ),
               const SizedBox(height: 8),
             ],
           ),
@@ -56,6 +68,56 @@ Future<void> showPlaybackOptions(BuildContext context) {
       },
     );
   });
+}
+
+/// 播放頁「⋮」選單最上面那幾列：睡眠定時、播放速度、淡入淡出、等化器。
+/// [context] 是選單下面那個頁面的 context（用來開下一個畫面），
+/// [sheetContext] 是選單自己的 context（用來把選單關掉）。
+List<Widget> playbackMenuRows(BuildContext context, BuildContext sheetContext) {
+  final bool speedOn = (fx.speed - 1.0).abs() > 0.001;
+  return <Widget>[
+    MenuRow(
+      icon: Icons.bedtime_rounded,
+      color: fx.sleepActive ? AppColors.pink : null,
+      label: sheetContext.tr('fx_sleep'),
+      trailing: _ValueText(sleepSummary(sheetContext), on: fx.sleepActive),
+      onTap: () {
+        Navigator.of(sheetContext).pop();
+        showSleepSheet(context);
+      },
+    ),
+    MenuRow(
+      icon: Icons.speed_rounded,
+      color: speedOn ? AppColors.pink : null,
+      label: sheetContext.tr('fx_speed'),
+      trailing: _ValueText(fmtSpeed(fx.speed), on: speedOn),
+      onTap: () {
+        Navigator.of(sheetContext).pop();
+        showSpeedSheet(context);
+      },
+    ),
+    MenuRow(
+      icon: Icons.waves_rounded,
+      color: fx.fadeSec > 0 ? AppColors.pink : null,
+      label: sheetContext.tr('fx_fade'),
+      trailing: _ValueText(fadeSummary(sheetContext), on: fx.fadeSec > 0),
+      onTap: () {
+        Navigator.of(sheetContext).pop();
+        showFadeSheet(context);
+      },
+    ),
+    if (kNativeEnabled)
+      MenuRow(
+        icon: Icons.equalizer_rounded,
+        color: eq.enabled ? AppColors.pink : null,
+        label: sheetContext.tr('eq_title'),
+        trailing: _ValueText(eqSummary(sheetContext), on: eq.enabled),
+        onTap: () {
+          Navigator.of(sheetContext).pop();
+          showEqSheet(context);
+        },
+      ),
+  ];
 }
 
 /// 右邊那個小小的目前設定值。

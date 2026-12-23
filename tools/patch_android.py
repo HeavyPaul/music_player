@@ -18,6 +18,13 @@ _pubspec = pathlib.Path("pubspec.yaml").read_text(encoding="utf-8")
 VIDEO = re.search(r"^\s*video_player\s*:", _pubspec, re.M) is not None
 print("video feature:", "ON" if VIDEO else "off (lite build)")
 
+# 這一版有沒有「等化器／刪除歌曲／分享」這些原生功能？看 lib/config.dart 的 kNativeEnabled。
+# 精簡版（lite）會把它設成 false，就不放任何自己寫的原生程式。
+_config_file = pathlib.Path("lib/config.dart")
+_config = _config_file.read_text(encoding="utf-8") if _config_file.exists() else ""
+TOOLS = re.search(r"const\s+bool\s+kNativeEnabled\s*=\s*true\s*;", _config) is not None
+print("native tools (equalizer / trash / share):", "ON" if TOOLS else "off")
+
 # ---- AndroidManifest.xml: music permissions and the audio service ----
 manifest = root / "app/src/main/AndroidManifest.xml"
 text = manifest.read_text(encoding="utf-8")
@@ -34,6 +41,9 @@ WANTED_PERMISSIONS = [
 ]
 if VIDEO:
     WANTED_PERMISSIONS.append(("READ_MEDIA_VIDEO", ""))
+if TOOLS:
+    # 等化器／重低音要用（一般權限，安裝時自動給，不會跳出詢問）。
+    WANTED_PERMISSIONS.append(("MODIFY_AUDIO_SETTINGS", ""))
 
 permissions = ""
 for _name, _extra in WANTED_PERMISSIONS:
@@ -66,14 +76,42 @@ text, n_label = re.subn(r'android:label="[^"]*"', f'android:label="{APP_NAME}"',
 print("app label set to", APP_NAME if n_label else "(label not found!)")
 manifest.write_text(text, encoding="utf-8")
 
-# ---- MainActivity -> AudioServiceActivity (+ video helper channel) ----
+# ---- MainActivity -> AudioServiceActivity (+ our own native helpers) ----
+def _register_lines(kotlin):
+    """Lines that go inside configureFlutterEngine (empty when there is nothing to register)."""
+    lines = []
+    if VIDEO:
+        lines.append("MediaChannel.register(flutterEngine, this)" + ("" if kotlin else ";"))
+    if TOOLS:
+        # A failure here must never stop the app from starting, so it is wrapped.
+        if kotlin:
+            lines += [
+                "try {",
+                "    flutterEngine.plugins.add(ToolsChannel(flutterEngine))",
+                "} catch (t: Throwable) {",
+                '    android.util.Log.w("Soundlight", "tools channel not started", t)',
+                "}",
+            ]
+        else:
+            lines += [
+                "try {",
+                "    flutterEngine.getPlugins().add(new ToolsChannel(flutterEngine));",
+                "} catch (Throwable t) {",
+                '    android.util.Log.w("Soundlight", "tools channel not started", t);',
+                "}",
+            ]
+    return lines
+
+
 main_pkg = None
 for f in root.glob("app/src/main/**/MainActivity.*"):
     src = f.read_text(encoding="utf-8")
     pkg = re.search(r"^package\s+([\w.]+)", src, re.M).group(1)
     main_pkg = pkg
     if f.suffix == ".kt":
-        if VIDEO:
+        reg = _register_lines(True)
+        if reg:
+            body = "".join("        " + ln + "\n" for ln in reg)
             f.write_text(
                 f"package {pkg}\n\n"
                 "import com.ryanheise.audioservice.AudioServiceActivity\n"
@@ -81,7 +119,7 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
                 "class MainActivity : AudioServiceActivity() {\n"
                 "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
                 "        super.configureFlutterEngine(flutterEngine)\n"
-                "        MediaChannel.register(flutterEngine, this)\n"
+                + body +
                 "    }\n"
                 "}\n",
                 encoding="utf-8",
@@ -94,7 +132,9 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
                 encoding="utf-8",
             )
     elif f.suffix == ".java":
-        if VIDEO:
+        reg = _register_lines(False)
+        if reg:
+            body = "".join("        " + ln + "\n" for ln in reg)
             f.write_text(
                 f"package {pkg};\n\n"
                 "import androidx.annotation.NonNull;\n"
@@ -104,7 +144,7 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
                 "    @Override\n"
                 "    public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {\n"
                 "        super.configureFlutterEngine(flutterEngine);\n"
-                "        MediaChannel.register(flutterEngine, this);\n"
+                + body +
                 "    }\n"
                 "}\n",
                 encoding="utf-8",
@@ -117,17 +157,20 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
                 encoding="utf-8",
             )
 
-if VIDEO:
+if VIDEO or TOOLS:
     if main_pkg is None:
-        raise SystemExit("MainActivity not found - cannot install the video helper")
-    tmpl = HERE / "android_native" / "MediaChannel.java.tmpl"
+        raise SystemExit("MainActivity not found - cannot install the native helpers")
     java_dir = root / "app/src/main/java" / main_pkg.replace(".", "/")
     java_dir.mkdir(parents=True, exist_ok=True)
-    (java_dir / "MediaChannel.java").write_text(
-        tmpl.read_text(encoding="utf-8").replace("__PACKAGE__", main_pkg),
-        encoding="utf-8",
-    )
-    print("video helper installed:", java_dir / "MediaChannel.java")
+    for _flag, _name in ((VIDEO, "MediaChannel"), (TOOLS, "ToolsChannel")):
+        if not _flag:
+            continue
+        tmpl = HERE / "android_native" / f"{_name}.java.tmpl"
+        (java_dir / f"{_name}.java").write_text(
+            tmpl.read_text(encoding="utf-8").replace("__PACKAGE__", main_pkg),
+            encoding="utf-8",
+        )
+        print("native helper installed:", java_dir / f"{_name}.java")
 
 # ---- App icon (own artwork; adaptive icon for Android 8+, plain PNG for older) ----
 icons = HERE / "icons"

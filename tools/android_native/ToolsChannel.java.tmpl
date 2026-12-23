@@ -1,0 +1,554 @@
+package __PACKAGE__;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.Context;
+import android.content.Intent;
+import android.media.audiofx.BassBoost;
+import android.media.audiofx.Equalizer;
+import android.net.Uri;
+import android.os.Build;
+import android.util.Log;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.embedding.engine.plugins.activity.ActivityAware;
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
+import io.flutter.plugin.common.MethodCall;
+import io.flutter.plugin.common.MethodChannel;
+import io.flutter.plugin.common.PluginRegistry;
+import android.provider.MediaStore;
+
+/**
+ * Soundlight: equalizer + bass boost, moving songs to the system trash
+ * ("Recently deleted"), and sharing a song.
+ * This file is copied into the Android project by tools/patch_android.py.
+ *
+ * Every entry point catches Throwable: a problem in here must never crash the app.
+ */
+public final class ToolsChannel implements FlutterPlugin, ActivityAware,
+        MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener {
+    private static final String TAG = "SoundlightTools";
+    private static final String CHANNEL = "soundlight/tools";
+    private static final int REQ_MEDIA = 7401;
+    /** A system dialog nobody answered for this long is forgotten. */
+    private static final long PENDING_MAX_MS = 120000L;
+
+    private final FlutterEngine engine;
+
+    private MethodChannel channel;
+    private Context appContext;
+    private Activity activity;
+    private ActivityPluginBinding binding;
+
+    private MethodChannel.Result pending;
+    private long pendingAt;
+
+    private Equalizer eq;
+    private BassBoost bass;
+    private int boundSession = 0;
+
+    public ToolsChannel(FlutterEngine engine) {
+        this.engine = engine;
+    }
+
+    // ---------------------------------------------------------------
+    // plugin lifecycle
+    // ---------------------------------------------------------------
+
+    @Override
+    public void onAttachedToEngine(FlutterPluginBinding b) {
+        appContext = b.getApplicationContext();
+        channel = new MethodChannel(b.getBinaryMessenger(), CHANNEL);
+        channel.setMethodCallHandler(this);
+    }
+
+    @Override
+    public void onDetachedFromEngine(FlutterPluginBinding b) {
+        if (channel != null) {
+            channel.setMethodCallHandler(null);
+        }
+        channel = null;
+        finishPending("cancel");
+        releaseEffects();
+    }
+
+    @Override
+    public void onAttachedToActivity(ActivityPluginBinding b) {
+        attach(b);
+    }
+
+    @Override
+    public void onDetachedFromActivityForConfigChanges() {
+        detach();
+    }
+
+    @Override
+    public void onReattachedToActivityForConfigChanges(ActivityPluginBinding b) {
+        attach(b);
+    }
+
+    @Override
+    public void onDetachedFromActivity() {
+        detach();
+        finishPending("cancel");
+    }
+
+    private void attach(ActivityPluginBinding b) {
+        detach();
+        binding = b;
+        activity = b.getActivity();
+        b.addActivityResultListener(this);
+    }
+
+    private void detach() {
+        if (binding != null) {
+            binding.removeActivityResultListener(this);
+        }
+        binding = null;
+        activity = null;
+    }
+
+    // ---------------------------------------------------------------
+    // method channel
+    // ---------------------------------------------------------------
+
+    @Override
+    public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        try {
+            String method = call.method;
+            if ("info".equals(method)) {
+                HashMap<String, Object> out = new HashMap<String, Object>();
+                out.put("sdk", Integer.valueOf(Build.VERSION.SDK_INT));
+                out.put("trash", Boolean.valueOf(Build.VERSION.SDK_INT >= 30));
+                result.success(out);
+            } else if ("eqBind".equals(method)) {
+                result.success(eqBind(intArg(call, "sessionId", 0)));
+            } else if ("eqApply".equals(method)) {
+                Boolean on = call.argument("enabled");
+                List<?> levels = call.argument("levels");
+                result.success(eqApply(
+                        intArg(call, "sessionId", 0),
+                        on != null && on.booleanValue(),
+                        levels,
+                        intArg(call, "bass", 0)));
+            } else if ("eqRelease".equals(method)) {
+                releaseEffects();
+                result.success(null);
+            } else if ("share".equals(method)) {
+                Number id = call.argument("id");
+                String title = call.argument("title");
+                result.success(Boolean.valueOf(id != null && share(id.longValue(), title)));
+            } else if ("trash".equals(method) || "restore".equals(method)
+                    || "deleteForever".equals(method)) {
+                List<?> ids = call.argument("ids");
+                mediaRequest(method, ids, result);
+            } else {
+                result.notImplemented();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "call failed: " + call.method, t);
+            try {
+                result.error("tools", String.valueOf(t), null);
+            } catch (Throwable ignore) {
+                // the reply was already sent
+            }
+        }
+    }
+
+    private static int intArg(MethodCall call, String key, int def) {
+        Number n = call.argument(key);
+        return n == null ? def : n.intValue();
+    }
+
+    // ---------------------------------------------------------------
+    // equalizer + bass boost
+    // ---------------------------------------------------------------
+
+    /** Attach the effects to the playing audio session and describe them. */
+    private Map<String, Object> eqBind(int dartSession) {
+        int sid = dartSession;
+        String via = "dart";
+        if (sid <= 0) {
+            sid = discoverSession();
+            via = "native";
+        }
+        if (sid <= 0) {
+            return eqInfo("no_session", via);
+        }
+        String why = bindEffects(sid);
+        if (why.length() > 0 && "dart".equals(via)) {
+            // The id Dart gave us did not work: try the one the audio player really uses.
+            int alt = discoverSession();
+            if (alt > 0 && alt != sid) {
+                why = bindEffects(alt);
+                via = "native";
+            }
+        }
+        return eqInfo(why, via);
+    }
+
+    private Map<String, Object> eqApply(int dartSession, boolean enabled, List<?> levels, int bassStrength) {
+        Map<String, Object> st = eqBind(dartSession);
+        Object ok = st.get("ok");
+        if (ok instanceof Boolean && ((Boolean) ok).booleanValue()) {
+            applyEffects(enabled, levels, bassStrength);
+        }
+        return st;
+    }
+
+    private Map<String, Object> eqInfo(String reason, String via) {
+        HashMap<String, Object> out = new HashMap<String, Object>();
+        boolean ok = reason.length() == 0 && eq != null;
+        String why = reason;
+        if (ok) {
+            try {
+                short n = eq.getNumberOfBands();
+                short[] range = eq.getBandLevelRange();
+                ArrayList<Integer> freqs = new ArrayList<Integer>();
+                for (short i = 0; i < n; i++) {
+                    freqs.add(Integer.valueOf(eq.getCenterFreq(i) / 1000));
+                }
+                out.put("freqs", freqs);
+                out.put("minMb", Integer.valueOf(range[0]));
+                out.put("maxMb", Integer.valueOf(range[1]));
+                out.put("bassSupported", Boolean.valueOf(bass != null));
+            } catch (Throwable t) {
+                Log.w(TAG, "equalizer info failed", t);
+                ok = false;
+                why = "eq_info_failed";
+            }
+        } else if (why.length() == 0) {
+            why = "eq_missing";
+        }
+        out.put("ok", Boolean.valueOf(ok));
+        out.put("reason", ok ? "" : why);
+        out.put("via", via);
+        out.put("session", Integer.valueOf(boundSession));
+        return out;
+    }
+
+    /** Returns "" when the effects are attached to this session, otherwise a short reason. */
+    private String bindEffects(int sid) {
+        if (eq != null && boundSession == sid) {
+            return "";
+        }
+        releaseEffects();
+        try {
+            eq = new Equalizer(0, sid);
+        } catch (Throwable t) {
+            Log.w(TAG, "equalizer create failed for session " + sid, t);
+            eq = null;
+            return "eq_create_failed";
+        }
+        try {
+            BassBoost b = new BassBoost(0, sid);
+            if (b.getStrengthSupported()) {
+                bass = b;
+            } else {
+                b.release();
+                bass = null;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "bass boost not available", t);
+            bass = null;
+        }
+        boundSession = sid;
+        return "";
+    }
+
+    private void applyEffects(boolean enabled, List<?> levels, int bassStrength) {
+        Equalizer e = eq;
+        if (e != null) {
+            try {
+                short n = e.getNumberOfBands();
+                short[] range = e.getBandLevelRange();
+                if (levels != null) {
+                    for (short i = 0; i < n && i < levels.size(); i++) {
+                        Object o = levels.get(i);
+                        if (!(o instanceof Number)) {
+                            continue;
+                        }
+                        int v = ((Number) o).intValue();
+                        if (v < range[0]) {
+                            v = range[0];
+                        }
+                        if (v > range[1]) {
+                            v = range[1];
+                        }
+                        e.setBandLevel(i, (short) v);
+                    }
+                }
+                e.setEnabled(enabled);
+            } catch (Throwable t) {
+                Log.w(TAG, "equalizer apply failed", t);
+            }
+        }
+        BassBoost b = bass;
+        if (b != null) {
+            try {
+                int s = bassStrength;
+                if (s < 0) {
+                    s = 0;
+                }
+                if (s > 1000) {
+                    s = 1000;
+                }
+                b.setStrength((short) s);
+                b.setEnabled(enabled && s > 0);
+            } catch (Throwable t) {
+                Log.w(TAG, "bass boost apply failed", t);
+            }
+        }
+    }
+
+    private void releaseEffects() {
+        Equalizer e = eq;
+        BassBoost b = bass;
+        eq = null;
+        bass = null;
+        boundSession = 0;
+        if (e != null) {
+            try {
+                e.setEnabled(false);
+            } catch (Throwable t) {
+                // ignore
+            }
+            try {
+                e.release();
+            } catch (Throwable t) {
+                // ignore
+            }
+        }
+        if (b != null) {
+            try {
+                b.setEnabled(false);
+            } catch (Throwable t) {
+                // ignore
+            }
+            try {
+                b.release();
+            } catch (Throwable t) {
+                // ignore
+            }
+        }
+    }
+
+    /**
+     * The audio player plugin sometimes does not pass its audio session id on to Dart.
+     * Look for it inside the player plugin itself (best effort; returns 0 when not found).
+     */
+    private int discoverSession() {
+        try {
+            Class<?> cls = Class.forName("com.ryanheise.just_audio.JustAudioPlugin");
+            Object plugin = engine.getPlugins().get(cls.asSubclass(FlutterPlugin.class));
+            if (plugin == null) {
+                return 0;
+            }
+            return scan(plugin, 0, new IdentityHashMap<Object, Boolean>());
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private int scan(Object o, int depth, IdentityHashMap<Object, Boolean> seen) {
+        if (o == null || depth > 6 || seen.containsKey(o)) {
+            return 0;
+        }
+        seen.put(o, Boolean.TRUE);
+        if (o instanceof Map) {
+            for (Object v : ((Map<?, ?>) o).values()) {
+                int r = scan(v, depth + 1, seen);
+                if (r > 0) {
+                    return r;
+                }
+            }
+            return 0;
+        }
+        if (o instanceof Iterable) {
+            for (Object v : (Iterable<?>) o) {
+                int r = scan(v, depth + 1, seen);
+                if (r > 0) {
+                    return r;
+                }
+            }
+            return 0;
+        }
+        Class<?> c = o.getClass();
+        String name = c.getName();
+        if (name.contains("ExoPlayer")) {
+            return sessionOf(o);
+        }
+        if (!name.startsWith("com.ryanheise.just_audio")) {
+            return 0;
+        }
+        for (Class<?> k = c; k != null && k != Object.class; k = k.getSuperclass()) {
+            Field[] fields;
+            try {
+                fields = k.getDeclaredFields();
+            } catch (Throwable t) {
+                continue;
+            }
+            for (Field f : fields) {
+                if (Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    if (v == null || v instanceof CharSequence || v instanceof Boolean) {
+                        continue;
+                    }
+                    if (v instanceof Number) {
+                        if (f.getName().toLowerCase().contains("sessionid") && ((Number) v).intValue() > 0) {
+                            return ((Number) v).intValue();
+                        }
+                        continue;
+                    }
+                    int r = scan(v, depth + 1, seen);
+                    if (r > 0) {
+                        return r;
+                    }
+                } catch (Throwable t) {
+                    // skip this field
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static int sessionOf(Object player) {
+        for (Class<?> k = player.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+            try {
+                Method m = k.getDeclaredMethod("getAudioSessionId");
+                m.setAccessible(true);
+                Object v = m.invoke(player);
+                if (v instanceof Number) {
+                    return ((Number) v).intValue();
+                }
+                return 0;
+            } catch (NoSuchMethodException e) {
+                // try the parent class
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+        return 0;
+    }
+
+    // ---------------------------------------------------------------
+    // share
+    // ---------------------------------------------------------------
+
+    private boolean share(long id, String title) {
+        Context ctx = activity != null ? activity : appContext;
+        if (ctx == null) {
+            return false;
+        }
+        Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id);
+        String mime = null;
+        try {
+            mime = ctx.getContentResolver().getType(uri);
+        } catch (Throwable t) {
+            mime = null;
+        }
+        if (mime == null || !mime.startsWith("audio/")) {
+            mime = "audio/*";
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(mime);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        if (title != null && title.length() > 0) {
+            send.putExtra(Intent.EXTRA_SUBJECT, title);
+        }
+        send.setClipData(ClipData.newRawUri("audio", uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send, title);
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!(ctx instanceof Activity)) {
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        ctx.startActivity(chooser);
+        return true;
+    }
+
+    // ---------------------------------------------------------------
+    // trash / restore / delete forever (Android 11+: the system asks the user)
+    // ---------------------------------------------------------------
+
+    private void mediaRequest(String kind, List<?> ids, MethodChannel.Result result) {
+        if (Build.VERSION.SDK_INT < 30) {
+            result.success("unsupported");
+            return;
+        }
+        if (pending != null && System.currentTimeMillis() - pendingAt > PENDING_MAX_MS) {
+            finishPending("cancel");
+        }
+        Activity a = activity;
+        if (a == null || pending != null || ids == null) {
+            result.success("error");
+            return;
+        }
+        ArrayList<Uri> uris = new ArrayList<Uri>();
+        for (Object o : ids) {
+            if (o instanceof Number) {
+                uris.add(ContentUris.withAppendedId(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, ((Number) o).longValue()));
+            }
+        }
+        if (uris.isEmpty()) {
+            result.success("ok");
+            return;
+        }
+        try {
+            ContentResolver cr = a.getContentResolver();
+            PendingIntent pi;
+            if ("trash".equals(kind)) {
+                pi = MediaStore.createTrashRequest(cr, uris, true);
+            } else if ("restore".equals(kind)) {
+                pi = MediaStore.createTrashRequest(cr, uris, false);
+            } else {
+                pi = MediaStore.createDeleteRequest(cr, uris);
+            }
+            a.startIntentSenderForResult(pi.getIntentSender(), REQ_MEDIA, null, 0, 0, 0);
+            pending = result;
+            pendingAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            Log.w(TAG, "media request failed: " + kind, t);
+            result.success("error");
+        }
+    }
+
+    @Override
+    public boolean onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQ_MEDIA) {
+            return false;
+        }
+        finishPending(resultCode == Activity.RESULT_OK ? "ok" : "cancel");
+        return true;
+    }
+
+    private void finishPending(String outcome) {
+        MethodChannel.Result r = pending;
+        pending = null;
+        if (r != null) {
+            try {
+                r.success(outcome);
+            } catch (Throwable t) {
+                Log.w(TAG, "reply failed", t);
+            }
+        }
+    }
+}

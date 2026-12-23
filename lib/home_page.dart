@@ -19,6 +19,7 @@ import 'selection.dart';
 import 'settings_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'trash_page.dart';
 import 'video_ui.dart';
 import 'widgets.dart';
 
@@ -746,6 +747,18 @@ class PlaylistsTab extends StatelessWidget {
               subtitle: context.trn('n_clips', app.clips.length),
               onTap: () => openClips(context),
             ),
+            if (kNativeEnabled)
+              PlaylistRow(
+                cover: const IconCover(
+                  size: 62,
+                  icon: Icons.delete_outline_rounded,
+                  colors: <Color>[AppColors.rose, AppColors.violet],
+                  radius: 18,
+                ),
+                title: context.tr('trash_title'),
+                subtitle: context.trn('n_songs', app.trashed.length),
+                onTap: () => openTrash(context),
+              ),
             for (final UserPlaylist p in app.playlists) _userRow(context, p),
           ],
         );

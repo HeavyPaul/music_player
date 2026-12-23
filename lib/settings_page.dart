@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'config.dart';
 import 'controller.dart';
+import 'entitlements.dart';
+import 'eq_controller.dart';
+import 'eq_ui.dart';
 import 'fx_ui.dart';
 import 'i18n.dart';
 import 'playback_fx.dart';
@@ -60,6 +63,21 @@ Future<void> showLanguageSheet(BuildContext context) {
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
+
+  /// 測試用：一個功能算不算「進階功能」的開關。
+  Widget _premiumTile(Feature f, IconData icon, String title) {
+    final bool on = vip.premium.contains(f);
+    return _tile(
+      icon: icon,
+      title: title,
+      subtitle: on ? '算進階功能（VIP）' : '免費',
+      trailing: Switch(
+        value: on,
+        onChanged: (bool v) => vip.setPremium(f, v),
+      ),
+      onTap: () => vip.setPremium(f, !on),
+    );
+  }
 
   Widget _section(String text) {
     return Padding(
@@ -192,6 +210,61 @@ class SettingsPage extends StatelessWidget {
                             );
                           },
                         ),
+                        if (kNativeEnabled)
+                          ListenableBuilder(
+                            listenable: eq,
+                            builder: (BuildContext c, Widget? child) {
+                              return _tile(
+                                icon: Icons.equalizer_rounded,
+                                title: c.tr('eq_title'),
+                                subtitle: eqSummary(c),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColors.textLow,
+                                ),
+                                onTap: () => showEqSheet(c),
+                              );
+                            },
+                          ),
+                        if (kShowTestPanel) ...<Widget>[
+                          _section('測試用 · 進階功能開關 (Premium test)'),
+                          ListenableBuilder(
+                            listenable: vip,
+                            builder: (BuildContext c, Widget? child) {
+                              return Column(
+                                children: <Widget>[
+                                  _tile(
+                                    icon: Icons.lock_outline_rounded,
+                                    title: '假裝是免費使用者 (Test as free user)',
+                                    subtitle: vip.lockOn
+                                        ? '開啟中：標成進階的功能會被鎖住'
+                                        : '關閉中：所有功能都能用',
+                                    trailing: Switch(
+                                      value: vip.lockOn,
+                                      onChanged: vip.setLockOn,
+                                    ),
+                                    onTap: () => vip.setLockOn(!vip.lockOn),
+                                  ),
+                                  _premiumTile(
+                                    Feature.clips,
+                                    Icons.content_cut_rounded,
+                                    '片段（只聽一段、儲存片段）',
+                                  ),
+                                  _premiumTile(
+                                    Feature.queue,
+                                    Icons.queue_music_rounded,
+                                    '待播清單（Up next）',
+                                  ),
+                                  _premiumTile(
+                                    Feature.fastSpeed,
+                                    Icons.speed_rounded,
+                                    '播放速度超過 2 倍',
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
                         if (kOnlineLyrics) ...<Widget>[
                           _section(context.tr('settings_lyrics')),
                           _tile(

@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'queue_page.dart';
@@ -209,6 +210,17 @@ class SelectionActionBar extends StatelessWidget {
                     final List<SongModel> list = _picked();
                     app.removeSongsFromPlaylist(playlist!, list);
                     selection.exit();
+                  },
+                ),
+              if (kNativeEnabled)
+                _BarButton(
+                  icon: Icons.delete_outline_rounded,
+                  label: context.tr('delete'),
+                  enabled: on,
+                  onTap: () async {
+                    final List<SongModel> list = _picked();
+                    final bool done = await deleteSongsFlow(context, list);
+                    if (done) selection.exit();
                   },
                 ),
             ],
