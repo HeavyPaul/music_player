@@ -90,3 +90,11 @@ for name in ("build.gradle", "build.gradle.kts"):
             print("namespace added:", g)
 
 print("Android project patched.")
+# ---- Match Java and Kotlin JVM targets for on_audio_query ----
+for name in ("build.gradle", "build.gradle.kts"):
+    for g in cache.glob(f"hosted/pub.dev/on_audio_query*/android/{name}"):
+        s = g.read_text(encoding="utf-8")
+        s = re.sub(r"JavaVersion\.VERSION_\w+", "JavaVersion.VERSION_17", s)
+        s = re.sub(r"jvmTarget\s*=\s*['\"][^'\"]+['\"]", "jvmTarget = '17'", s)
+        g.write_text(s, encoding="utf-8")
+        print("jvm target set to 17:", g)
