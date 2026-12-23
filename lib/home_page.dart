@@ -1,5 +1,5 @@
-// 這個檔案管「首頁」：上面的標題列和分頁、五個分頁的內容
-// （歌曲、播放清單、專輯、演出者、資料夾），以及最下面的「音樂／影片」切換。
+// 這個檔案管「首頁」：上面的標題列和分頁、三個分頁的內容
+// （歌曲、播放清單、專輯），以及最下面的「音樂／影片」切換。
 
 import 'dart:math';
 
@@ -44,7 +44,7 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 5, vsync: this);
+    _tab = TabController(length: 3, vsync: this);
     // 等第一個畫面出來之後才開始讀歌、跳權限視窗。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       lyricsCtl.attach();
@@ -159,8 +159,6 @@ class _HomePageState extends State<HomePage>
         Tab(text: context.tr('tab_songs')),
         Tab(text: context.tr('tab_playlists')),
         Tab(text: context.tr('tab_albums')),
-        Tab(text: context.tr('tab_artists')),
-        Tab(text: context.tr('tab_folders')),
       ],
     );
   }
@@ -173,8 +171,6 @@ class _HomePageState extends State<HomePage>
         SongsTab(selection: _sel),
         const PlaylistsTab(),
         const AlbumsTab(),
-        const ArtistsTab(),
-        const FoldersTab(),
       ],
     );
     if (!kVideoEnabled) return music;
@@ -841,90 +837,6 @@ class _AlbumCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-// =====================================================================
-// 演出者
-// =====================================================================
-
-class ArtistsTab extends StatelessWidget {
-  const ArtistsTab({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: app,
-      builder: (BuildContext context, Widget? child) {
-        final Widget? gate = libraryGate(context);
-        if (gate != null) return gate;
-        final List<LibGroup> list = app.artists;
-        return ListView.builder(
-          key: const PageStorageKey<String>('artists'),
-          padding: const EdgeInsets.only(top: 4, bottom: 16),
-          itemExtent: 82,
-          itemCount: list.length,
-          itemBuilder: (BuildContext context, int i) {
-            final LibGroup g = list[i];
-            return PlaylistRow(
-              cover: CoverArt(id: g.songs.first.id, size: 58, circle: true),
-              title: g.name,
-              subtitle: context.trn('n_songs', g.songs.length),
-              onTap: () => _openGroup(context, g, mosaic: false),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-// =====================================================================
-// 資料夾
-// =====================================================================
-
-class FoldersTab extends StatelessWidget {
-  const FoldersTab({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: app,
-      builder: (BuildContext context, Widget? child) {
-        final Widget? gate = libraryGate(context);
-        if (gate != null) return gate;
-        final List<LibGroup> list = app.folders;
-        final String internal = context.tr('internal_storage');
-        return ListView.builder(
-          key: const PageStorageKey<String>('folders'),
-          padding: const EdgeInsets.only(top: 4, bottom: 16),
-          itemExtent: 82,
-          itemCount: list.length,
-          itemBuilder: (BuildContext context, int i) {
-            final LibGroup g = list[i];
-            final String where =
-                g.subtitle.replaceFirst('/storage/emulated/0', internal);
-            final String count = context.trn('n_songs', g.songs.length);
-            return PlaylistRow(
-              cover: const IconCover(
-                size: 58,
-                icon: Icons.folder_rounded,
-                colors: <Color>[AppColors.amber, AppColors.orange],
-                radius: 16,
-              ),
-              title: g.name,
-              subtitle: '$count · $where',
-              onTap: () => _openGroup(
-                context,
-                g,
-                icon: Icons.folder_rounded,
-                colors: const <Color>[AppColors.amber, AppColors.orange],
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }

@@ -16,7 +16,6 @@ import 'theme.dart';
 import 'widgets.dart';
 
 void openQueue(BuildContext context) {
-  if (!requireVip(context, Feature.queue)) return;
   Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (BuildContext c) => const QueuePage()),
   );

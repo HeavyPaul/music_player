@@ -6,6 +6,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'entitlements.dart';
 import 'eq_controller.dart';
 import 'fx_ui.dart';
 import 'i18n.dart';
@@ -545,6 +546,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 icon: Icons.content_cut_rounded,
                 label: context.tr('chip_segment'),
                 highlighted: app.segment != null,
+                locked: vip.isLocked(Feature.clips),
                 onTap: () => showSegmentSheet(context),
               ),
               _ChipButton(
@@ -593,6 +595,7 @@ class _ChipButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.highlighted = false,
+    this.locked = false,
   });
 
   final IconData icon;
@@ -600,9 +603,15 @@ class _ChipButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool highlighted;
 
+  /// 要 VIP 才能用：變灰色，但還是可以點，點了才會提醒。
+  final bool locked;
+
   @override
   Widget build(BuildContext context) {
-    final Color c = highlighted ? AppColors.pink : AppColors.textHi;
+    final bool dim = locked && !highlighted;
+    final Color c = highlighted
+        ? AppColors.pink
+        : (dim ? AppColors.textLow : AppColors.textHi);
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -620,7 +629,9 @@ class _ChipButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: highlighted ? AppColors.pink : AppColors.textMid,
+                  color: highlighted
+                      ? AppColors.pink
+                      : (dim ? AppColors.textLow : AppColors.textMid),
                   fontSize: 11.5,
                   fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
                 ),

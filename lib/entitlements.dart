@@ -8,7 +8,8 @@
 //   1. 把 kVipLockEnabled 改成 true，並把 config.dart 的 kShowTestPanel 改成 false；
 //   2. 使用者買了 VIP 之後，呼叫 vip.setUnlocked(true)；
 //   3. 想鎖哪個功能，就在那個功能的入口加上 requireVip(context, Feature.xxx)。
-// 下面這幾個入口已經加好了：片段、待播清單、超過 kFreeMaxSpeed 的播放速度。
+// 下面這幾個入口已經加好了：片段、待播清單（免費版可以排 kFreeQueueMax 首，第 3 首開始要 VIP）、
+// 超過 kFreeMaxSpeed 的播放速度。被鎖住的按鈕會變灰色，點下去才跳出提醒。
 
 import 'dart:async';
 
@@ -26,6 +27,9 @@ const bool kVipLockEnabled = false;
 
 /// 免費版最高的播放速度。
 const double kFreeMaxSpeed = 2.0;
+
+/// 免費版最多可以同時排幾首「播放下一首」；第 3 首開始要 VIP。
+const int kFreeQueueMax = 2;
 
 /// VIP 最高的播放速度。
 const double kMaxSpeed = 5.0;
@@ -47,8 +51,19 @@ class VipState extends ChangeNotifier {
   /// 這個功能現在能不能用。
   bool can(Feature f) => !lockOn || unlocked || !premium.contains(f);
 
+  /// 這個功能現在是不是被鎖住（畫面上用來把按鈕變成灰色，點下去才會提醒）。
+  bool isLocked(Feature f) => !can(f);
+
   /// 現在能用的最高播放速度。
   double get maxSpeed => can(Feature.fastSpeed) ? kMaxSpeed : kFreeMaxSpeed;
+
+  /// 還可以再排幾首「播放下一首」。免費版前兩首不用錢；
+  /// 已經是 VIP（或沒開限制）就不限。[queuedNow] 是現在已經排著的首數。
+  int queueSlotsLeft(int queuedNow) {
+    if (can(Feature.queue)) return 1 << 30;
+    final int left = kFreeQueueMax - queuedNow;
+    return left < 0 ? 0 : left;
+  }
 
   void setUnlocked(bool value) {
     unlocked = value;

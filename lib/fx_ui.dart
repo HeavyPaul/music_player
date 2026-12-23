@@ -320,6 +320,7 @@ class _SpeedSheetState extends State<_SpeedSheet> {
                       _SpeedChip(
                         speed: s,
                         selected: (fx.speed - s).abs() < 0.001,
+                        locked: s > vip.maxSpeed + 0.0001,
                         onTap: () => _pickPreset(c, s),
                       ),
                   ],
@@ -339,11 +340,15 @@ class _SpeedChip extends StatelessWidget {
     required this.speed,
     required this.selected,
     required this.onTap,
+    this.locked = false,
   });
 
   final double speed;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 要 VIP 才能用：變灰色加小鎖頭，但還是可以點，點了才會提醒。
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -355,13 +360,29 @@ class _SpeedChip extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Text(
-            fmtSpeed(speed),
-            style: TextStyle(
-              color: selected ? AppColors.base : AppColors.textHi,
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (locked)
+                const Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Icon(
+                    Icons.lock_outline_rounded,
+                    color: AppColors.textLow,
+                    size: 14,
+                  ),
+                ),
+              Text(
+                fmtSpeed(speed),
+                style: TextStyle(
+                  color: locked
+                      ? AppColors.textLow
+                      : (selected ? AppColors.base : AppColors.textHi),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ),
       ),

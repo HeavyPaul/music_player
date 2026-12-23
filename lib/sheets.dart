@@ -445,12 +445,29 @@ class MenuRow extends StatelessWidget {
 /// 接在現在這首後面播。連按好幾次會依序排成下一首、下下一首…
 Future<void> queueNextFlow(BuildContext context, List<SongModel> songs) async {
   if (songs.isEmpty) return;
-  if (!requireVip(context, Feature.queue)) return;
   final bool wasEmpty = !app.hasQueue;
-  final int n = await app.playNext(songs);
+  List<SongModel> list = songs;
+  bool cut = false;
+  if (!wasEmpty) {
+    // 免費版同時最多排 kFreeQueueMax 首；放不下的部分要 VIP，這時才跳出提醒。
+    final int slots = vip.queueSlotsLeft(app.queuedUp.length);
+    if (slots <= 0) {
+      requireVip(context, Feature.queue);
+      return;
+    }
+    if (songs.length > slots) {
+      list = songs.sublist(0, slots);
+      cut = true;
+    }
+  }
+  final int n = await app.playNext(list);
   if (!context.mounted) return;
   if (n == 0) {
     showToast(context, context.tr('cant_play'));
+    return;
+  }
+  if (cut) {
+    requireVip(context, Feature.queue);
     return;
   }
   if (wasEmpty) return;
@@ -468,6 +485,15 @@ Future<void> showSongMenu(
   bool fromPlayer = false,
 }) {
   final bool fav = app.isFav(song.id);
+  // 要 VIP 才能用的項目：變灰色並加上小鎖頭，但還是可以點，點了才會提醒。
+  final bool queueLocked =
+      app.hasQueue && vip.queueSlotsLeft(app.queuedUp.length) <= 0;
+  final bool clipLocked = vip.isLocked(Feature.clips);
+  const Widget lockIcon = Icon(
+    Icons.lock_outline_rounded,
+    color: AppColors.textLow,
+    size: 18,
+  );
   return showAppSheet<void>(context, (BuildContext sheetContext) {
     return SingleChildScrollView(
       child: Column(
@@ -483,6 +509,8 @@ Future<void> showSongMenu(
           ],
           MenuRow(
             icon: Icons.playlist_play_rounded,
+            color: queueLocked ? AppColors.textLow : null,
+            trailing: queueLocked ? lockIcon : null,
             label: sheetContext.tr('menu_play_next'),
             onTap: () {
               Navigator.of(sheetContext).pop();
@@ -507,6 +535,8 @@ Future<void> showSongMenu(
           ),
           MenuRow(
             icon: Icons.content_cut_rounded,
+            color: clipLocked ? AppColors.textLow : null,
+            trailing: clipLocked ? lockIcon : null,
             label: sheetContext.tr('seg_title'),
             onTap: () {
               Navigator.of(sheetContext).pop();

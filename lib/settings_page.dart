@@ -253,7 +253,7 @@ class SettingsPage extends StatelessWidget {
                                   _premiumTile(
                                     Feature.queue,
                                     Icons.queue_music_rounded,
-                                    '待播清單（Up next）',
+                                    '待播清單（前 2 首免費，第 3 首起要 VIP）',
                                   ),
                                   _premiumTile(
                                     Feature.fastSpeed,

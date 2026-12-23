@@ -5,6 +5,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'config.dart';
 import 'controller.dart';
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'queue_page.dart';
 import 'sheets.dart';
@@ -167,6 +168,8 @@ class SelectionActionBar extends StatelessWidget {
                 icon: Icons.playlist_play_rounded,
                 label: context.tr('sel_play_next'),
                 enabled: on,
+                locked: app.hasQueue &&
+                    vip.queueSlotsLeft(app.queuedUp.length) <= 0,
                 onTap: () async {
                   final List<SongModel> list = _picked();
                   await queueNextFlow(context, list);
@@ -237,12 +240,16 @@ class _BarButton extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
+    this.locked = false,
   });
 
   final IconData icon;
   final String label;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// 這個功能被鎖住（要 VIP）：變灰色，但還是可以點，點了才會提醒。
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -257,15 +264,19 @@ class _BarButton extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Icon(icon, color: AppColors.textHi, size: 24),
+                Icon(
+                  icon,
+                  color: locked ? AppColors.textLow : AppColors.textHi,
+                  size: 24,
+                ),
                 const SizedBox(height: 4),
                 Text(
                   label,
                   maxLines: 1,
                   textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.textMid,
+                  style: TextStyle(
+                    color: locked ? AppColors.textLow : AppColors.textMid,
                     fontSize: 11.5,
                   ),
                 ),
