@@ -2,8 +2,13 @@
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 
+# 手機桌面上顯示的 App 名稱。改名時，lib/theme.dart 裡的 kAppName 也要一起改。
+APP_NAME = "Lumivox"
+
+HERE = pathlib.Path(__file__).resolve().parent
 root = pathlib.Path("android")
 
 # ---- AndroidManifest.xml: music permissions and the audio service ----
@@ -36,6 +41,10 @@ app_children = """
 if "READ_MEDIA_AUDIO" not in text:
     text = text.replace("<application", permissions + "    <application", 1)
     text = re.sub(r"(<application[^>]*>)", lambda m: m.group(1) + app_children, text, count=1)
+
+# App name shown under the icon on the home screen (first android:label is <application>).
+text, n_label = re.subn(r'android:label="[^"]*"', f'android:label="{APP_NAME}"', text, count=1)
+print("app label set to", APP_NAME if n_label else "(label not found!)")
 manifest.write_text(text, encoding="utf-8")
 
 # ---- MainActivity -> AudioServiceActivity ----
@@ -56,6 +65,56 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
             "public class MainActivity extends AudioServiceActivity {}\n",
             encoding="utf-8",
         )
+
+# ---- App icon (own artwork; adaptive icon for Android 8+, plain PNG for older) ----
+icons = HERE / "icons"
+res = root / "app/src/main/res"
+DENSITIES = ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+ICON_FILES = (
+    "ic_launcher.png",
+    "ic_launcher_background.png",
+    "ic_launcher_foreground.png",
+    "ic_launcher_monochrome.png",
+)
+missing = [f"{d}/{n}" for d in DENSITIES for n in ICON_FILES if not (icons / d / n).is_file()]
+if missing:
+    # Never half-install an icon: a missing layer would break the whole build.
+    print(f"icon files incomplete ({len(missing)} missing) - keeping the default icon")
+else:
+    for density in DENSITIES:
+        out_dir = res / f"mipmap-{density}"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for name in ICON_FILES:
+            shutil.copyfile(icons / density / name, out_dir / name)
+    v26 = res / "mipmap-anydpi-v26"
+    v26.mkdir(parents=True, exist_ok=True)
+    (v26 / "ic_launcher.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <background android:drawable="@mipmap/ic_launcher_background"/>\n'
+        '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+        '    <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>\n'
+        '</adaptive-icon>\n',
+        encoding="utf-8",
+    )
+    print("launcher icons installed:", len(DENSITIES) * len(ICON_FILES), "png files")
+
+# ---- Fixed test signing key ----
+# A fresh CI machine would otherwise create a NEW random debug key on every build,
+# and Android refuses to update an app signed with a different key (you would have to
+# uninstall first and lose your favourites/playlists). This key is for testing only.
+# Google Play releases must use a separate, private upload key.
+ks = HERE / "dev.keystore"
+if ks.exists():
+    targets = [pathlib.Path.home() / ".android" / "debug.keystore"]
+    # Android Gradle Plugin looks here first when this variable is set.
+    user_home = os.environ.get("ANDROID_USER_HOME")
+    if user_home:
+        targets.append(pathlib.Path(user_home) / "debug.keystore")
+    for dst in targets:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ks, dst)
+        print("fixed test keystore installed at", dst)
 
 # ---- App module: minSdk, no lint on release, no R8 shrinking ----
 for name in ("build.gradle.kts", "build.gradle"):

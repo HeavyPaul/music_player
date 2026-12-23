@@ -1,7 +1,7 @@
 name: music_player
-description: Simple and stable offline music player.
+description: Lumivox - a simple offline music player.
 publish_to: "none"
-version: 1.0.2+3
+version: 1.1.0+4
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -13,6 +13,7 @@ dependencies:
   just_audio_background: ^0.0.1-beta.13
   on_audio_query: ^2.9.0
   permission_handler: ^11.3.1
+  shared_preferences: ^2.3.0
 
 dev_dependencies:
   flutter_test:
