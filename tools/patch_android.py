@@ -104,3 +104,13 @@ gp = root / "gradle.properties"
 with gp.open("a", encoding="utf-8") as f:
     f.write("\nkotlin.jvm.target.validation.mode=warning\n")
 print("gradle.properties updated")
+# ---- on_audio_query was built for Android 33; its dependencies need 34 or newer ----
+for name in ("build.gradle", "build.gradle.kts"):
+    for g in cache.glob(f"hosted/pub.dev/on_audio_query*/android/{name}"):
+        s = g.read_text(encoding="utf-8")
+        new = "compileSdk = 36" if name.endswith(".kts") else "compileSdkVersion 36"
+        s2, n = re.subn(r"compileSdk(?:Version)?\s*=?\s*\d+", new, s)
+        if not n:
+            s2, n = re.subn(r"(\n\s*android\s*\{)", lambda x: x.group(1) + "\n    " + new, s, count=1)
+        g.write_text(s2, encoding="utf-8")
+        print("compileSdk raised to 36:", g)
