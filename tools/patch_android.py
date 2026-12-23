@@ -98,3 +98,9 @@ for name in ("build.gradle", "build.gradle.kts"):
         s = re.sub(r"jvmTarget\s*=\s*['\"][^'\"]+['\"]", "jvmTarget = '17'", s)
         g.write_text(s, encoding="utf-8")
         print("jvm target set to 17:", g)
+
+# ---- Let a Java/Kotlin JVM target mismatch in old plugins pass as a warning ----
+gp = root / "gradle.properties"
+with gp.open("a", encoding="utf-8") as f:
+    f.write("\nkotlin.jvm.target.validation.mode=warning\n")
+print("gradle.properties updated")
