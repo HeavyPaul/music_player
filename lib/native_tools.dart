@@ -58,6 +58,41 @@ class NativeEq {
   static const NativeEq unavailable = NativeEq(ok: false, reason: 'off');
 }
 
+/// 檔案選擇器（存備份檔、讀備份檔）的結果。
+enum FileStatus {
+  /// 完成了。
+  ok,
+
+  /// 使用者按了返回或取消。
+  cancel,
+
+  /// 出了問題（原因在 [FileReply.why]）。
+  error,
+}
+
+class FileReply {
+  const FileReply(this.status, {this.text = '', this.why = ''});
+
+  final FileStatus status;
+
+  /// 讀檔的時候，檔案裡的文字。
+  final String text;
+
+  /// 出問題的原因代碼（給除錯用）。
+  final String why;
+}
+
+FileReply _parseFile(Object? raw) {
+  if (raw is Map) {
+    final String s = _asStr(raw['status']);
+    if (s == 'ok') return FileReply(FileStatus.ok, text: _asStr(raw['text']));
+    if (s == 'cancel') return const FileReply(FileStatus.cancel);
+    return FileReply(FileStatus.error, why: _asStr(raw['why']));
+  }
+  if (raw == 'cancel') return const FileReply(FileStatus.cancel);
+  return const FileReply(FileStatus.error, why: 'bad_reply');
+}
+
 int _asInt(Object? v, int def) => v is num ? v.toInt() : def;
 
 String _asStr(Object? v) => v is String ? v : '';
@@ -149,6 +184,31 @@ class NativeTools {
       return raw == true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// 開啟系統的「儲存檔案」視窗，讓使用者選地方（手機、Google 雲端硬碟…），把文字存成檔案。
+  Future<FileReply> saveTextFile(String name, String text) async {
+    if (!kNativeEnabled) return const FileReply(FileStatus.error, why: 'no_native');
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'saveFile',
+        <String, Object?>{'name': name, 'text': text},
+      );
+      return _parseFile(raw);
+    } catch (_) {
+      return const FileReply(FileStatus.error, why: 'channel_error');
+    }
+  }
+
+  /// 開啟系統的「選擇檔案」視窗，讀出使用者選的檔案裡的文字。
+  Future<FileReply> openTextFile() async {
+    if (!kNativeEnabled) return const FileReply(FileStatus.error, why: 'no_native');
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('openFile');
+      return _parseFile(raw);
+    } catch (_) {
+      return const FileReply(FileStatus.error, why: 'channel_error');
     }
   }
 

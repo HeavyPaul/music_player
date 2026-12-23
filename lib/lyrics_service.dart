@@ -315,6 +315,28 @@ class LyricsStore {
     }
   }
 
+  /// 使用者自己輸入的歌詞（備份用）。自動找到的歌詞不用備份，到時候可以再找。
+  static Future<Map<int, String>> allManual() async {
+    final Map<int, String> out = <int, String>{};
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      for (final String key in p.getKeys()) {
+        if (!key.startsWith('ly.')) continue;
+        final int? id = int.tryParse(key.substring(3));
+        final String? raw = p.getString(key);
+        if (id == null || raw == null || raw.isEmpty) continue;
+        final dynamic j = jsonDecode(raw);
+        if (j is Map && j['m'] == 1) {
+          final String t = (j['t'] ?? '').toString();
+          if (t.trim().isNotEmpty) out[id] = t;
+        }
+      }
+    } catch (_) {
+      // 讀不到就當作沒有。
+    }
+    return out;
+  }
+
   /// 最近 7 天找過、而且沒找到的，就先不要再找了。
   static Future<bool> recentlyMissed(int songId) async {
     try {

@@ -13,6 +13,14 @@ const bool kVideoEnabled = true;
 /// 打包腳本（tools/patch_android.py）會讀下面這一行，所以請保持這個寫法。
 const bool kNativeEnabled = true;
 
-/// 是否在「設定」裡顯示「進階功能測試開關」（讓你自己開關 VIP 鎖來測試）。
-/// 正式上架前請改成 false：一般使用者不應該看到這個區塊。
-const bool kShowTestPanel = true;
+/// 是否是「上架到 Google Play 的正式版」。正式版的打包指令會加上 --dart-define=SOUNDLIGHT_STORE=true：
+/// VIP 限制會預設開啟、設定裡的測試區塊會隱藏。自己用 GitHub 做的測試版不加這個，維持全部功能開放。
+const bool kStoreBuild = bool.fromEnvironment('SOUNDLIGHT_STORE');
+
+/// 是否有「VIP 訂閱」的購買功能（用 Google Play）。
+/// 精簡版（lite）會把它設成 false，同時不安裝購買外掛。
+const bool kBillingEnabled = true;
+
+/// 是否在「設定」裡顯示「測試者身份」開關（讓你自己開關 VIP 鎖來測試）。
+/// 上架的正式版（kStoreBuild）會自動隱藏：一般使用者不應該看到這個區塊。
+const bool kShowTestPanel = !kStoreBuild;

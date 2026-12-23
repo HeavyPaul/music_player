@@ -4,6 +4,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 
 # 手機桌面上顯示的 App 名稱（太長會被桌面截斷，所以用短名字）。
 # 改名時，lib/theme.dart 裡的 kAppName 也要一起改。
@@ -74,6 +75,11 @@ if "com.ryanheise.audioservice.AudioService" not in text:
 # App name shown under the icon on the home screen (first android:label is <application>).
 text, n_label = re.subn(r'android:label="[^"]*"', f'android:label="{APP_NAME}"', text, count=1)
 print("app label set to", APP_NAME if n_label else "(label not found!)")
+# Android's automatic cloud backup would copy our song-id based data onto a different phone,
+# where the ids point at other songs. The backup file in Settings is the safe way to move data.
+if 'android:allowBackup="false"' not in text:
+    text = re.sub(r'\sandroid:allowBackup="[^"]*"', '', text)
+    text = re.sub(r"<application\b", '<application android:allowBackup="false"', text, count=1)
 manifest.write_text(text, encoding="utf-8")
 
 # ---- MainActivity -> AudioServiceActivity (+ our own native helpers) ----
@@ -254,6 +260,73 @@ for name in ("build.gradle.kts", "build.gradle"):
     if n:
         print("R8 shrinking disabled in", g)
     g.write_text(s, encoding="utf-8")
+
+# ---- Google Play release build (only when the release workflow sets these variables) ----
+# The normal test build never sets them, so it keeps the old package name and the public test key.
+#   SOUNDLIGHT_APP_ID                                   final package name (permanent once uploaded to Google Play)
+#   SOUNDLIGHT_KEYSTORE                                 path of the private upload key file (.jks)
+#   SOUNDLIGHT_KEYSTORE_PASSWORD / SOUNDLIGHT_KEY_ALIAS / SOUNDLIGHT_KEY_PASSWORD
+# The package name (applicationId) changes, the internal "namespace" stays, so the generated MainActivity still matches.
+STORE_ID = os.environ.get("SOUNDLIGHT_APP_ID", "").strip()
+STORE_KS = os.environ.get("SOUNDLIGHT_KEYSTORE", "").strip()
+if STORE_ID or STORE_KS:
+    problems = []
+    if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", STORE_ID):
+        problems.append("SOUNDLIGHT_APP_ID is not a valid package name: %r" % STORE_ID)
+    elif STORE_ID.startswith("com.example."):
+        problems.append("Google Play does not accept package names that start with com.example")
+    if not STORE_KS or not pathlib.Path(STORE_KS).is_file():
+        problems.append("the upload key file is missing: %r" % STORE_KS)
+    for var in ("SOUNDLIGHT_KEYSTORE_PASSWORD", "SOUNDLIGHT_KEY_ALIAS", "SOUNDLIGHT_KEY_PASSWORD"):
+        if not os.environ.get(var):
+            problems.append("%s is empty" % var)
+    if problems:
+        sys.exit("Release build setup problem:\n  " + "\n  ".join(problems))
+
+    KTS_KEYS = """
+    signingConfigs {
+        create("upload") {
+            storeFile = file(System.getenv("SOUNDLIGHT_KEYSTORE"))
+            storePassword = System.getenv("SOUNDLIGHT_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("SOUNDLIGHT_KEY_ALIAS")
+            keyPassword = System.getenv("SOUNDLIGHT_KEY_PASSWORD")
+        }
+    }"""
+    GROOVY_KEYS = """
+    signingConfigs {
+        upload {
+            storeFile = file(System.getenv("SOUNDLIGHT_KEYSTORE"))
+            storePassword = System.getenv("SOUNDLIGHT_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("SOUNDLIGHT_KEY_ALIAS")
+            keyPassword = System.getenv("SOUNDLIGHT_KEY_PASSWORD")
+        }
+    }"""
+    patched = False
+    for name in ("build.gradle.kts", "build.gradle"):
+        g = root / "app" / name
+        if not g.exists():
+            continue
+        kts = name.endswith(".kts")
+        s = g.read_text(encoding="utf-8")
+        s, n_id = re.subn(r'applicationId\s*=?\s*["\'][^"\']*["\']', f'applicationId = "{STORE_ID}"', s, count=1)
+        keys = KTS_KEYS if kts else GROOVY_KEYS
+        s, n_keys = re.subn(r"(\n\s*android\s*\{)", lambda x: x.group(1) + keys, s, count=1)
+        use = 'signingConfig = signingConfigs.getByName("upload")' if kts else "signingConfig = signingConfigs.upload"
+        s, n_sig = re.subn(r'signingConfig\s*=?\s*signingConfigs\.(?:getByName\("debug"\)|debug)', use, s, count=1)
+        if not n_sig:
+            s, n_sig = re.subn(
+                r'(buildTypes\s*\{\s*(?:release|getByName\("release"\))\s*\{)',
+                lambda x: x.group(1) + "\n            " + use,
+                s,
+                count=1,
+            )
+        if not (n_id and n_keys and n_sig):
+            sys.exit("Could not set the package name / upload key in %s (id=%d keys=%d sign=%d)" % (g, n_id, n_keys, n_sig))
+        g.write_text(s, encoding="utf-8")
+        print("release build: package name", STORE_ID, "and upload-key signing set in", g)
+        patched = True
+    if not patched:
+        sys.exit("No android/app/build.gradle(.kts) found for the release build")
 
 # ---- Old plugins need fixes for the new Android build tools ----
 # Download the packages first so their Gradle files exist, then patch them.

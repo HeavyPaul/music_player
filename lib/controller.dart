@@ -12,12 +12,15 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'backup.dart';
 import 'config.dart';
 import 'eq_controller.dart';
 import 'i18n.dart';
+import 'lyrics_service.dart';
 import 'native_tools.dart';
 import 'playback_fx.dart';
 import 'queue_model.dart';
+import 'settings.dart';
 
 enum SongSort { title, artist, added }
 
@@ -273,6 +276,10 @@ class AppController extends ChangeNotifier {
 
   LoopMode _savedLoop = LoopMode.off;
 
+  /// 播放器目前的清單有幾首、播到第幾首（給單循環時的「下一首／上一首」用）。
+  int _seqLen = 0;
+  int _seqIndex = -1;
+
   /// 讓所有聽著 app 的畫面重新整理一次（例如換語言之後）。
   void refresh() {
     if (songs.isNotEmpty) {
@@ -399,6 +406,225 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // 存不到就算了，下次再存。
     }
+  }
+
+  // =====================================================================
+  // 備份與還原
+  // =====================================================================
+
+  static String _artistRaw(SongModel s) {
+    final String? a = s.artist;
+    return (a == null || a == '<unknown>') ? '' : a;
+  }
+
+  SongKey? _keyOf(int id) {
+    final SongModel? s = _known[id] ?? _byId[id];
+    if (s == null) return null;
+    return SongKey(
+      title: s.title,
+      artist: _artistRaw(s),
+      lenMs: durationMs(s),
+      file: fileBase(s.data),
+    );
+  }
+
+  /// 做出備份檔的內容（一段文字）：播放清單、最愛、片段、播放次數、自己輸入的歌詞和幾個設定。
+  Future<String> buildBackup(String version) async {
+    final Set<int> want = <int>{..._favOrder, ..._counts.keys};
+    for (final UserPlaylist p in playlists) {
+      want.addAll(p.songIds);
+    }
+    for (final SavedClip c in clips) {
+      want.add(c.songId);
+    }
+    final Map<int, String> lyrics = await LyricsStore.allManual();
+    want.addAll(lyrics.keys);
+    final Map<int, SongKey> keys = <int, SongKey>{};
+    for (final int id in want) {
+      final SongKey? k = _keyOf(id);
+      if (k != null) keys[id] = k;
+    }
+    final Map<String, dynamic> data = assembleBackup(
+      version: version,
+      created: DateTime.now().millisecondsSinceEpoch,
+      keys: keys,
+      fav: List<int>.of(_favOrder),
+      counts: Map<int, int>.of(_counts),
+      playlists: playlists.map((UserPlaylist p) => p.toJson()).toList(),
+      clips: clips.map((SavedClip c) => c.toJson()).toList(),
+      lyrics: lyrics,
+      options: <String, dynamic>{
+        'lang': settings.langCode,
+        'lyrics_auto': settings.lyricsAuto,
+        'sort': sortMode.index,
+        'xfade': fx.fadeSec,
+      },
+    );
+    return jsonEncode(data);
+  }
+
+  /// 讀備份檔，把裡面的資料「加進」這支手機（不會刪掉現在已經有的東西）。
+  /// 要先有音樂庫：備份裡的歌要靠歌名、演出者、長度、檔名對回這支手機上的歌。
+  Future<RestoreReport> restoreBackup(String text) async {
+    final Map<String, dynamic>? data = parseBackup(text);
+    if (data == null) return const RestoreReport(RestoreStatus.badFile);
+    if (songs.isEmpty) return const RestoreReport(RestoreStatus.noLibrary);
+
+    final SongMatcher matcher = SongMatcher(
+      songs
+          .map(
+            (SongModel s) => LibEntry(
+              id: s.id,
+              title: s.title,
+              artist: _artistRaw(s),
+              lenMs: durationMs(s),
+              path: s.data,
+            ),
+          )
+          .toList(),
+    );
+    final Map<int, int> map = mapSongs(data, matcher);
+    final int total = songTotal(data);
+    int favAdded = 0;
+    int plDone = 0;
+    int clipsAdded = 0;
+    int lyricsAdded = 0;
+    int seq = 0;
+    final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
+    String nextId() => 'r${stamp}_${seq++}';
+
+    // 我的最愛：加在原本的後面。
+    for (final int old in intList(data['fav'])) {
+      final int? n = map[old];
+      if (n != null && _favSet.add(n)) {
+        _favOrder.add(n);
+        favAdded++;
+      }
+    }
+
+    // 播放次數：兩邊取比較大的。
+    final Object? rawCounts = data['counts'];
+    if (rawCounts is Map) {
+      rawCounts.forEach((dynamic k, dynamic v) {
+        final int? old = idOf(k);
+        final int? n = old == null ? null : map[old];
+        if (n != null && v is num && v.toInt() > (_counts[n] ?? 0)) {
+          _counts[n] = v.toInt();
+        }
+      });
+    }
+
+    // 播放清單：名字一樣的就合併，沒有的就新增。
+    final Object? rawPl = data['playlists'];
+    if (rawPl is List) {
+      for (final Object? item in rawPl) {
+        if (item is! Map) continue;
+        final String name = (item['name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+        UserPlaylist? target;
+        for (final UserPlaylist p in playlists) {
+          if (p.name.trim().toLowerCase() == name.toLowerCase()) {
+            target = p;
+            break;
+          }
+        }
+        if (target == null) {
+          target = UserPlaylist(id: nextId(), name: name);
+          playlists.add(target);
+        }
+        for (final int old in intList(item['songs'])) {
+          final int? n = map[old];
+          if (n != null && !target.songIds.contains(n)) {
+            target.songIds.add(n);
+          }
+        }
+        plDone++;
+      }
+    }
+
+    // 片段：同一首、同一段的不重複加。
+    final Object? rawClips = data['clips'];
+    if (rawClips is List) {
+      for (final Object? item in rawClips) {
+        if (item is! Map) continue;
+        final dynamic song = item['song'];
+        final dynamic start = item['start'];
+        final dynamic end = item['end'];
+        if (song is! num || start is! num || end is! num) continue;
+        final int? n = map[song.toInt()];
+        final int s = start.toInt();
+        final int e = end.toInt();
+        if (n == null || s < 0 || e <= s) continue;
+        bool dup = false;
+        for (final SavedClip c in clips) {
+          if (c.songId == n && c.startMs == s && c.endMs == e) {
+            dup = true;
+            break;
+          }
+        }
+        if (dup) continue;
+        clips.add(
+          SavedClip(
+            id: nextId(),
+            songId: n,
+            name: (item['name'] ?? '').toString(),
+            startMs: s,
+            endMs: e,
+          ),
+        );
+        clipsAdded++;
+      }
+    }
+
+    // 自己輸入的歌詞：這首歌還沒有自己輸入的歌詞才加。
+    final Object? rawLy = data['lyrics'];
+    if (rawLy is Map) {
+      for (final MapEntry<dynamic, dynamic> e in rawLy.entries) {
+        final int? old = idOf(e.key);
+        final int? n = old == null ? null : map[old];
+        final Object? body = e.value;
+        if (n == null || body is! String || body.trim().isEmpty) continue;
+        final StoredLyrics? have = await LyricsStore.read(n);
+        if (have != null && have.manual) continue;
+        await LyricsStore.write(n, body, manual: true);
+        lyricsAdded++;
+      }
+    }
+
+    // 設定：語言、自動找歌詞、排序、淡入淡出。
+    final Object? st = data['settings'];
+    if (st is Map) {
+      final Object? lang = st['lang'];
+      if (lang is String && isKnownLang(lang)) {
+        await settings.setLang(lang);
+      }
+      final Object? auto = st['lyrics_auto'];
+      if (auto is bool) {
+        await settings.setLyricsAuto(auto);
+      }
+      final Object? sortIdx = st['sort'];
+      if (sortIdx is num &&
+          sortIdx >= 0 &&
+          sortIdx < SongSort.values.length) {
+        setSort(SongSort.values[sortIdx.toInt()]);
+      }
+      final Object? fade = st['xfade'];
+      if (fade is num) {
+        await fx.setFade(fade.toInt());
+      }
+    }
+
+    await _save();
+    notifyListeners();
+    return RestoreReport(
+      RestoreStatus.ok,
+      total: total,
+      matched: map.length,
+      playlists: plDone,
+      favorites: favAdded,
+      clips: clipsAdded,
+      lyrics: lyricsAdded,
+    );
   }
 
   // =====================================================================
@@ -1061,6 +1287,8 @@ class AppController extends ChangeNotifier {
   }
 
   void _onSequence(SequenceState? state) {
+    _seqLen = state?.sequence.length ?? 0;
+    _seqIndex = state?.currentIndex ?? -1;
     final Object? tag = state?.currentSource?.tag;
     if (tag is! MediaItem) return;
     final int? songId = int.tryParse(tag.id);
@@ -1312,15 +1540,34 @@ class AppController extends ChangeNotifier {
   }
 
   void next() {
-    unawaited(player.seekToNext());
+    unawaited(_skip(1));
   }
 
   void previous() {
-    if (player.position.inSeconds > 3 || !player.hasPrevious) {
+    if (player.position.inSeconds > 3) {
+      unawaited(player.seek(Duration.zero));
+    } else if (player.loopMode == LoopMode.one) {
+      unawaited(_skip(-1));
+    } else if (!player.hasPrevious) {
       unawaited(player.seek(Duration.zero));
     } else {
       unawaited(player.seekToPrevious());
     }
+  }
+
+  /// 手動按「下一首／上一首」。單曲循環（LoopMode.one）的時候，播放器會把「下一首」
+  /// 當成同一首，所以這裡自己算要去哪一首：單曲循環也要能換歌（到頭尾會接到另一端）。
+  Future<void> _skip(int step) async {
+    if (player.loopMode != LoopMode.one || _seqLen <= 1 || _seqIndex < 0) {
+      if (step > 0) {
+        await player.seekToNext();
+      } else {
+        await player.seekToPrevious();
+      }
+      return;
+    }
+    final int to = (_seqIndex + step + _seqLen) % _seqLen;
+    await player.seek(Duration.zero, index: to);
   }
 
   void toggleShuffle() {

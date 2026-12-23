@@ -1,15 +1,12 @@
 // 這個檔案管「哪些功能免費、哪些以後要買 VIP 才能用」。
 //
-// 現在預設是全部功能都開放（kVipLockEnabled = false），使用者完全感覺不到差別。
-// 測試版（kShowTestPanel = true）可以在「設定」最下面的「進階功能測試開關」自己開關：
-//   - 總開關「假裝是免費使用者」：打開後，被標成「進階」的功能就會被鎖住。
-//   - 下面每個功能一個開關：決定它算不算進階功能。
-// 以後要正式收費時：
-//   1. 把 kVipLockEnabled 改成 true，並把 config.dart 的 kShowTestPanel 改成 false；
-//   2. 使用者買了 VIP 之後，呼叫 vip.setUnlocked(true)；
-//   3. 想鎖哪個功能，就在那個功能的入口加上 requireVip(context, Feature.xxx)。
-// 下面這幾個入口已經加好了：片段、待播清單（免費版可以排 kFreeQueueMax 首，第 3 首開始要 VIP）、
-// 超過 kFreeMaxSpeed 的播放速度。被鎖住的按鈕會變灰色，點下去才跳出提醒。
+// 自己用 GitHub 做的測試版（kStoreBuild = false）預設全部功能都開放。
+// 測試版可以在「設定」最下面打開「假裝是免費使用者」：
+// 打開後，進階功能（片段、待播清單第 3 首起、超過 2 倍的速度）就會變灰色，點了才會提醒。
+// 上架的正式版（打包時加 --dart-define=SOUNDLIGHT_STORE=true）會自動開啟限制、隱藏測試開關。
+// 使用者在 Google Play 訂閱之後，billing.dart 會呼叫 vip.confirmPaid()，限制就解開。
+// 被鎖住的入口已經加好了：片段、待播清單（免費版可以排 kFreeQueueMax 首，第 3 首開始要 VIP）、
+// 超過 kFreeMaxSpeed 的播放速度。被鎖住的按鈕會變灰色，點下去會跳出 VIP 頁面（vip_ui.dart）。
 
 import 'dart:async';
 
@@ -17,13 +14,13 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
-import 'i18n.dart';
+import 'vip_ui.dart';
 
 /// 以後可能要收費的功能。
 enum Feature { clips, queue, fastSpeed }
 
-/// 正式版是否啟用「要買 VIP 才能用」的限制。false＝全部免費開放。
-const bool kVipLockEnabled = false;
+/// 是否預設啟用「要買 VIP 才能用」的限制。只有上架的正式版（kStoreBuild）是 true；測試版是 false＝全部開放。
+const bool kVipLockEnabled = kStoreBuild;
 
 /// 免費版最高的播放速度。
 const double kFreeMaxSpeed = 2.0;
@@ -34,6 +31,14 @@ const int kFreeQueueMax = 2;
 /// VIP 最高的播放速度。
 const double kMaxSpeed = 5.0;
 
+/// 向 Google Play 確認過有訂閱之後，最多可以離線多久還算 VIP（毫秒）。
+const int kPaidGraceMs = 14 * 24 * 60 * 60 * 1000;
+
+/// 上次確認有訂閱的時間 [paidAtMs]，到 [nowMs] 為止還算不算有效。
+bool paidStillValid(int paidAtMs, int nowMs) {
+  return paidAtMs > 0 && nowMs >= paidAtMs && nowMs - paidAtMs <= kPaidGraceMs;
+}
+
 class VipState extends ChangeNotifier {
   /// 使用者是不是已經買了 VIP。
   bool unlocked = false;
@@ -41,7 +46,7 @@ class VipState extends ChangeNotifier {
   /// 限制有沒有開著。預設值是 kVipLockEnabled；測試版可以在「設定」裡切換。
   bool lockOn = kVipLockEnabled;
 
-  /// 哪些功能算進階功能（限制開著、而且沒買 VIP 的時候才會被鎖住）。
+  /// 哪些功能算進階功能（限制開著、而且沒買 VIP 的時候才會被鎖住）。固定不變。
   final Set<Feature> premium = <Feature>{
     Feature.clips,
     Feature.queue,
@@ -70,35 +75,40 @@ class VipState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Google Play 剛剛確認：這個帳號有有效的 VIP 訂閱。記下時間，離線的時候靠它撐一陣子。
+  void confirmPaid() {
+    unlocked = true;
+    notifyListeners();
+    unawaited(_savePaid(DateTime.now().millisecondsSinceEpoch));
+  }
+
+  Future<void> _savePaid(int atMs) async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setInt('vip_paid_at', atMs);
+    } catch (_) {
+      // 存不到就算了，下次啟動會再向 Google Play 確認。
+    }
+  }
+
   void setLockOn(bool value) {
     lockOn = value;
     notifyListeners();
     unawaited(_save());
   }
 
-  void setPremium(Feature f, bool isPremium) {
-    if (isPremium) {
-      premium.add(f);
-    } else {
-      premium.remove(f);
-    }
-    notifyListeners();
-    unawaited(_save());
-  }
-
-  /// 讀回測試開關的設定。正式版（kShowTestPanel = false）不讀，永遠照 kVipLockEnabled。
+  /// 讀回上次確認有訂閱的時間，還有測試開關的設定（正式版不讀，永遠照 kVipLockEnabled）。
   Future<void> load() async {
-    if (!kShowTestPanel) return;
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
-      lockOn = p.getBool('vip_lock') ?? lockOn;
-      final List<String>? names = p.getStringList('vip_premium');
-      if (names != null) {
-        premium
-          ..clear()
-          ..addAll(
-            Feature.values.where((Feature f) => names.contains(f.name)),
-          );
+      if (paidStillValid(
+        p.getInt('vip_paid_at') ?? 0,
+        DateTime.now().millisecondsSinceEpoch,
+      )) {
+        unlocked = true;
+      }
+      if (kShowTestPanel) {
+        lockOn = p.getBool('vip_lock') ?? lockOn;
       }
     } catch (_) {
       // 讀不到就用預設值。
@@ -111,10 +121,6 @@ class VipState extends ChangeNotifier {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setBool('vip_lock', lockOn);
-      await p.setStringList(
-        'vip_premium',
-        premium.map((Feature f) => f.name).toList(),
-      );
     } catch (_) {
       // 存不到就算了。
     }
@@ -128,22 +134,6 @@ final VipState vip = VipState();
 bool requireVip(BuildContext context, Feature f) {
   if (vip.can(f)) return true;
   if (!context.mounted) return false;
-  unawaited(
-    showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: Text(dialogContext.tr('vip_title')),
-          content: Text(dialogContext.tr('vip_msg')),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text(dialogContext.tr('ok')),
-            ),
-          ],
-        );
-      },
-    ),
-  );
+  unawaited(showVipSheet(context, fromLock: true));
   return false;
 }

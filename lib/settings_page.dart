@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 
+import 'about_page.dart';
+import 'backup_ui.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
@@ -14,6 +16,7 @@ import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'video_library.dart';
+import 'vip_ui.dart';
 
 void openSettings(BuildContext context) {
   Navigator.of(context).push<void>(
@@ -65,20 +68,6 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   /// 測試用：一個功能算不算「進階功能」的開關。
-  Widget _premiumTile(Feature f, IconData icon, String title) {
-    final bool on = vip.premium.contains(f);
-    return _tile(
-      icon: icon,
-      title: title,
-      subtitle: on ? '算進階功能（VIP）' : '免費',
-      trailing: Switch(
-        value: on,
-        onChanged: (bool v) => vip.setPremium(f, v),
-      ),
-      onTap: () => vip.setPremium(f, !on),
-    );
-  }
-
   Widget _section(String text) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 22, 22, 6),
@@ -183,6 +172,20 @@ class SettingsPage extends StatelessWidget {
                     child: ListView(
                       padding: const EdgeInsets.only(bottom: 24),
                       children: <Widget>[
+                        _section(context.tr('vip_name')),
+                        ListenableBuilder(
+                          listenable: vip,
+                          builder: (BuildContext c, Widget? _) {
+                            return _tile(
+                              icon: Icons.workspace_premium_rounded,
+                              title: c.tr('vip_name'),
+                              subtitle: vip.unlocked
+                                  ? c.tr('vip_active')
+                                  : c.tr('vip_tile_sub'),
+                              onTap: () => showVipSheet(context),
+                            );
+                          },
+                        ),
                         _section(context.tr('settings_general')),
                         _tile(
                           icon: Icons.language_rounded,
@@ -227,7 +230,7 @@ class SettingsPage extends StatelessWidget {
                             },
                           ),
                         if (kShowTestPanel) ...<Widget>[
-                          _section('測試用 · 進階功能開關 (Premium test)'),
+                          _section('測試者身份 (Tester)'),
                           ListenableBuilder(
                             listenable: vip,
                             builder: (BuildContext c, Widget? child) {
@@ -237,28 +240,13 @@ class SettingsPage extends StatelessWidget {
                                     icon: Icons.lock_outline_rounded,
                                     title: '假裝是免費使用者 (Test as free user)',
                                     subtitle: vip.lockOn
-                                        ? '開啟中：標成進階的功能會被鎖住'
+                                        ? '開啟中：進階功能會變灰色，點了才會提醒'
                                         : '關閉中：所有功能都能用',
                                     trailing: Switch(
                                       value: vip.lockOn,
                                       onChanged: vip.setLockOn,
                                     ),
                                     onTap: () => vip.setLockOn(!vip.lockOn),
-                                  ),
-                                  _premiumTile(
-                                    Feature.clips,
-                                    Icons.content_cut_rounded,
-                                    '片段（只聽一段、儲存片段）',
-                                  ),
-                                  _premiumTile(
-                                    Feature.queue,
-                                    Icons.queue_music_rounded,
-                                    '待播清單（前 2 首免費，第 3 首起要 VIP）',
-                                  ),
-                                  _premiumTile(
-                                    Feature.fastSpeed,
-                                    Icons.speed_rounded,
-                                    '播放速度超過 2 倍',
                                   ),
                                 ],
                               );
@@ -290,25 +278,28 @@ class SettingsPage extends StatelessWidget {
                             showToast(context, context.tr('settings_rescanning'));
                           },
                         ),
+                        _section(context.tr('settings_backup')),
+                        _tile(
+                          icon: Icons.cloud_upload_outlined,
+                          title: context.tr('backup_save'),
+                          subtitle: context.tr(
+                            kNativeEnabled ? 'backup_save_sub' : 'backup_lite_note',
+                          ),
+                          onTap: () => backupSave(context),
+                        ),
+                        _tile(
+                          icon: Icons.settings_backup_restore_rounded,
+                          title: context.tr('backup_restore'),
+                          subtitle: context.tr('backup_restore_sub'),
+                          onTap: () => backupRestore(context),
+                        ),
                         _section(context.tr('settings_about')),
                         _tile(
                           icon: Icons.info_outline_rounded,
                           title: context.tr('settings_about_app'),
                           subtitle:
                               '$kAppFullName  v$kAppVersion',
-                          onTap: () {
-                            showAboutDialog(
-                              context: context,
-                              applicationName: kAppFullName,
-                              applicationVersion: kAppVersion,
-                              applicationLegalese:
-                                  context.tr('about_legal'),
-                              children: <Widget>[
-                                const SizedBox(height: 14),
-                                Text(context.tr('about_body')),
-                              ],
-                            );
-                          },
+                          onTap: () => openAbout(context),
                         ),
                       ],
                     ),

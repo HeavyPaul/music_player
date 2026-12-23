@@ -11,11 +11,19 @@ import android.media.audiofx.BassBoost;
 import android.media.audiofx.Equalizer;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -43,6 +51,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private static final String TAG = "SoundlightTools";
     private static final String CHANNEL = "soundlight/tools";
     private static final int REQ_MEDIA = 7401;
+    private static final int REQ_SAVE = 7402;
+    private static final int REQ_OPEN = 7403;
+    /** A backup file bigger than this is refused. */
+    private static final long FILE_MAX_BYTES = 16L * 1024L * 1024L;
     /** A system dialog nobody answered for this long is forgotten. */
     private static final long PENDING_MAX_MS = 120000L;
 
@@ -55,6 +67,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
 
     private MethodChannel.Result pending;
     private long pendingAt;
+    /** The backup text waiting for the user to pick where to save it. */
+    private byte[] pendingBytes;
 
     private Equalizer eq;
     private BassBoost bass;
@@ -151,6 +165,12 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Number id = call.argument("id");
                 String title = call.argument("title");
                 result.success(Boolean.valueOf(id != null && share(id.longValue(), title)));
+            } else if ("saveFile".equals(method)) {
+                String name = call.argument("name");
+                String text = call.argument("text");
+                fileRequest(true, name, text, result);
+            } else if ("openFile".equals(method)) {
+                fileRequest(false, null, null, result);
             } else if ("trash".equals(method) || "restore".equals(method)
                     || "deleteForever".equals(method)) {
                 List<?> ids = call.argument("ids");
@@ -531,8 +551,170 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    // ---------------------------------------------------------------
+    // backup files: the system "save file" and "open file" windows
+    // (Google Drive shows up in them, so the user can keep the backup in their account)
+    // ---------------------------------------------------------------
+
+    private static Map<String, Object> fileReply(String status, String text, String why) {
+        HashMap<String, Object> out = new HashMap<String, Object>();
+        out.put("status", status);
+        if (text != null) {
+            out.put("text", text);
+        }
+        if (why != null) {
+            out.put("why", why);
+        }
+        return out;
+    }
+
+    private void fileRequest(boolean save, String name, String text, MethodChannel.Result result) {
+        if (pending != null && System.currentTimeMillis() - pendingAt > PENDING_MAX_MS) {
+            finishPending("cancel");
+        }
+        Activity a = activity;
+        if (a == null || pending != null) {
+            result.success(fileReply("error", null, "busy"));
+            return;
+        }
+        try {
+            Intent it;
+            if (save) {
+                if (text == null) {
+                    result.success(fileReply("error", null, "no_text"));
+                    return;
+                }
+                pendingBytes = text.getBytes(StandardCharsets.UTF_8);
+                it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                it.addCategory(Intent.CATEGORY_OPENABLE);
+                it.setType("application/json");
+                it.putExtra(Intent.EXTRA_TITLE,
+                        (name == null || name.length() == 0) ? "Soundlight_backup.json" : name);
+            } else {
+                pendingBytes = null;
+                it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                it.addCategory(Intent.CATEGORY_OPENABLE);
+                it.setType("*/*");
+            }
+            a.startActivityForResult(it, save ? REQ_SAVE : REQ_OPEN);
+            pending = result;
+            pendingAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            pendingBytes = null;
+            Log.w(TAG, "file request failed", t);
+            result.success(fileReply("error", null, String.valueOf(t)));
+        }
+    }
+
+    private void handleSave(int resultCode, Intent data) {
+        final byte[] bytes = pendingBytes;
+        pendingBytes = null;
+        final Uri uri = data == null ? null : data.getData();
+        if (resultCode != Activity.RESULT_OK || uri == null || bytes == null) {
+            finishPending(fileReply("cancel", null, null));
+            return;
+        }
+        final Context c = activity != null ? activity : appContext;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Object reply;
+                OutputStream os = null;
+                try {
+                    ContentResolver cr = c.getContentResolver();
+                    try {
+                        os = cr.openOutputStream(uri, "wt");
+                    } catch (Throwable first) {
+                        // a few document providers do not know the "wt" (truncate) mode
+                        os = cr.openOutputStream(uri, "w");
+                    }
+                    if (os == null) {
+                        throw new IOException("no_stream");
+                    }
+                    os.write(bytes);
+                    os.flush();
+                    reply = fileReply("ok", null, null);
+                } catch (Throwable t) {
+                    Log.w(TAG, "save failed", t);
+                    reply = fileReply("error", null, String.valueOf(t));
+                } finally {
+                    closeQuietly(os);
+                }
+                postReply(reply);
+            }
+        }, "soundlight-save").start();
+    }
+
+    private void handleOpen(int resultCode, Intent data) {
+        final Uri uri = data == null ? null : data.getData();
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            finishPending(fileReply("cancel", null, null));
+            return;
+        }
+        final Context c = activity != null ? activity : appContext;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Object reply;
+                InputStream in = null;
+                try {
+                    in = c.getContentResolver().openInputStream(uri);
+                    if (in == null) {
+                        throw new IOException("no_stream");
+                    }
+                    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                    byte[] chunk = new byte[16384];
+                    long total = 0L;
+                    int n;
+                    while ((n = in.read(chunk)) != -1) {
+                        total += n;
+                        if (total > FILE_MAX_BYTES) {
+                            throw new IOException("too_big");
+                        }
+                        buf.write(chunk, 0, n);
+                    }
+                    reply = fileReply("ok", new String(buf.toByteArray(), StandardCharsets.UTF_8), null);
+                } catch (Throwable t) {
+                    Log.w(TAG, "open failed", t);
+                    reply = fileReply("error", null, String.valueOf(t));
+                } finally {
+                    closeQuietly(in);
+                }
+                postReply(reply);
+            }
+        }, "soundlight-open").start();
+    }
+
+    private static void closeQuietly(Closeable c) {
+        if (c != null) {
+            try {
+                c.close();
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+        }
+    }
+
+    /** Answer Dart on the main thread (the file work itself runs on a helper thread). */
+    private void postReply(final Object reply) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                finishPending(reply);
+            }
+        });
+    }
+
     @Override
     public boolean onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_SAVE) {
+            handleSave(resultCode, data);
+            return true;
+        }
+        if (requestCode == REQ_OPEN) {
+            handleOpen(resultCode, data);
+            return true;
+        }
         if (requestCode != REQ_MEDIA) {
             return false;
         }
@@ -540,7 +722,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         return true;
     }
 
-    private void finishPending(String outcome) {
+    private void finishPending(Object outcome) {
         MethodChannel.Result r = pending;
         pending = null;
         if (r != null) {
