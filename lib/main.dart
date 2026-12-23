@@ -1,29 +1,29 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/material.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-// Google's official TEST banner ad unit. Replace with your own AdMob ad unit
-// ID before publishing (never click your own live ads).
-const String kBannerAdUnitId = 'ca-app-pub-3940256099942544/6300978111';
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.example.musicplayer.channel.audio',
-    androidNotificationChannelName: 'Music playback',
-    androidNotificationOngoing: true,
-  );
-  await MobileAds.instance.initialize();
-  runApp(const MusicApp());
+  String? startupNote;
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.yourname.musicplayer.channel.audio',
+      androidNotificationChannelName: 'Music playback',
+      androidNotificationOngoing: true,
+    );
+  } catch (e) {
+    // The app still works without the notification controls.
+    startupNote = '背景播放無法啟動：$e';
+  }
+  runApp(MusicApp(startupNote: startupNote));
 }
 
 class MusicApp extends StatelessWidget {
-  const MusicApp({super.key});
+  const MusicApp({super.key, this.startupNote});
+
+  final String? startupNote;
 
   @override
   Widget build(BuildContext context) {
@@ -35,13 +35,15 @@ class MusicApp extends StatelessWidget {
         brightness: Brightness.dark,
         useMaterial3: true,
       ),
-      home: const LibraryPage(),
+      home: LibraryPage(startupNote: startupNote),
     );
   }
 }
 
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key});
+  const LibraryPage({super.key, this.startupNote});
+
+  final String? startupNote;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -53,73 +55,81 @@ class _LibraryPageState extends State<LibraryPage> {
   List<SongModel> _songs = [];
   bool _loading = true;
   bool _denied = false;
-  BannerAd? _banner;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _loadSongs();
-    _loadBanner();
+    // Start scanning after the first frame so setState is always safe.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadSongs());
   }
 
   Future<void> _loadSongs() async {
-    // Android 13+ uses READ_MEDIA_AUDIO; older versions use storage.
-    var status = await Permission.audio.request();
-    if (!status.isGranted) status = await Permission.storage.request();
-    if (!status.isGranted) {
+    setState(() {
+      _loading = true;
+      _denied = false;
+      _error = null;
+    });
+    try {
+      // Android 13+ uses READ_MEDIA_AUDIO; older versions use storage.
+      var status = await Permission.audio.request();
+      if (!status.isGranted) status = await Permission.storage.request();
+      if (!status.isGranted) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _denied = true;
+        });
+        return;
+      }
+      final songs = await _query.querySongs(
+        sortType: SongSortType.TITLE,
+        orderType: OrderType.ASC_OR_SMALLER,
+        uriType: UriType.EXTERNAL,
+      );
+      if (!mounted) return;
+      setState(() {
+        _songs = songs.where((s) => (s.isMusic ?? true) && s.uri != null).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
-        _denied = true;
+        _error = '$e';
       });
-      return;
     }
-    final songs = await _query.querySongs(
-      sortType: SongSortType.TITLE,
-      orderType: OrderType.ASC_OR_SMALLER,
-      uriType: UriType.EXTERNAL,
-    );
-    setState(() {
-      _songs = songs.where((s) => (s.isMusic ?? true)).toList();
-      _loading = false;
-    });
-  }
-
-  void _loadBanner() {
-    if (!Platform.isAndroid) return;
-    BannerAd(
-      adUnitId: kBannerAdUnitId,
-      size: AdSize.banner,
-      request: const AdRequest(),
-      listener: BannerAdListener(
-        onAdLoaded: (ad) => setState(() => _banner = ad as BannerAd),
-        onAdFailedToLoad: (ad, _) => ad.dispose(),
-      ),
-    ).load();
   }
 
   Future<void> _play(int index) async {
-    final playlist = ConcatenatingAudioSource(
-      children: [
-        for (final s in _songs)
-          AudioSource.uri(
-            Uri.parse(s.uri!),
-            tag: MediaItem(
-              id: '${s.id}',
-              title: s.title,
-              artist: s.artist == '<unknown>' ? null : s.artist,
-              album: s.album,
+    try {
+      final playlist = ConcatenatingAudioSource(
+        children: [
+          for (final s in _songs)
+            AudioSource.uri(
+              Uri.parse(s.uri!),
+              tag: MediaItem(
+                id: '${s.id}',
+                title: s.title,
+                artist: s.artist == '<unknown>' ? null : s.artist,
+                album: s.album,
+              ),
             ),
-          ),
-      ],
-    );
-    await _player.setAudioSource(playlist, initialIndex: index);
-    _player.play();
-    setState(() {});
+        ],
+      );
+      await _player.setAudioSource(playlist, initialIndex: index);
+      _player.play();
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('無法播放這首歌：$e')),
+      );
+    }
   }
 
   @override
   void dispose() {
-    _banner?.dispose();
     _player.dispose();
     super.dispose();
   }
@@ -127,55 +137,91 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('My Music')),
-      body: Column(
-        children: [
-          Expanded(child: _body()),
-          if (_player.audioSource != null) NowPlayingBar(player: _player),
-          if (_banner != null)
-            SizedBox(
-              width: _banner!.size.width.toDouble(),
-              height: _banner!.size.height.toDouble(),
-              child: AdWidget(ad: _banner!),
-            ),
+      appBar: AppBar(
+        title: Text(_songs.isEmpty ? '我的音樂' : '我的音樂（${_songs.length}）'),
+        actions: [
+          IconButton(
+            tooltip: '重新掃描',
+            icon: const Icon(Icons.refresh),
+            onPressed: _loadSongs,
+          ),
         ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            if (widget.startupNote != null)
+              Container(
+                width: double.infinity,
+                color: Theme.of(context).colorScheme.errorContainer,
+                padding: const EdgeInsets.all(8),
+                child: Text(widget.startupNote!),
+              ),
+            Expanded(child: _body()),
+            if (_player.audioSource != null) NowPlayingBar(player: _player),
+          ],
+        ),
       ),
     );
   }
 
   Widget _body() {
     if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('讀取音樂時發生錯誤：'),
+              const SizedBox(height: 8),
+              Text(_error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: _loadSongs, child: const Text('重試')),
+            ],
+          ),
+        ),
+      );
+    }
     if (_denied) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Allow access to your music to continue.'),
+            const Text('請允許讀取音樂，才能顯示手機裡的歌。'),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: openAppSettings,
-              child: const Text('Open settings'),
+              child: const Text('開啟設定'),
             ),
+            const SizedBox(height: 8),
+            TextButton(onPressed: _loadSongs, child: const Text('重新嘗試')),
           ],
         ),
       );
     }
     if (_songs.isEmpty) {
-      return const Center(child: Text('No music found on this device.'));
+      return const Center(child: Text('手機裡找不到音樂檔。'));
     }
     return ListView.builder(
       itemCount: _songs.length,
       itemBuilder: (context, i) {
         final s = _songs[i];
         return ListTile(
-          leading: QueryArtworkWidget(
-            id: s.id,
-            type: ArtworkType.AUDIO,
-            nullArtworkWidget: const Icon(Icons.music_note, size: 36),
+          leading: SizedBox(
+            width: 48,
+            height: 48,
+            child: QueryArtworkWidget(
+              id: s.id,
+              type: ArtworkType.AUDIO,
+              nullArtworkWidget: const Icon(Icons.music_note, size: 36),
+            ),
           ),
           title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
-            s.artist == '<unknown>' ? 'Unknown artist' : (s.artist ?? ''),
+            s.artist == '<unknown>' ? '未知歌手' : (s.artist ?? ''),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -188,6 +234,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
 class NowPlayingBar extends StatelessWidget {
   const NowPlayingBar({super.key, required this.player});
+
   final AudioPlayer player;
 
   @override
