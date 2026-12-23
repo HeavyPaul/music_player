@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'controller.dart';
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'player_page.dart';
+import 'queue_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
@@ -18,6 +20,7 @@ import 'widgets.dart';
 
 /// 從歌曲的「⋮」選單進來：先播這首（如果現在播的不是它），再打開「只播放其中一段」。
 Future<void> segmentForSong(BuildContext context, SongModel song) async {
+  if (!requireVip(context, Feature.clips)) return;
   if (app.current?.id != song.id || app.currentIsClip) {
     final bool ok = await app.playQueue(<SongModel>[song], 0);
     if (!context.mounted) return;
@@ -31,6 +34,7 @@ Future<void> segmentForSong(BuildContext context, SongModel song) async {
 }
 
 Future<void> showSegmentSheet(BuildContext context) {
+  if (!requireVip(context, Feature.clips)) return Future<void>.value();
   return showAppSheet<void>(
     context,
     (BuildContext sheetContext) => _SegmentSheet(parent: context),
@@ -588,14 +592,7 @@ class _ClipRow extends StatelessWidget {
               showToast(context, context.trn('toast_play_next', n), queueLink: true);
             }
           } else if (v == 'queue') {
-            final bool wasEmpty = !app.hasQueue;
-            final int n = await app.addClipsToQueue(<SavedClip>[clip]);
-            if (!context.mounted) return;
-            if (n == 0) {
-              showToast(context, context.tr('cant_play'));
-            } else if (!wasEmpty) {
-              showToast(context, context.trn('toast_added_queue', n), queueLink: true);
-            }
+            openQueue(context);
           } else if (v == 'rename') {
             await _rename(context);
           } else if (v == 'delete') {
@@ -609,7 +606,7 @@ class _ClipRow extends StatelessWidget {
           ),
           PopupMenuItem<String>(
             value: 'queue',
-            child: Text(c.tr('menu_add_queue')),
+            child: Text(c.tr('queue_title')),
           ),
           PopupMenuItem<String>(
             value: 'rename',

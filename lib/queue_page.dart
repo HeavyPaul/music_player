@@ -1,11 +1,14 @@
-// 這個檔案管「接下來播放」頁面：看得到現在這首，以及接下來會依序播哪些歌。
+// 這個檔案管「待播清單」頁面：看得到現在這首，以及你按「播放下一首」排進來的歌。
 // 可以拖曳排序、移除、點一下直接跳去播。
+// 原本正在播的那份清單（例如「全部歌曲」）不會混進待播清單，
+// 而是收在最下面一個可以展開的區塊，待播清單播完之後就接著播它。
 
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'queue_model.dart';
 import 'sheets.dart';
@@ -13,6 +16,7 @@ import 'theme.dart';
 import 'widgets.dart';
 
 void openQueue(BuildContext context) {
+  if (!requireVip(context, Feature.queue)) return;
   Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (BuildContext c) => const QueuePage()),
   );
@@ -31,14 +35,17 @@ class QueuePage extends StatelessWidget {
           child: ListenableBuilder(
             listenable: app,
             builder: (BuildContext context, Widget? child) {
-              final List<QEntry> up = app.upcoming;
+              final List<QEntry> queued = app.queuedUp;
+              final List<QEntry> rest = app.restUp;
               return Column(
                 children: <Widget>[
-                  _bar(context, up.length),
+                  _bar(context, queued.length),
                   _nowPlaying(context),
-                  _label(context, up.length),
+                  _label(context, queued.length),
                   Expanded(
-                    child: up.isEmpty ? _empty(context) : _list(context, up),
+                    child: (queued.isEmpty && rest.isEmpty)
+                        ? _empty(context)
+                        : _list(context, queued, rest),
                   ),
                 ],
               );
@@ -77,7 +84,7 @@ class QueuePage extends StatelessWidget {
           if (upCount > 0)
             TextButton.icon(
               onPressed: () {
-                final int n = app.clearUpcoming();
+                final int n = app.clearQueued();
                 showToast(context, context.trn('toast_queue_cleared', n));
               },
               icon: const Icon(
@@ -208,29 +215,46 @@ class QueuePage extends StatelessWidget {
     );
   }
 
-  Widget _list(BuildContext context, List<QEntry> up) {
+  Widget _list(BuildContext context, List<QEntry> queued, List<QEntry> rest) {
     final double bottom = MediaQuery.of(context).padding.bottom;
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
       padding: EdgeInsets.only(bottom: 24.0 + bottom),
-      itemCount: up.length,
+      itemCount: queued.length,
       onReorder: (int oldIndex, int newIndex) {
         int target = newIndex;
         if (target > oldIndex) target -= 1;
-        app.moveUpcoming(oldIndex, target);
+        app.moveQueued(oldIndex, target);
       },
+      footer: _RestSection(queuedEmpty: queued.isEmpty, rest: rest),
       itemBuilder: (BuildContext c, int i) {
-        return _QueueRow(key: ValueKey<int>(up[i].uid), entry: up[i], index: i);
+        return _QueueRow(
+          key: ValueKey<int>(queued[i].uid),
+          entry: queued[i],
+          index: i,
+          reorderable: true,
+        );
       },
     );
   }
 }
 
+/// 待播清單最多顯示幾首「接著播放的原本清單」，太多就只寫「還有幾首」。
+const int _kRestMax = 40;
+
 class _QueueRow extends StatelessWidget {
-  const _QueueRow({super.key, required this.entry, required this.index});
+  const _QueueRow({
+    super.key,
+    required this.entry,
+    required this.index,
+    required this.reorderable,
+  });
 
   final QEntry entry;
   final int index;
+
+  /// true＝待播清單裡的歌（有編號、可以拖曳）；false＝接著播放的原本清單。
+  final bool reorderable;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +277,7 @@ class _QueueRow extends StatelessWidget {
                 SizedBox(
                   width: 24,
                   child: Text(
-                    '${index + 1}',
+                    reorderable ? '${index + 1}' : '',
                     style: const TextStyle(
                       color: AppColors.textLow,
                       fontSize: 13,
@@ -278,40 +302,14 @@ class _QueueRow extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Row(
-                        children: <Widget>[
-                          if (entry.isUser)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0x33F472B6),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                context.tr('badge_queued'),
-                                style: const TextStyle(
-                                  color: AppColors.pink,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          Expanded(
-                            child: Text(
-                              sub,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppColors.textLow,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                          ),
-                        ],
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textLow,
+                          fontSize: 12.5,
+                        ),
                       ),
                     ],
                   ),
@@ -323,24 +321,162 @@ class _QueueRow extends StatelessWidget {
                     color: AppColors.textLow,
                     size: 22,
                   ),
-                  onPressed: () => app.removeUpcoming(index),
+                  onPressed: () => app.removeEntry(entry.uid),
                 ),
-                ReorderableDragStartListener(
-                  index: index,
-                  child: const Padding(
-                    padding: EdgeInsets.fromLTRB(4, 12, 16, 12),
-                    child: Icon(
-                      Icons.drag_handle_rounded,
-                      color: AppColors.textMid,
-                      size: 26,
+                if (reorderable)
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: const Padding(
+                      padding: EdgeInsets.fromLTRB(4, 12, 16, 12),
+                      child: Icon(
+                        Icons.drag_handle_rounded,
+                        color: AppColors.textMid,
+                        size: 26,
+                      ),
                     ),
-                  ),
-                ),
+                  )
+                else
+                  const SizedBox(width: 16),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 待播清單下面那一塊：沒有排任何歌時的提示，加上可以展開的「接著播放原本的清單」。
+class _RestSection extends StatefulWidget {
+  const _RestSection({required this.queuedEmpty, required this.rest});
+
+  final bool queuedEmpty;
+  final List<QEntry> rest;
+
+  @override
+  State<_RestSection> createState() => _RestSectionState();
+}
+
+class _RestSectionState extends State<_RestSection> {
+  bool _open = false;
+
+  Widget _hint(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(
+            Icons.queue_music_rounded,
+            color: AppColors.textLow,
+            size: 28,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  context.tr('queue_empty_title'),
+                  style: const TextStyle(
+                    color: AppColors.textHi,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  context.tr('queue_empty_msg'),
+                  style: const TextStyle(
+                    color: AppColors.textLow,
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context, int n) {
+    return InkWell(
+      onTap: () {
+        setState(() {
+          _open = !_open;
+        });
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 12, 12, 12),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                context.tr('queue_rest'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.textMid,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              context.trn('n_songs', n),
+              style: const TextStyle(color: AppColors.textLow, fontSize: 13),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+              color: AppColors.textMid,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<QEntry> rest = widget.rest;
+    final int shown = rest.length > _kRestMax ? _kRestMax : rest.length;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (widget.queuedEmpty) _hint(context),
+        if (rest.isNotEmpty) ...<Widget>[
+          const Divider(height: 1, color: AppColors.line),
+          _header(context, rest.length),
+          if (_open) ...<Widget>[
+            for (int i = 0; i < shown; i++)
+              _QueueRow(
+                key: ValueKey<int>(rest[i].uid),
+                entry: rest[i],
+                index: i,
+                reorderable: false,
+              ),
+            if (rest.length > shown)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
+                child: Text(
+                  context.tr(
+                    'queue_rest_more',
+                    <String, String>{'n': '${rest.length - shown}'},
+                  ),
+                  style: const TextStyle(
+                    color: AppColors.textLow,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ],
     );
   }
 }

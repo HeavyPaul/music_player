@@ -82,7 +82,6 @@ const Map<String, String> kStringsEn = <String, String>{
 
   // ---- song menu ----
   'menu_play_next': 'Play next',
-  'menu_add_queue': 'Add to queue',
   'menu_add_playlist': 'Add to playlist',
   'menu_fav_add': 'Add to favourites',
   'menu_fav_remove': 'Remove from favourites',
@@ -95,8 +94,6 @@ const Map<String, String> kStringsEn = <String, String>{
   'toast_added_n_to': 'Added {n} songs to \u201c{name}\u201d',
   'toast_play_next': '{n} songs will play next',
   'toast_play_next_1': 'Playing next',
-  'toast_added_queue': 'Added {n} songs to the queue',
-  'toast_added_queue_1': 'Added to the queue',
   'toast_fav_added': '{n} songs added to favourites',
   'toast_fav_added_1': 'Added to favourites',
   'toast_queue_cleared': 'Removed {n} songs from the queue',
@@ -112,7 +109,7 @@ const Map<String, String> kStringsEn = <String, String>{
   'select_all': 'Select all',
   'select_none': 'Select none',
   'sel_play_next': 'Play next',
-  'sel_add_queue': 'Queue',
+  'sel_queue_list': 'Queue',
   'sel_playlist': 'Playlist',
   'sel_favourite': 'Favourite',
   'sel_remove': 'Remove',
@@ -125,9 +122,10 @@ const Map<String, String> kStringsEn = <String, String>{
   'queue_drag_hint': 'Drag to reorder',
   'queue_empty_title': 'Nothing queued',
   'queue_empty_msg':
-      'Use \u201cPlay next\u201d or \u201cAdd to queue\u201d on any song and it will show up here.',
+      'Use \u201cPlay next\u201d on any song and it will show up here.',
   'queue_remove': 'Remove',
-  'badge_queued': 'Queued',
+  'queue_rest': 'Then continues with your list',
+  'queue_rest_more': '+ {n} more',
   'clip_label': 'Clip',
 
   // ---- player ----
@@ -202,6 +200,7 @@ const Map<String, String> kStringsEn = <String, String>{
   'settings_title': 'Settings',
   'settings_general': 'General',
   'settings_language': 'Language',
+  'settings_playback': 'Playback',
   'settings_lyrics': 'Lyrics',
   'settings_lyrics_auto': 'Find lyrics automatically',
   'settings_lyrics_auto_sub':
@@ -216,6 +215,20 @@ const Map<String, String> kStringsEn = <String, String>{
       'Plays only the music and videos stored on your phone. Nothing is uploaded or downloaded.',
   'about_body':
       'Lyrics come from the community database lrclib.net and may be incomplete. You can always write or paste your own.',
+
+  // ---- playback options (sleep timer, speed, fade) ----
+  'fx_title': 'Playback options',
+  'fx_off': 'Off',
+  'fx_sleep': 'Sleep timer',
+  'fx_sleep_left': 'Pausing in {time}',
+  'fx_sleep_cancel': 'Turn off timer',
+  'fx_min': '{n} min',
+  'fx_sec': '{n} s',
+  'fx_speed': 'Playback speed',
+  'fx_fade': 'Fade between songs',
+  'fx_fade_sub': 'Fades out the end of a song and fades in the next one.',
+  'vip_title': 'Premium feature',
+  'vip_msg': 'This feature is part of Premium.',
 
   // ---- videos ----
   'video_cannot_play': "Can't play this video",

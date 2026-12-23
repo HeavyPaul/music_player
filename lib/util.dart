@@ -13,6 +13,20 @@ String fmtMs(int ms) {
   return '$m:$ss';
 }
 
+/// 播放速度 → 「1×」「1.25×」「0.5×」。
+String fmtSpeed(double v) {
+  String s = v.toStringAsFixed(2);
+  if (s.contains('.')) {
+    while (s.endsWith('0')) {
+      s = s.substring(0, s.length - 1);
+    }
+    if (s.endsWith('.')) {
+      s = s.substring(0, s.length - 1);
+    }
+  }
+  return '$s×';
+}
+
 /// 毫秒 → 「1:05.3」（多一位小數，用在剪段落的時間）。
 String fmtMsTenth(int ms) {
   final int safe = ms < 0 ? 0 : ms;

@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'config.dart';
 import 'controller.dart';
+import 'fx_ui.dart';
 import 'i18n.dart';
+import 'playback_fx.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -173,6 +175,22 @@ class SettingsPage extends StatelessWidget {
                             color: AppColors.textLow,
                           ),
                           onTap: () => showLanguageSheet(context),
+                        ),
+                        _section(context.tr('settings_playback')),
+                        ListenableBuilder(
+                          listenable: fx,
+                          builder: (BuildContext c, Widget? child) {
+                            return _tile(
+                              icon: Icons.waves_rounded,
+                              title: c.tr('fx_fade'),
+                              subtitle: fadeSummary(c),
+                              trailing: const Icon(
+                                Icons.chevron_right_rounded,
+                                color: AppColors.textLow,
+                              ),
+                              onTap: () => showFadeSheet(c),
+                            );
+                          },
                         ),
                         if (kOnlineLyrics) ...<Widget>[
                           _section(context.tr('settings_lyrics')),

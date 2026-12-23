@@ -6,8 +6,10 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
+import 'fx_ui.dart';
 import 'i18n.dart';
 import 'lyrics_ui.dart';
+import 'playback_fx.dart';
 import 'queue_page.dart';
 import 'segment_ui.dart';
 import 'sheets.dart';
@@ -309,6 +311,19 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
               ],
             ),
+          ),
+          ListenableBuilder(
+            listenable: fx,
+            builder: (BuildContext c, Widget? child) {
+              return IconButton(
+                tooltip: c.tr('fx_title'),
+                icon: Icon(
+                  Icons.tune_rounded,
+                  color: fx.anyActive ? AppColors.pink : AppColors.textHi,
+                ),
+                onPressed: () => showPlaybackOptions(context),
+              );
+            },
           ),
           IconButton(
             icon: const Icon(Icons.more_vert_rounded, color: AppColors.textHi),

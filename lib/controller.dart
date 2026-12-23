@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'i18n.dart';
+import 'playback_fx.dart';
 import 'queue_model.dart';
 
 enum SongSort { title, artist, added }
@@ -192,6 +193,7 @@ class AppController extends ChangeNotifier {
     if (_started) return;
     _started = true;
     player.sequenceStateStream.listen(_onSequence);
+    fx.attach(player, () => segment != null);
     await _loadPrefs();
     try {
       await player.setLoopMode(_savedLoop);
@@ -660,6 +662,12 @@ class AppController extends ChangeNotifier {
   /// 還沒播的部分（不含現在這首），照真正會播的順序。
   List<QEntry> get upcoming => _q.upcoming();
 
+  /// 待播清單：使用者按「播放下一首」排進來、還沒播的歌（照順序）。
+  List<QEntry> get queuedUp => _q.upcomingUser();
+
+  /// 待播清單播完之後，會接著播的原本清單（還沒播的部分，照順序）。
+  List<QEntry> get restUp => _q.upcomingContext();
+
   bool get hasQueue => _src != null && _q.entries.isNotEmpty;
 
   /// 現在這格是片段時，播放器的時間要加上這個數字才是歌曲本身的時間。
@@ -1069,6 +1077,33 @@ class AppController extends ChangeNotifier {
   /// 清掉所有還沒播的，回傳清掉幾首。
   int clearUpcoming() {
     final int n = _q.clearUpcoming();
+    if (n > 0) _changed();
+    return n;
+  }
+
+  /// 從佇列移除某一格（用那一格的 uid 找）。正在播的那一格不能移除。
+  void removeEntry(int uid) {
+    final int idx = _q.indexOfUid(uid);
+    if (idx < 0) return;
+    if (_q.removeAt(idx)) {
+      _changed();
+    }
+  }
+
+  /// 把待播清單的第 from 首搬到第 to 首的位置（都從 0 算起）。
+  void moveQueued(int from, int to) {
+    if (from == to) return;
+    final int a = _q.userSlot(from);
+    final int b = _q.userSlot(to);
+    if (a < 0 || b < 0) return;
+    if (_q.move(a, b)) {
+      _changed();
+    }
+  }
+
+  /// 清空待播清單（原本清單的歌不動），回傳清掉幾首。
+  int clearQueued() {
+    final int n = _q.clearUpcomingUser();
     if (n > 0) _changed();
     return n;
   }

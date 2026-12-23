@@ -7,6 +7,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'queue_page.dart';
 import 'segment_ui.dart';
@@ -356,6 +357,7 @@ class MenuRow extends StatelessWidget {
 /// 接在現在這首後面播。連按好幾次會依序排成下一首、下下一首…
 Future<void> queueNextFlow(BuildContext context, List<SongModel> songs) async {
   if (songs.isEmpty) return;
+  if (!requireVip(context, Feature.queue)) return;
   final bool wasEmpty = !app.hasQueue;
   final int n = await app.playNext(songs);
   if (!context.mounted) return;
@@ -365,20 +367,6 @@ Future<void> queueNextFlow(BuildContext context, List<SongModel> songs) async {
   }
   if (wasEmpty) return;
   showToast(context, context.trn('toast_play_next', n), queueLink: true);
-}
-
-/// 加到佇列最後面。
-Future<void> queueAddFlow(BuildContext context, List<SongModel> songs) async {
-  if (songs.isEmpty) return;
-  final bool wasEmpty = !app.hasQueue;
-  final int n = await app.addToQueue(songs);
-  if (!context.mounted) return;
-  if (n == 0) {
-    showToast(context, context.tr('cant_play'));
-    return;
-  }
-  if (wasEmpty) return;
-  showToast(context, context.trn('toast_added_queue', n), queueLink: true);
 }
 
 // ---------------------------------------------------------------------
@@ -409,11 +397,11 @@ Future<void> showSongMenu(
             },
           ),
           MenuRow(
-            icon: Icons.queue_rounded,
-            label: sheetContext.tr('menu_add_queue'),
+            icon: Icons.queue_music_rounded,
+            label: sheetContext.tr('queue_title'),
             onTap: () {
               Navigator.of(sheetContext).pop();
-              queueAddFlow(context, <SongModel>[song]);
+              openQueue(context);
             },
           ),
           MenuRow(

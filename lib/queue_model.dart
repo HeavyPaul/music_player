@@ -183,6 +183,55 @@ class QueueModel {
     return entries.sublist(from);
   }
 
+  /// 還沒播的部分裡，使用者自己排進來的歌（按「播放下一首」加入的），照順序。
+  /// 這就是畫面上的「待播清單」。
+  List<QEntry> upcomingUser() {
+    final List<QEntry> out = <QEntry>[];
+    for (final QEntry e in upcoming()) {
+      if (e.isUser) out.add(e);
+    }
+    return out;
+  }
+
+  /// 還沒播的部分裡，來自原本清單的歌，照順序。待播清單播完之後會接著播這些。
+  List<QEntry> upcomingContext() {
+    final List<QEntry> out = <QEntry>[];
+    for (final QEntry e in upcoming()) {
+      if (!e.isUser) out.add(e);
+    }
+    return out;
+  }
+
+  /// 待播清單（還沒播、使用者排進來的歌）的第 k 首（從 0 算起），
+  /// 在整個佇列裡是第幾格。找不到回傳 -1。
+  int userSlot(int k) {
+    if (k < 0) return -1;
+    final int ci = curIndex;
+    final int from = ci < 0 ? 0 : ci + 1;
+    int seen = 0;
+    for (int i = from; i < entries.length; i++) {
+      if (entries[i].isUser) {
+        if (seen == k) return i;
+        seen += 1;
+      }
+    }
+    return -1;
+  }
+
+  /// 清空待播清單（還沒播、使用者排進來的歌），原本清單的歌不動。回傳清掉幾首。
+  int clearUpcomingUser() {
+    final int ci = curIndex;
+    final int from = ci < 0 ? 0 : ci + 1;
+    int n = 0;
+    for (int i = entries.length - 1; i >= from; i--) {
+      if (entries[i].isUser) {
+        entries.removeAt(i);
+        n += 1;
+      }
+    }
+    return n;
+  }
+
   /// 重排「還沒播、而且是來自清單」的歌：
   /// shuffle 為 true 就隨機，false 就照原本的順序排回去。
   /// 使用者自己插播／加入的歌，位置完全不動。

@@ -5,6 +5,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'controller.dart';
 import 'i18n.dart';
+import 'queue_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -172,14 +173,10 @@ class SelectionActionBar extends StatelessWidget {
                 },
               ),
               _BarButton(
-                icon: Icons.queue_rounded,
-                label: context.tr('sel_add_queue'),
-                enabled: on,
-                onTap: () async {
-                  final List<SongModel> list = _picked();
-                  await queueAddFlow(context, list);
-                  selection.exit();
-                },
+                icon: Icons.queue_music_rounded,
+                label: context.tr('sel_queue_list'),
+                enabled: true,
+                onTap: () => openQueue(context),
               ),
               _BarButton(
                 icon: Icons.playlist_add_rounded,
