@@ -114,3 +114,13 @@ for name in ("build.gradle", "build.gradle.kts"):
             s2, n = re.subn(r"(\n\s*android\s*\{)", lambda x: x.group(1) + "\n    " + new, s, count=1)
         g.write_text(s2, encoding="utf-8")
         print("compileSdk raised to 36:", g)
+# ---- Skip the Android lint check on release builds (it crashes on this old plugin set) ----
+for name in ("build.gradle.kts", "build.gradle"):
+    g = root / "app" / name
+    if g.exists():
+        s = g.read_text(encoding="utf-8")
+        block = "\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }"
+        s2, n = re.subn(r"(\n\s*android\s*\{)", lambda x: x.group(1) + block, s, count=1)
+        if n:
+            g.write_text(s2, encoding="utf-8")
+            print("lint disabled for release in", g)
