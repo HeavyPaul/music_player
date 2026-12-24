@@ -9,7 +9,7 @@ import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'theme.dart';
-import 'widgets.dart';
+import 'sheets.dart';
 
 void openAbout(BuildContext context) {
   Navigator.of(context).push<void>(
