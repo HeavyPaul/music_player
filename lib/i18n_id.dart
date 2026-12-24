@@ -217,6 +217,7 @@ const Map<String, String> kStringsId = <String, String>{
   'vip_unavailable': 'Pembelian tidak tersedia pada instalasi ini. Instal aplikasi dari Google Play untuk berlangganan.',
   'vip_restored': 'Pembelian Google Play sudah diperiksa.',
   'vip_then': 'Harga khusus pelanggan baru, lalu {price} saat diperpanjang.',
+  'pl_cuts': 'Potongan saya',
   'clip_save_song': 'Simpan sebagai lagu baru',
   'clip_song_saved': 'Disimpan sebagai lagu baru di pustaka',
   'nav_playlist': 'Playlist',

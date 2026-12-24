@@ -432,7 +432,8 @@ class NativeTools {
   }
 
   /// 把歌的一段（[startMs] 到 [endMs]）存成 .m4a，並打開分享選單。
-  Future<bool> exportClip({
+  /// 回傳：0 = 失敗，1 = 已打開分享，大於 1 = 新歌曲的編號（asSong）。
+  Future<int> exportClip({
     required int songId,
     required int startMs,
     required int endMs,
@@ -440,7 +441,7 @@ class NativeTools {
     String? clipId,
     bool asSong = false,
   }) async {
-    if (!kNativeEnabled) return false;
+    if (!kNativeEnabled) return 0;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>('exportClip', <String, Object?>{
         'asSong': asSong,
@@ -450,9 +451,10 @@ class NativeTools {
         'title': title,
         'clipId': clipId,
       });
-      return raw == true;
+      if (raw is num) return raw.toInt() > 1 ? raw.toInt() : 1;
+      return raw == true ? 1 : 0;
     } catch (_) {
-      return false;
+      return 0;
     }
   }
 

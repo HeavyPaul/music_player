@@ -931,6 +931,16 @@ class AppController extends ChangeNotifier {
     return p;
   }
 
+  /// 剪出來的新歌，自動放進一個專屬歌單（沒有就先建立）。
+  void addToCutsPlaylist(SongModel s, String playlistName) {
+    UserPlaylist? target;
+    for (final UserPlaylist p in playlists) {
+      if (p.name == playlistName) target = p;
+    }
+    target ??= createPlaylist(playlistName);
+    addSongsToPlaylist(target, <SongModel>[s]);
+  }
+
   void renamePlaylist(UserPlaylist p, String name) {
     final String n = name.trim();
     if (n.isEmpty) return;

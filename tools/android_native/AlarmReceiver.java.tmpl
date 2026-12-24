@@ -227,14 +227,15 @@ public final class AlarmReceiver extends BroadcastReceiver {
         }
         PendingIntent pi = ringIntent(ctx, id);
         try {
-            if (canExact(ctx)) {
-                PendingIntent show = openIntent(ctx, false);
-                if (show == null) {
-                    show = pi;
-                }
-                am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, show), pi);
-                return true;
+            // setAlarmClock needs no special permission (it is the call clock apps use), rings on the dot even in
+            // Doze, and lets the receiver start the ringing service. The old "canScheduleExactAlarms" check
+            // wrongly pushed every alarm to the inexact path on Android 14+, which made it late and silent.
+            PendingIntent show = openIntent(ctx, false);
+            if (show == null) {
+                show = pi;
             }
+            am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, show), pi);
+            return true;
         } catch (Throwable t) {
             Log.w(TAG, "exact alarm refused, using an inexact one", t);
         }

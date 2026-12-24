@@ -1819,7 +1819,11 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                             }
                         }
                         try {
-                            result.success(Boolean.valueOf(ok));
+                            if (ok && asSong && outUri != null) {
+                                result.success(Long.valueOf(ContentUris.parseId(outUri)));
+                            } else {
+                                result.success(Boolean.valueOf(ok));
+                            }
                         } catch (Throwable t) {
                             Log.w(TAG, "exportClip reply failed", t);
                         }

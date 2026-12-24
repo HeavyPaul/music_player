@@ -217,6 +217,7 @@ const Map<String, String> kStringsDe = <String, String>{
   'vip_unavailable': 'Käufe sind in dieser Installation nicht verfügbar. Installiere die App über Google Play, um zu abonnieren.',
   'vip_restored': 'Deine Google-Play-Käufe wurden geprüft.',
   'vip_then': 'Preis für Neuabonnenten, danach {price} bei jeder Verlängerung.',
+  'pl_cuts': 'Meine Schnitte',
   'clip_save_song': 'Als neuen Titel speichern',
   'clip_song_saved': 'Als neuer Titel in der Bibliothek gespeichert',
   'nav_playlist': 'Playlists',

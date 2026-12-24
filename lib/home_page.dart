@@ -149,6 +149,34 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  /// 上面只剩「Songs」一個標籤（歌單改由最下面的 Playlist 進去）。
+  Widget _songsChip(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: AppColors.accent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Text(
+              context.tr('tab_songs'),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ignore: unused_element
   Widget _tabBar(BuildContext context) {
     return TabBar(
       controller: _tab,
@@ -180,7 +208,7 @@ class _HomePageState extends State<HomePage>
   Widget _body(bool selecting) {
     final Widget music = TabBarView(
       controller: _tab,
-      physics: selecting ? const NeverScrollableScrollPhysics() : null,
+      physics: const NeverScrollableScrollPhysics(),
       children: <Widget>[
         SongsTab(selection: _sel),
         const PlaylistsTab(),
@@ -259,7 +287,7 @@ class _HomePageState extends State<HomePage>
                       )
                     else ...<Widget>[
                       _topBar(context),
-                      if (_section == 0) _tabBar(context),
+                      if (_section == 0 && _tab.index == 0) _songsChip(context),
                     ],
                     Expanded(
                       key: const ValueKey<String>('home-body'),

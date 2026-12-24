@@ -84,7 +84,7 @@ Future<void> exportClipFlow(
       ),
     ),
   );
-  final bool ok = await nativeTools.exportClip(
+  final int made = await nativeTools.exportClip(
     songId: songId,
     startMs: startMs,
     endMs: endMs,
@@ -92,9 +92,12 @@ Future<void> exportClipFlow(
     clipId: clipId,
     asSong: asSong,
   );
+  final bool ok = made > 0;
   if (asSong && ok) {
-    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首。
+    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「剪輯」歌單。
     await app.loadLibrary(silent: true);
+    final SongModel? fresh = app.songById(made);
+    if (fresh != null) app.addToCutsPlaylist(fresh, trNow('pl_cuts'));
   }
   if (context.mounted) {
     Navigator.of(context, rootNavigator: true).pop();
