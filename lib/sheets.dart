@@ -486,6 +486,8 @@ Future<void> showSongMenu(
   bool fromPlayer = false,
 }) {
   final bool fav = app.isFav(song.id);
+  // 電台、Podcast（編號是負的）不是手機裡的檔案：只留播放和佇列相關的項目。
+  final bool net = song.id <= -1000;
   // 要 VIP 才能用的項目：變灰色並加上小鎖頭，但還是可以點，點了才會提醒。
   final bool queueLocked =
       app.hasQueue && vip.queueSlotsLeft(app.queuedUp.length) <= 0;
@@ -525,24 +527,27 @@ Future<void> showSongMenu(
               openQueue(context);
             },
           ),
-          MenuRow(
-            icon: Icons.playlist_add_rounded,
+          if (!net)
+            MenuRow(
+              icon: Icons.playlist_add_rounded,
             label: sheetContext.tr('menu_add_playlist'),
             onTap: () {
               Navigator.of(sheetContext).pop();
               showAddToPlaylist(context, <SongModel>[song]);
             },
           ),
-          MenuRow(
-            icon: Icons.content_cut_rounded,
+          if (!net)
+            MenuRow(
+              icon: Icons.content_cut_rounded,
             label: sheetContext.tr('seg_title'),
             onTap: () {
               Navigator.of(sheetContext).pop();
               segmentForSong(context, song);
             },
           ),
-          MenuRow(
-            icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          if (!net)
+            MenuRow(
+              icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             color: fav ? AppColors.pink : null,
             label: fav
                 ? sheetContext.tr('menu_fav_remove')
@@ -561,7 +566,7 @@ Future<void> showSongMenu(
                 Navigator.of(sheetContext).pop();
               },
             ),
-          if (kNativeEnabled)
+          if (kNativeEnabled && !net)
             MenuRow(
               icon: Icons.share_outlined,
               label: sheetContext.tr('menu_share'),
@@ -570,7 +575,7 @@ Future<void> showSongMenu(
                 shareSongFlow(context, song);
               },
             ),
-          if (kNativeEnabled)
+          if (kNativeEnabled && !net)
             MenuRow(
               icon: Icons.ring_volume_rounded,
               label: sheetContext.tr('menu_ringtone'),
@@ -579,8 +584,9 @@ Future<void> showSongMenu(
                 ringtoneFlow(context, songId: song.id, title: song.title);
               },
             ),
-          MenuRow(
-            icon: Icons.edit_outlined,
+          if (!net)
+            MenuRow(
+              icon: Icons.edit_outlined,
             label: sheetContext.tr('rename'),
             onTap: () async {
               Navigator.of(sheetContext).pop();
@@ -595,15 +601,16 @@ Future<void> showSongMenu(
               if (name != null) await app.renameSong(song, name);
             },
           ),
-          MenuRow(
-            icon: Icons.info_outline_rounded,
+          if (!net)
+            MenuRow(
+              icon: Icons.info_outline_rounded,
             label: sheetContext.tr('menu_song_info'),
             onTap: () {
               Navigator.of(sheetContext).pop();
               showSongInfo(context, song);
             },
           ),
-          if (kNativeEnabled)
+          if (kNativeEnabled && !net)
             MenuRow(
               icon: Icons.delete_outline_rounded,
               color: AppColors.rose,

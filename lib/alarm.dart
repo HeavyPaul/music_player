@@ -24,6 +24,9 @@ const List<String> kAlarmTunes = <String>[
 /// 鬧鐘響的畫面可以選的背景。
 const List<String> kAlarmBgs = <String>['sunrise', 'sky', 'meadow', 'night'];
 
+/// 「測試鬧鐘」用的編號（要和原生那邊的 TEST_ID 一樣）。它不在清單裡，響完也不會動到清單。
+const int kTestAlarmId = 99000;
+
 /// 整個 App 共用，讓鬧鐘響的時候可以打開鬧鐘畫面。
 final GlobalKey<NavigatorState> rootNavKey = GlobalKey<NavigatorState>();
 
@@ -125,6 +128,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   String lastSync = 'exact';
 
   bool _ringing = false;
+
+  /// 最近一次「測試鬧鐘」用的聲音（響的時候畫面要用）。
+  AlarmItem? _testItem;
 
   /// 按了貪睡、正在等再響的鬧鐘編號。
   final Set<int> _snoozed = <int>{};
@@ -318,10 +324,31 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       trNow('alarm_ring_stop'),
       trNow('alarm_ring_snooze', <String, String>{'n': '$snoozeMin'}),
       trNow('alarm_next_title'),
+      trNow('alarm_missed_title'),
       countdown,
       snoozeMin,
     );
     notifyListeners();
+  }
+
+  /// 「測試鬧鐘」：[seconds] 秒後，走和真的鬧鐘一樣的路徑響一次（用第一個開著的鬧鐘的聲音，沒有就用手機鬧鈴）。
+  /// 回傳有沒有排成功。
+  Future<bool> startTest({int seconds = 10}) async {
+    String source = 'sys';
+    for (final AlarmItem a in items) {
+      if (a.on) {
+        source = a.source;
+        break;
+      }
+    }
+    final AlarmItem t = AlarmItem(id: kTestAlarmId, hour: 0, minute: 0, source: source);
+    _testItem = t;
+    try {
+      await Permission.notification.request();
+    } catch (_) {
+      // 問不到權限就算了，照樣測。
+    }
+    return nativeTools.alarmTest(_nativeOf(t), seconds);
   }
 
   // ---------------------------------------------------------------
@@ -341,8 +368,12 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     AlarmItem? hit;
-    for (final AlarmItem a in items) {
-      if (a.id == id) hit = a;
+    if (id == kTestAlarmId) {
+      hit = _testItem ?? AlarmItem(id: kTestAlarmId, hour: 0, minute: 0, source: 'sys');
+    } else {
+      for (final AlarmItem a in items) {
+        if (a.id == id) hit = a;
+      }
     }
     if (hit == null) {
       await nativeTools.alarmClear();
@@ -371,12 +402,13 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 響鈴畫面關掉之後：貪睡（包含在通知上按的）就收起 App；停止就回到鬧鐘頁。
   Future<void> _afterRing(AlarmItem a) async {
+    if (a.id == kTestAlarmId) return; // 測試鬧鐘：回到原本的畫面就好，不動清單
     final bool snoozing = _snoozed.contains(a.id) || await nativeTools.snoozePending(a.id);
     if (snoozing) _snoozed.add(a.id);
     // 只響一次的鬧鐘：真的停掉了才關；按了貪睡就先開著，等貪睡響完再關。
     if (a.days == 0 && a.on && !snoozing) {
-      a.on = false;
-      await save();
+      // 要原生那邊也說「這個鬧鐘用完了」才關：響的如果是舊時間的貪睡、而鬧鐘已經改成新時間，新的不能被關掉。
+      if (await _absorbOnceOff(-1)) await save();
     }
     final NavigatorState? n = rootNavKey.currentState;
     if (n == null) return;
@@ -412,7 +444,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 停止（或貪睡）正在響的鬧鐘。音樂是原生那邊在播，這裡只要通知它。
   Future<void> stopRinging(AlarmItem a, {bool snooze = false}) async {
-    if (snooze) {
+    if (snooze && a.id != kTestAlarmId) {
       _snoozed.add(a.id);
       await nativeTools.alarmSnooze(a.id, snoozeMin);
     }

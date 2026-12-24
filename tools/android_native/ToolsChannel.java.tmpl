@@ -1,14 +1,17 @@
 package __PACKAGE__;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
 import android.media.MediaRecorder;
 import android.media.MediaPlayer;
@@ -22,6 +25,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
@@ -220,11 +224,21 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String stopLabel = call.argument("stopLabel");
                 String snoozeLabel = call.argument("snoozeLabel");
                 String nextTitle = call.argument("nextTitle");
+                String missedTitle = call.argument("missedTitle");
                 Boolean countdown = call.argument("countdown");
                 Integer snoozeMin = call.argument("snoozeMin");
-                result.success(alarmSync(items, title, text, stopLabel, snoozeLabel, nextTitle,
+                result.success(alarmSync(items, title, text, stopLabel, snoozeLabel, nextTitle, missedTitle,
                         countdown == null || countdown.booleanValue(),
                         snoozeMin == null ? 10 : snoozeMin.intValue()));
+            } else if ("alarmTest".equals(method)) {
+                Map<?, ?> item = call.argument("item");
+                Integer secs = call.argument("seconds");
+                result.success(Boolean.valueOf(alarmTest(item, secs == null ? 10 : secs.intValue())));
+            } else if ("alarmHealth".equals(method)) {
+                result.success(alarmHealth());
+            } else if ("openSettings".equals(method)) {
+                String kind = call.argument("kind");
+                result.success(Boolean.valueOf(openSettings(kind)));
             } else if ("alarmSnooze".equals(method)) {
                 Integer aid = call.argument("id");
                 Integer mins = call.argument("minutes");
@@ -288,6 +302,17 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Boolean esong = call.argument("asSong");
                 exportClip(esid == null ? -1L : esid.longValue(), est == null ? 0L : est.longValue(),
                         een == null ? 0L : een.longValue(), etitle, eclip, Boolean.TRUE.equals(esong), result);
+            } else if ("mergeSongs".equals(method)) {
+                List<Object> mids = call.argument("songIds");
+                String mtitle = call.argument("title");
+                mergeSongs(mids, mtitle, result);
+            } else if ("cutVideo".equals(method)) {
+                Number cvid = call.argument("videoId");
+                Number cvst = call.argument("startMs");
+                Number cven = call.argument("endMs");
+                String cvtitle = call.argument("title");
+                cutVideo(cvid == null ? -1L : cvid.longValue(), cvst == null ? 0L : cvst.longValue(),
+                        cven == null ? 0L : cven.longValue(), cvtitle, result);
             } else if ("renderClip".equals(method)) {
                 Number rsid = call.argument("songId");
                 Number rst = call.argument("startMs");
@@ -735,12 +760,54 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     // ---------------------------------------------------------------
 
     private SharedPreferences alarmPrefs() {
-        return appContext.getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
+        return AlarmReceiver.prefs(appContext);
+    }
+
+    /** Turns what the app sends for one alarm into an Item. [old] is the list stored until now (to keep its songs). */
+    private AlarmReceiver.Item alarmItemOf(Map<?, ?> m, List<AlarmReceiver.Item> old) {
+        AlarmReceiver.Item it = new AlarmReceiver.Item();
+        it.id = ((Number) m.get("id")).intValue();
+        it.hour = ((Number) m.get("hour")).intValue();
+        it.minute = ((Number) m.get("minute")).intValue();
+        it.days = ((Number) m.get("days")).intValue();
+        it.on = Boolean.TRUE.equals(m.get("on"));
+        Object tune = m.get("tune");
+        it.tune = tune == null ? "" : String.valueOf(tune).replaceAll("[^a-z0-9_]", "");
+        it.gradual = !Boolean.FALSE.equals(m.get("gradual"));
+        Object songs = m.get("songs");
+        if (songs instanceof List) {
+            StringBuilder sb = new StringBuilder();
+            for (Object so : (List<?>) songs) {
+                if (so instanceof Number) {
+                    if (sb.length() > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(((Number) so).longValue());
+                } else if (so instanceof String) {
+                    String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
+                    if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")) {
+                        if (sb.length() > 0) {
+                            sb.append(',');
+                        }
+                        sb.append(cn);
+                    }
+                }
+            }
+            it.songs = sb.toString();
+        } else if (old != null) {
+            // the app could not list the songs yet (library still loading): keep what we had
+            for (AlarmReceiver.Item prev : old) {
+                if (prev.id == it.id) {
+                    it.songs = prev.songs;
+                }
+            }
+        }
+        return it;
     }
 
     /** Stores the whole alarm list and sets the Android alarms. Returns "exact", "inexact" or "error". */
     private String alarmSync(List<?> items, String title, String text, String stopLabel, String snoozeLabel,
-            String nextTitle, boolean countdown, int snoozeMin) {
+            String nextTitle, String missedTitle, boolean countdown, int snoozeMin) {
         if (appContext == null) {
             return "error";
         }
@@ -753,67 +820,64 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     if (!(o instanceof Map)) {
                         continue;
                     }
-                    Map<?, ?> m = (Map<?, ?>) o;
-                    AlarmReceiver.Item it = new AlarmReceiver.Item();
-                    it.id = ((Number) m.get("id")).intValue();
-                    it.hour = ((Number) m.get("hour")).intValue();
-                    it.minute = ((Number) m.get("minute")).intValue();
-                    it.days = ((Number) m.get("days")).intValue();
-                    it.on = Boolean.TRUE.equals(m.get("on"));
-                    Object tune = m.get("tune");
-                    it.tune = tune == null ? "" : String.valueOf(tune).replaceAll("[^a-z0-9_]", "");
-                    it.gradual = !Boolean.FALSE.equals(m.get("gradual"));
-                    Object songs = m.get("songs");
-                    if (songs instanceof List) {
-                        StringBuilder sb = new StringBuilder();
-                        for (Object so : (List<?>) songs) {
-                            if (so instanceof Number) {
-                                if (sb.length() > 0) {
-                                    sb.append(',');
-                                }
-                                sb.append(((Number) so).longValue());
-                            } else if (so instanceof String) {
-                                String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
-                                if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")) {
-                                    if (sb.length() > 0) {
-                                        sb.append(',');
-                                    }
-                                    sb.append(cn);
-                                }
-                            }
-                        }
-                        it.songs = sb.toString();
-                    } else {
-                        // the app could not list the songs yet (library still loading): keep what we had
-                        for (AlarmReceiver.Item prev : old) {
-                            if (prev.id == it.id) {
-                                it.songs = prev.songs;
-                            }
+                    AlarmReceiver.Item it = alarmItemOf((Map<?, ?>) o, old);
+                    // a copy of an id that is already in the list is ignored
+                    boolean dup = false;
+                    for (AlarmReceiver.Item x : fresh) {
+                        if (x.id == it.id) {
+                            dup = true;
                         }
                     }
-                    fresh.add(it);
+                    if (!dup && it.id >= 0 && it.id < AlarmReceiver.TEST_ID) {
+                        fresh.add(it);
+                    }
                 }
             }
             // a one-time alarm that already rang stays off here even if the app still shows it as on
-            // (the app only learns about it later); a pending snooze keeps going on its own
+            // (the app only learns about it later, e.g. while the alarm is still ringing); a pending snooze keeps going on its own
             for (AlarmReceiver.Item f : fresh) {
-                if (f.days == 0 && f.on && AlarmReceiver.isUsedUp(sp, f.id)
-                        && sp.getLong("snooze_" + f.id, 0L) > System.currentTimeMillis()) {
-                    f.on = false;
+                if (f.days != 0) {
+                    // "used up" only means something for a one-time alarm (it may have been changed into a repeating one)
+                    if (AlarmReceiver.isUsedUp(sp, f.id)) {
+                        AlarmReceiver.clearOnceOff(sp, f.id);
+                    }
+                    continue;
                 }
-            }
-            // an alarm that is no longer in the list must not ring any more
-            for (AlarmReceiver.Item o : old) {
-                boolean kept = false;
-                for (AlarmReceiver.Item f : fresh) {
-                    if (f.id == o.id) {
-                        kept = true;
+                if (!AlarmReceiver.isUsedUp(sp, f.id)) {
+                    continue;
+                }
+                AlarmReceiver.Item prev = null;
+                for (AlarmReceiver.Item o : old) {
+                    if (o.id == f.id) {
+                        prev = o;
                     }
                 }
-                if (!kept) {
+                if (prev != null && (prev.hour != f.hour || prev.minute != f.minute)) {
+                    // a new time was set: it is a new alarm again (the snooze of the old ring goes on)
+                    AlarmReceiver.clearOnceOff(sp, f.id);
+                } else if (f.on) {
+                    f.on = false; // the app has not heard yet that it rang
+                } else if (sp.contains("snooze_" + f.id)) {
+                    // the user switched this one-time alarm off while it was snoozing: no more snooze
+                    AlarmReceiver.cancel(appContext, f.id + AlarmReceiver.SNOOZE_BASE);
+                    AlarmReceiver.clearOnceOff(sp, f.id);
+                }
+            }
+            // an alarm that is no longer in the list must not ring any more;
+            // one that was changed starts again from its new time (the old "planned" time means nothing now)
+            for (AlarmReceiver.Item o : old) {
+                AlarmReceiver.Item kept = null;
+                for (AlarmReceiver.Item f : fresh) {
+                    if (f.id == o.id) {
+                        kept = f;
+                    }
+                }
+                if (kept == null) {
                     AlarmReceiver.cancel(appContext, o.id);
                     AlarmReceiver.cancel(appContext, o.id + AlarmReceiver.SNOOZE_BASE);
                     AlarmReceiver.clearOnceOff(sp, o.id);
+                } else if (kept.hour != o.hour || kept.minute != o.minute || kept.days != o.days || kept.on != o.on) {
+                    AlarmReceiver.cancel(appContext, o.id);
                 }
             }
             AlarmReceiver.writeList(sp, fresh);
@@ -821,6 +885,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     .putString(AlarmReceiver.KEY_TITLE, title == null ? "Alarm" : title)
                     .putString(AlarmReceiver.KEY_TEXT, text == null ? "" : text)
                     .putString(AlarmReceiver.KEY_NEXT_TITLE, nextTitle == null ? "Next alarm" : nextTitle)
+                    .putString(AlarmReceiver.KEY_MISSED_TITLE, missedTitle == null ? "Missed alarm" : missedTitle)
                     .putInt(AlarmReceiver.KEY_COUNTDOWN, countdown ? 1 : 0)
                     .putInt(AlarmReceiver.KEY_SNOOZE_MIN, Math.max(1, Math.min(60, snoozeMin)))
                     .putString(AlarmReceiver.KEY_STOP, stopLabel == null ? "Stop" : stopLabel)
@@ -833,6 +898,115 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    /** Rings a test alarm [seconds] from now through the real path (AlarmManager, receiver, service). */
+    private boolean alarmTest(Map<?, ?> m, int seconds) {
+        if (appContext == null || m == null) {
+            return false;
+        }
+        try {
+            AlarmReceiver.Item it = alarmItemOf(m, null);
+            it.id = AlarmReceiver.TEST_ID;
+            it.days = 0;
+            it.on = true;
+            SharedPreferences sp = alarmPrefs();
+            AlarmReceiver.putTest(sp, it);
+            long when = System.currentTimeMillis() + Math.max(3, Math.min(120, seconds)) * 1000L;
+            AlarmReceiver.setAt(appContext, AlarmReceiver.TEST_ID, when);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "alarmTest failed", t);
+            return false;
+        }
+    }
+
+    /** What could keep an alarm from working well on this phone (the app shows it with a "Fix" button). */
+    private Map<String, Object> alarmHealth() {
+        HashMap<String, Object> out = new HashMap<String, Object>();
+        out.put("sdk", Integer.valueOf(Build.VERSION.SDK_INT));
+        out.put("maker", String.valueOf(Build.MANUFACTURER).toLowerCase());
+        if (appContext == null) {
+            return out;
+        }
+        try {
+            NotificationManager nm = (NotificationManager) appContext.getSystemService(Context.NOTIFICATION_SERVICE);
+            boolean notif = nm == null || nm.areNotificationsEnabled();
+            if (notif && nm != null && Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = nm.getNotificationChannel(AlarmService.CHANNEL_MUSIC);
+                if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                    notif = false;
+                }
+            }
+            out.put("notif", Boolean.valueOf(notif));
+            boolean full = true;
+            if (Build.VERSION.SDK_INT >= 34 && nm != null) {
+                full = nm.canUseFullScreenIntent();
+            }
+            out.put("full", Boolean.valueOf(full));
+        } catch (Throwable t) {
+            Log.w(TAG, "health: notifications", t);
+        }
+        try {
+            AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                out.put("vol", Integer.valueOf(am.getStreamVolume(AudioManager.STREAM_ALARM)));
+                out.put("volMax", Integer.valueOf(am.getStreamMaxVolume(AudioManager.STREAM_ALARM)));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "health: volume", t);
+        }
+        try {
+            PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                out.put("battery", Boolean.valueOf(pm.isIgnoringBatteryOptimizations(appContext.getPackageName())));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "health: battery", t);
+        }
+        return out;
+    }
+
+    /** Opens the system page where the user can fix one thing: notif, full, battery, sound (or the app's page). */
+    private boolean openSettings(String kind) {
+        Context ctx = activity != null ? activity : appContext;
+        if (ctx == null) {
+            return false;
+        }
+        String pkg = ctx.getPackageName();
+        Intent i;
+        if ("notif".equals(kind)) {
+            i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
+            i.putExtra("android.provider.extra.APP_PACKAGE", pkg);
+        } else if ("full".equals(kind) && Build.VERSION.SDK_INT >= 34) {
+            i = new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:" + pkg));
+        } else if ("battery".equals(kind)) {
+            i = new Intent("android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS");
+        } else if ("sound".equals(kind)) {
+            i = new Intent("android.settings.SOUND_SETTINGS");
+        } else {
+            i = new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + pkg));
+        }
+        if (!(ctx instanceof Activity)) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        try {
+            ctx.startActivity(i);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "openSettings failed: " + kind, t);
+        }
+        try {
+            Intent d = new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + pkg));
+            if (!(ctx instanceof Activity)) {
+                d.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(d);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "openSettings failed again", t);
+            return false;
+        }
+    }
+
     private boolean alarmSnooze(int id, int minutes) {
         if (appContext == null || id < 0) {
             return false;
@@ -841,9 +1015,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             if (AlarmService.snoozeRunning()) {
                 return true;
             }
+            if (id == AlarmReceiver.TEST_ID) {
+                AlarmReceiver.clearNotification(appContext);
+                return true; // a test alarm is only stopped, never snoozed
+            }
             long when = System.currentTimeMillis() + Math.max(1, minutes) * 60000L;
+            // "snooze" always means the alarm that is ringing now (a newer alarm may have taken over from the one on screen)
+            int ringing = alarmPrefs().getInt(AlarmReceiver.KEY_FIRED, -1);
+            int target = ringing >= 0 && ringing < AlarmReceiver.TEST_ID ? ringing : id;
             AlarmReceiver.clearNotification(appContext);
-            AlarmReceiver.setSnooze(appContext, id, when);
+            AlarmReceiver.setSnooze(appContext, target, when);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "alarmSnooze failed", t);
@@ -863,8 +1044,12 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         try {
             SharedPreferences sp = alarmPrefs();
             String cur = sp.getString(AlarmReceiver.KEY_ONCE_OFF, "");
+            // an alarm that is ringing right now (the app may not know yet) is left alone as well
+            int ringingNow = sp.getInt(AlarmReceiver.KEY_FIRED, -1);
+            if (System.currentTimeMillis() - sp.getLong(AlarmReceiver.KEY_FIRED_AT, 0L) > AlarmReceiver.FIRED_MAX_MS) {
+                ringingNow = -1; // an old, never answered ring (the phone was switched off while it rang)
+            }
             StringBuilder keep = new StringBuilder();
-            long now = System.currentTimeMillis();
             for (String part : cur.split(",")) {
                 if (part.length() == 0) {
                     continue;
@@ -875,7 +1060,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 } catch (NumberFormatException e) {
                     continue;
                 }
-                if (id == except || sp.getLong("snooze_" + id, 0L) > now) {
+                if (id == except || id == ringingNow || sp.contains("snooze_" + id)) {
                     if (keep.length() > 0) {
                         keep.append(',');
                     }
@@ -2202,6 +2387,680 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 // ignore
             }
             ex.release();
+        }
+    }
+
+    // ------------------------------------------------------------------ merge songs
+
+    /** Joins whole songs, in the given order, into one new song in Music/Soundlight Clips. Replies the new song id, or false. */
+    private void mergeSongs(final List<Object> rawIds, final String title, final MethodChannel.Result result) {
+        if (appContext == null || rawIds == null || rawIds.size() < 2 || rawIds.size() > 20
+                || Build.VERSION.SDK_INT < 29) {
+            result.success(Boolean.FALSE);
+            return;
+        }
+        final long[] ids = new long[rawIds.size()];
+        for (int i = 0; i < ids.length; i++) {
+            Object o = rawIds.get(i);
+            ids[i] = o instanceof Number ? ((Number) o).longValue() : -1L;
+            if (ids[i] < 0) {
+                result.success(Boolean.FALSE);
+                return;
+            }
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Uri shown = null;
+                try {
+                    File made = mergeAudio(ids);
+                    try {
+                        shown = publishClip(made, title, true);
+                    } finally {
+                        made.delete();
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "mergeSongs failed", t);
+                }
+                final Uri outUri = shown;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (outUri != null) {
+                                result.success(Long.valueOf(ContentUris.parseId(outUri)));
+                            } else {
+                                result.success(Boolean.FALSE);
+                            }
+                        } catch (Throwable t) {
+                            Log.w(TAG, "mergeSongs reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-merge").start();
+    }
+
+    /** Decodes the songs one after the other and encodes them as one AAC .m4a in the cache folder. */
+    private File mergeAudio(long[] ids) throws IOException {
+        File dir = new File(appContext.getCacheDir(), "clips");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("no cache folder");
+        }
+        File out = new File(dir, "merge_" + System.currentTimeMillis() + ".m4a");
+        final long deadline = System.currentTimeMillis() + 20L * 60L * 1000L;
+        AacWriter[] holder = new AacWriter[1];
+        try {
+            for (int i = 0; i < ids.length; i++) {
+                decodeSongInto(ids[i], holder, out, deadline);
+            }
+            if (holder[0] == null || holder[0].fedFrames == 0) {
+                throw new IOException("nothing to export");
+            }
+            holder[0].finish(deadline);
+            return out;
+        } catch (IOException e) {
+            out.delete();
+            throw e;
+        } catch (RuntimeException e) {
+            out.delete();
+            throw new IOException(String.valueOf(e));
+        } finally {
+            if (holder[0] != null) {
+                holder[0].release();
+            }
+        }
+    }
+
+    /** Decodes one whole song and gives its sound (converted to the merge's format) to the shared encoder. */
+    private void decodeSongInto(long songId, AacWriter[] holder, File out, long deadline) throws IOException {
+        Uri src = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
+        MediaExtractor ex = new MediaExtractor();
+        MediaCodec dec = null;
+        try {
+            ex.setDataSource(appContext, src, null);
+            int track = -1;
+            MediaFormat inFmt = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    track = i;
+                    inFmt = f;
+                    break;
+                }
+            }
+            if (track < 0 || inFmt == null) {
+                throw new IOException("no audio track");
+            }
+            ex.selectTrack(track);
+            int curRate = inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            int curCh = inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            dec = MediaCodec.createDecoderByType(inFmt.getString(MediaFormat.KEY_MIME));
+            dec.configure(inFmt, null, null, 0);
+            dec.start();
+            PcmConverter conv = null;
+            MediaCodec.BufferInfo di = new MediaCodec.BufferInfo();
+            boolean inDone = false;
+            boolean outDone = false;
+            long lastProgress = System.currentTimeMillis();
+            while (!outDone) {
+                final long now = System.currentTimeMillis();
+                if (now > deadline) {
+                    throw new IOException("export took too long");
+                }
+                if (now - lastProgress > 20000L) {
+                    throw new IOException("the decoder stopped answering");
+                }
+                if (!inDone) {
+                    int ii = dec.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        ByteBuffer ib = dec.getInputBuffer(ii);
+                        int n = ex.readSampleData(ib, 0);
+                        if (n < 0) {
+                            dec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inDone = true;
+                        } else {
+                            dec.queueInputBuffer(ii, 0, n, ex.getSampleTime(), 0);
+                            ex.advance();
+                        }
+                        lastProgress = now;
+                    }
+                }
+                int oi = dec.dequeueOutputBuffer(di, 5000);
+                if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = dec.getOutputFormat();
+                    if (of != null && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                            && of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        curRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        curCh = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        conv = null;
+                    }
+                    // "pcm-encoding" 2 = 16-bit, which is what the converter understands
+                    if (of != null && of.containsKey("pcm-encoding") && of.getInteger("pcm-encoding") != 2) {
+                        throw new IOException("unsupported sound encoding");
+                    }
+                } else if (oi >= 0) {
+                    lastProgress = now;
+                    ByteBuffer ob = dec.getOutputBuffer(oi);
+                    if (di.size > 0 && ob != null) {
+                        if (curRate <= 0 || curCh <= 0 || curCh > 2) {
+                            throw new IOException("unsupported audio format");
+                        }
+                        if (holder[0] == null) {
+                            holder[0] = new AacWriter(out, curRate, curCh);
+                        }
+                        AacWriter w = holder[0];
+                        if (conv == null) {
+                            conv = new PcmConverter(curRate, curCh, w.rate, w.channels);
+                        }
+                        byte[] raw = new byte[di.size];
+                        ob.limit(di.offset + di.size);
+                        ob.position(di.offset);
+                        ob.get(raw);
+                        byte[] pcm = conv.convert(raw, raw.length);
+                        w.write(pcm, pcm.length, deadline);
+                    }
+                    boolean eos = (di.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    dec.releaseOutputBuffer(oi, false);
+                    if (eos) {
+                        outDone = true;
+                    }
+                }
+            }
+        } finally {
+            try {
+                if (dec != null) {
+                    dec.stop();
+                    dec.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            ex.release();
+        }
+    }
+
+    /** One AAC encoder and one .m4a file that sound can be written into piece by piece. */
+    private static final class AacWriter {
+        final int rate;
+        final int channels;
+        final int frameBytes;
+        final MediaCodec enc;
+        final MediaMuxer mux;
+        final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        int track = -1;
+        boolean started = false;
+        boolean stopped = false;
+        long fedFrames = 0;
+
+        AacWriter(File out, int rate, int channels) throws IOException {
+            this.rate = rate;
+            this.channels = channels;
+            this.frameBytes = 2 * channels;
+            MediaFormat fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels);
+            fmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            fmt.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
+            fmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024);
+            MediaCodec e = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+            MediaMuxer m;
+            try {
+                e.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                e.start();
+                m = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            } catch (RuntimeException | IOException x) {
+                try {
+                    e.release();
+                } catch (Throwable ignore) {
+                    // ignore
+                }
+                throw x;
+            }
+            this.enc = e;
+            this.mux = m;
+        }
+
+        /** Gives the encoder some 16-bit interleaved sound and writes whatever it has finished. */
+        void write(byte[] pcm, int len, long deadline) throws IOException {
+            int pos = 0;
+            while (pos < len) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new IOException("export took too long");
+                }
+                int ii = enc.dequeueInputBuffer(10000);
+                if (ii >= 0) {
+                    ByteBuffer ib = enc.getInputBuffer(ii);
+                    ib.clear();
+                    int n = Math.min(len - pos, ib.capacity());
+                    n -= n % frameBytes;
+                    if (n <= 0) {
+                        throw new IOException("encoder buffer too small");
+                    }
+                    ib.put(pcm, pos, n);
+                    enc.queueInputBuffer(ii, 0, n, fedFrames * 1000000L / rate, 0);
+                    fedFrames += n / frameBytes;
+                    pos += n;
+                }
+                drain(false, deadline);
+            }
+        }
+
+        /** Writes finished AAC to the file. With untilEnd it waits for the last piece. */
+        void drain(boolean untilEnd, long deadline) throws IOException {
+            while (true) {
+                int eo = enc.dequeueOutputBuffer(info, untilEnd ? 10000 : 0);
+                if (eo == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (!untilEnd) {
+                        return;
+                    }
+                    if (System.currentTimeMillis() > deadline) {
+                        throw new IOException("export took too long");
+                    }
+                    continue;
+                }
+                if (eo == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    track = mux.addTrack(enc.getOutputFormat());
+                    mux.start();
+                    started = true;
+                    continue;
+                }
+                if (eo < 0) {
+                    continue;
+                }
+                ByteBuffer eb = enc.getOutputBuffer(eo);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                    info.size = 0;
+                }
+                if (info.size > 0 && started && eb != null) {
+                    eb.position(info.offset);
+                    eb.limit(info.offset + info.size);
+                    mux.writeSampleData(track, eb, info);
+                }
+                enc.releaseOutputBuffer(eo, false);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    return;
+                }
+            }
+        }
+
+        /** Tells the encoder that was all, writes the rest and closes the file. */
+        void finish(long deadline) throws IOException {
+            while (true) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new IOException("export took too long");
+                }
+                int ii = enc.dequeueInputBuffer(10000);
+                if (ii >= 0) {
+                    enc.queueInputBuffer(ii, 0, 0, fedFrames * 1000000L / rate, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                    break;
+                }
+                drain(false, deadline);
+            }
+            drain(true, deadline);
+            if (!started) {
+                throw new IOException("nothing was written");
+            }
+            mux.stop();
+            stopped = true;
+        }
+
+        void release() {
+            try {
+                if (started && !stopped) {
+                    mux.stop();
+                }
+            } catch (Throwable ignore) {
+                // the file is not going to be used
+            }
+            try {
+                mux.release();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            try {
+                enc.stop();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            try {
+                enc.release();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+    }
+
+    // PCM-CONVERTER-BEGIN (this part is also compiled and tested on its own: tools/javatest)
+    /** Turns 16-bit little-endian sound into another mono/stereo layout and sample rate (straight-line resampling). */
+    static final class PcmConverter {
+        private final int inCh;
+        private final int outCh;
+        private final boolean resample;
+        private final double step;
+        private double pos = 0.0;
+        private short[] prev = null;
+
+        PcmConverter(int inRate, int inCh, int outRate, int outCh) {
+            this.inCh = inCh;
+            this.outCh = outCh;
+            this.resample = inRate != outRate;
+            this.step = (double) inRate / (double) outRate;
+        }
+
+        private static short s16(byte[] b, int i) {
+            return (short) ((b[i] & 0xff) | (b[i + 1] << 8));
+        }
+
+        /** raw holds whole frames of the input format; the result holds whole frames of the output format. */
+        byte[] convert(byte[] raw, int len) {
+            final int frames = len / (2 * inCh);
+            short[] a = new short[frames * outCh];
+            for (int i = 0; i < frames; i++) {
+                int p = i * inCh * 2;
+                if (inCh == outCh) {
+                    for (int c = 0; c < outCh; c++) {
+                        a[i * outCh + c] = s16(raw, p + 2 * c);
+                    }
+                } else if (inCh == 1) {
+                    short s = s16(raw, p);
+                    a[i * 2] = s;
+                    a[i * 2 + 1] = s;
+                } else {
+                    a[i] = (short) ((s16(raw, p) + s16(raw, p + 2)) / 2);
+                }
+            }
+            short[] b = a;
+            if (resample) {
+                int cap = (int) (frames / step) + 4;
+                short[] tmp = new short[cap * outCh];
+                int o = 0;
+                double p = pos;
+                while (frames > 0 && p < frames - 1) {
+                    int i0 = (int) Math.floor(p);
+                    double f = p - i0;
+                    for (int c = 0; c < outCh; c++) {
+                        int s0 = i0 < 0 ? (prev == null ? a[c] : prev[c]) : a[i0 * outCh + c];
+                        int s1 = a[(i0 + 1) * outCh + c];
+                        tmp[o++] = (short) Math.round(s0 + (s1 - s0) * f);
+                    }
+                    p += step;
+                }
+                if (frames > 0) {
+                    pos = p - frames;
+                    prev = new short[outCh];
+                    for (int c = 0; c < outCh; c++) {
+                        prev[c] = a[(frames - 1) * outCh + c];
+                    }
+                }
+                b = java.util.Arrays.copyOf(tmp, o);
+            }
+            byte[] out = new byte[b.length * 2];
+            for (int i = 0; i < b.length; i++) {
+                out[2 * i] = (byte) b[i];
+                out[2 * i + 1] = (byte) (b[i] >> 8);
+            }
+            return out;
+        }
+    }
+    // PCM-CONVERTER-END
+
+    // ------------------------------------------------------------------ cut a video (no re-encoding)
+
+    /** Saves the part [startMs, endMs] of a video in Movies/Soundlight Clips. It starts at the nearest earlier key frame. */
+    private void cutVideo(final long videoId, final long startMs, final long endMs, final String title,
+            final MethodChannel.Result result) {
+        if (appContext == null || videoId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
+            result.success(Boolean.FALSE);
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Uri shown = null;
+                try {
+                    File made = remuxVideo(videoId, startMs, endMs);
+                    try {
+                        shown = publishVideo(made, title);
+                    } finally {
+                        made.delete();
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "cutVideo failed", t);
+                }
+                final boolean ok = shown != null;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            result.success(Boolean.valueOf(ok));
+                        } catch (Throwable t) {
+                            Log.w(TAG, "cutVideo reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-vcut").start();
+    }
+
+    /** Copies the video and sound samples between the two times into a new .mp4 in the cache folder (no re-encoding). */
+    private File remuxVideo(long videoId, long startMs, long endMs) throws IOException {
+        Uri src = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoId);
+        File dir = new File(appContext.getCacheDir(), "clips");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("no cache folder");
+        }
+        File out = new File(dir, "vcut_" + System.currentTimeMillis() + ".mp4");
+        MediaExtractor exV = new MediaExtractor();
+        MediaExtractor exA = null;
+        MediaMuxer mux = null;
+        boolean started = false;
+        try {
+            exV.setDataSource(appContext, src, null);
+            int vTrack = -1;
+            int aTrack = -1;
+            for (int i = 0; i < exV.getTrackCount(); i++) {
+                String m = exV.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                if (m == null) {
+                    continue;
+                }
+                if (vTrack < 0 && m.startsWith("video/")) {
+                    vTrack = i;
+                } else if (aTrack < 0 && m.startsWith("audio/")) {
+                    aTrack = i;
+                }
+            }
+            if (vTrack < 0) {
+                throw new IOException("no video track");
+            }
+            MediaFormat vFmt = exV.getTrackFormat(vTrack);
+            mux = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            final int vOut = mux.addTrack(vFmt);
+            int aOut = -1;
+            if (aTrack >= 0) {
+                exA = new MediaExtractor();
+                exA.setDataSource(appContext, src, null);
+                exA.selectTrack(aTrack);
+                aOut = mux.addTrack(exA.getTrackFormat(aTrack));
+            }
+            exV.selectTrack(vTrack);
+            int rotation = 0;
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            try {
+                mmr.setDataSource(appContext, src);
+                String rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+                if (rot != null) {
+                    rotation = Integer.parseInt(rot.trim());
+                }
+            } catch (Throwable t) {
+                rotation = 0;
+            } finally {
+                try {
+                    mmr.release();
+                } catch (Throwable ignore) {
+                    // ignore
+                }
+            }
+            if (rotation == 90 || rotation == 180 || rotation == 270) {
+                mux.setOrientationHint(rotation);
+            }
+            mux.start();
+            started = true;
+
+            final long endUs = endMs * 1000L;
+            exV.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            final long baseUs = exV.getSampleTime();
+            if (baseUs < 0) {
+                throw new IOException("nothing to cut");
+            }
+            if (exA != null) {
+                exA.seekTo(baseUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                while (exA.getSampleTime() >= 0 && exA.getSampleTime() < baseUs) {
+                    if (!exA.advance()) {
+                        break;
+                    }
+                }
+            }
+            int bufSize = 2 * 1024 * 1024;
+            if (vFmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                bufSize = Math.max(bufSize, vFmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
+            }
+            if (bufSize > 32 * 1024 * 1024) {
+                bufSize = 32 * 1024 * 1024;
+            }
+            ByteBuffer buf = ByteBuffer.allocate(bufSize);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long tv = exV.getSampleTime();
+            long ta = exA == null ? -1L : exA.getSampleTime();
+            long written = 0;
+            final long deadline = System.currentTimeMillis() + 10L * 60L * 1000L;
+            while (tv >= 0 || ta >= 0) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new IOException("export took too long");
+                }
+                boolean useV = tv >= 0 && (ta < 0 || tv <= ta);
+                long t = useV ? tv : ta;
+                if (t > endUs) {
+                    if (useV) {
+                        tv = -1L;
+                    } else {
+                        ta = -1L;
+                    }
+                    continue;
+                }
+                MediaExtractor ex = useV ? exV : exA;
+                buf.clear();
+                int size = ex.readSampleData(buf, 0);
+                if (size < 0) {
+                    if (useV) {
+                        tv = -1L;
+                    } else {
+                        ta = -1L;
+                    }
+                    continue;
+                }
+                int flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                        ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                info.set(0, size, Math.max(0L, t - baseUs), flags);
+                mux.writeSampleData(useV ? vOut : aOut, buf, info);
+                written++;
+                ex.advance();
+                long nt = ex.getSampleTime();
+                if (useV) {
+                    tv = nt;
+                } else {
+                    ta = nt;
+                }
+            }
+            if (written == 0) {
+                throw new IOException("nothing to cut");
+            }
+            return out;
+        } catch (IOException e) {
+            out.delete();
+            throw e;
+        } catch (RuntimeException e) {
+            out.delete();
+            throw new IOException(String.valueOf(e));
+        } finally {
+            try {
+                if (mux != null && started) {
+                    mux.stop();
+                }
+            } catch (Throwable ignore) {
+                // the file is probably unusable; the caller checks the result
+            }
+            try {
+                if (mux != null) {
+                    mux.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            try {
+                if (exA != null) {
+                    exA.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            exV.release();
+        }
+    }
+
+    /** Copies the finished cut into Movies/Soundlight Clips and returns its uri. */
+    private Uri publishVideo(File f, String title) throws IOException {
+        ContentResolver cr = appContext.getContentResolver();
+        String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+        if (base.isEmpty()) {
+            base = "Video cut";
+        }
+        if (base.length() > 60) {
+            base = base.substring(0, 60).trim();
+        }
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(new java.util.Date());
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, base + " " + stamp + ".mp4");
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Soundlight Clips/");
+        v.put(MediaStore.MediaColumns.TITLE, base);
+        v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
+        Uri created = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+        if (created == null) {
+            throw new IOException("could not create the file");
+        }
+        InputStream in = null;
+        OutputStream out = null;
+        try {
+            in = new java.io.FileInputStream(f);
+            out = cr.openOutputStream(created, "w");
+            if (out == null) {
+                throw new IOException("no stream");
+            }
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            closeQuietly(out);
+            out = null;
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
+            cr.update(created, done, null, null);
+            return created;
+        } catch (IOException e) {
+            try {
+                cr.delete(created, null, null);
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+            throw e;
+        } finally {
+            closeQuietly(in);
+            closeQuietly(out);
         }
     }
 

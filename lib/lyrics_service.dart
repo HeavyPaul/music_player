@@ -420,6 +420,7 @@ class LyricsController extends ChangeNotifier {
     failed = false;
     notifyListeners();
     if (s == null) return;
+    if (s.id <= -1000) return; // 電台、Podcast：不去找歌詞
     final StoredLyrics? st = await LyricsStore.read(s.id);
     if (gen != _gen) return;
     if (st != null) {

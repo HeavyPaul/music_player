@@ -190,9 +190,44 @@ class RestoreReport {
     this.favorites = 0,
     this.clips = 0,
     this.lyrics = 0,
+    this.alarms = 0,
+    this.plChanges = 0,
+    this.songMap = const <int, int>{},
+    this.playlistMap = const <String, String>{},
+    this.clipMap = const <String, String>{},
   });
 
   final RestoreStatus status;
+
+  /// 新加進來的鬧鐘有幾個（備份裡有、這支手機上還沒有的）。
+  final int alarms;
+
+  /// 播放清單裡新增了幾個東西（新的清單，或加進清單的歌）。
+  final int plChanges;
+
+  /// 備份裡的舊編號，對應到這支手機上的新編號（鬧鐘要靠它們找回歌、歌單和片段）。
+  final Map<int, int> songMap;
+  final Map<String, String> playlistMap;
+  final Map<String, String> clipMap;
+
+  /// 同一份報告，只是鬧鐘的數字換成 [n]。
+  RestoreReport withAlarms(int n) => RestoreReport(
+        status,
+        total: total,
+        matched: matched,
+        playlists: playlists,
+        favorites: favorites,
+        clips: clips,
+        lyrics: lyrics,
+        alarms: n,
+        plChanges: plChanges,
+        songMap: songMap,
+        playlistMap: playlistMap,
+        clipMap: clipMap,
+      );
+
+  /// 這次還原有沒有真的加進任何新東西。
+  bool get changedAnything => favorites + clips + lyrics + this.alarms + plChanges > 0;
 
   /// 備份檔裡有幾首歌、其中幾首在這支手機上找到了。
   final int total;
@@ -233,6 +268,8 @@ Map<String, dynamic> assembleBackup({
   required List<Map<String, dynamic>> clips,
   required Map<int, String> lyrics,
   required Map<String, dynamic> options,
+  List<Map<String, dynamic>> alarmList = const <Map<String, dynamic>>[],
+  Map<String, dynamic> alarmOptions = const <String, dynamic>{},
 }) {
   final Set<int> used = <int>{};
 
@@ -288,6 +325,34 @@ Map<String, dynamic> assembleBackup({
     }
   });
 
+  // 鬧鐘：聲音是歌、歌單或片段的，要確認備份裡有它們；沒有的就換成手機的鬧鈴，免得換手機後鬧鐘沒有聲音。
+  final Set<String> playlistIds = <String>{
+    for (final Map<String, dynamic> p in playlistsOut) '${p['id']}',
+  };
+  final Set<String> clipIds = <String>{
+    for (final Map<String, dynamic> c in clipsOut) '${c['id']}',
+  };
+  final List<Map<String, dynamic>> alarmsOut = <Map<String, dynamic>>[];
+  for (final Map<String, dynamic> a in alarmList) {
+    final Map<String, dynamic> copy = Map<String, dynamic>.of(a);
+    final Object? src = copy['source'];
+    if (src is String) {
+      if (src.startsWith('song:')) {
+        final int? sid = int.tryParse(src.substring(5));
+        if (sid != null && keys.containsKey(sid)) {
+          used.add(sid);
+        } else {
+          copy['source'] = 'sys';
+        }
+      } else if (src.startsWith('pl:')) {
+        if (!playlistIds.contains(src.substring(3))) copy['source'] = 'sys';
+      } else if (src.startsWith('clip:')) {
+        if (!clipIds.contains(src.substring(5))) copy['source'] = 'sys';
+      }
+    }
+    alarmsOut.add(copy);
+  }
+
   final Map<String, dynamic> songsOut = <String, dynamic>{};
   for (final int id in used) {
     final SongKey? k = keys[id];
@@ -306,7 +371,77 @@ Map<String, dynamic> assembleBackup({
     'clips': clipsOut,
     'lyrics': lyricsOut,
     'settings': options,
+    'alarms': alarmsOut,
+    'alarm_opts': alarmOptions,
   };
+}
+
+/// 備份裡的鬧鐘要怎麼放進這支手機。
+class AlarmPlan {
+  const AlarmPlan(this.add, this.total);
+
+  /// 要新增的鬧鐘（還沒有編號）：hour、minute、days、on、source、gradual、bg。
+  final List<Map<String, dynamic>> add;
+
+  /// 備份裡一共有幾個鬧鐘。
+  final int total;
+}
+
+/// 算出備份裡哪些鬧鐘要加進這支手機（只做計算）。
+/// 歌、歌單、片段的編號換成這支手機的；找不到的就用手機的鬧鈴。
+/// 時間、星期、聲音都一樣的鬧鐘已經有了，不重複加。
+AlarmPlan planAlarms({
+  required Map<String, dynamic> data,
+  required Map<int, int> songMap,
+  required Map<String, String> playlistMap,
+  required Map<String, String> clipMap,
+  required List<Map<String, dynamic>> existing,
+}) {
+  final Object? raw = data['alarms'];
+  if (raw is! List) return const AlarmPlan(<Map<String, dynamic>>[], 0);
+  final Set<String> seen = <String>{
+    for (final Map<String, dynamic> e in existing)
+      '${e['hour']}:${e['minute']}:${e['days']}:${e['source']}',
+  };
+  final List<Map<String, dynamic>> add = <Map<String, dynamic>>[];
+  int total = 0;
+  for (final Object? item in raw) {
+    if (item is! Map) continue;
+    final Object? h = item['hour'];
+    final Object? m = item['minute'];
+    if (h is! num || m is! num) continue;
+    final int hh = h.toInt();
+    final int mm = m.toInt();
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) continue;
+    total++;
+    final Object? d = item['days'];
+    final int days = d is num ? d.toInt() & 127 : 0;
+    final Object? src = item['source'];
+    String source = src is String && src.isNotEmpty ? src : 'sys';
+    if (source.startsWith('song:')) {
+      final int? old = int.tryParse(source.substring(5));
+      final int? mapped = old == null ? null : songMap[old];
+      source = mapped == null ? 'sys' : 'song:$mapped';
+    } else if (source.startsWith('pl:')) {
+      final String? mapped = playlistMap[source.substring(3)];
+      source = mapped == null ? 'sys' : 'pl:$mapped';
+    } else if (source.startsWith('clip:')) {
+      final String? mapped = clipMap[source.substring(5)];
+      source = mapped == null ? 'sys' : 'clip:$mapped';
+    }
+    if (!seen.add('$hh:$mm:$days:$source')) continue;
+    final Object? bg = item['bg'];
+    add.add(<String, dynamic>{
+      'hour': hh,
+      'minute': mm,
+      'days': days,
+      'on': item['on'] != false,
+      'source': source,
+      'gradual': item['gradual'] != false,
+      'bg': bg is String && !bg.startsWith('photo:') ? bg : 'sunrise',
+    });
+  }
+  return AlarmPlan(add, total);
 }
 
 /// 讀備份檔。不是 Soundlight 的備份（或格式太新）就回傳 null。

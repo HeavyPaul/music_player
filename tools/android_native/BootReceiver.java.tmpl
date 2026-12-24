@@ -5,17 +5,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.util.Log;
 
-/** After the phone restarts (or the app is updated) every alarm must be set again. */
+/**
+ * After the phone restarts (even before it is unlocked), the app is updated, or the clock / time zone changes,
+ * every alarm must be set again. Safe to run any number of times.
+ */
 public final class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         try {
-            String action = intent == null ? null : intent.getAction();
-            boolean restart = Intent.ACTION_BOOT_COMPLETED.equals(action)
-                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action);
-            AlarmReceiver.scheduleAll(ctx, restart);
+            AlarmReceiver.scheduleAll(ctx);
         } catch (Throwable t) {
-            Log.w("SoundlightAlarm", "reschedule after boot failed", t);
+            Log.w("SoundlightAlarm", "reschedule failed", t);
         }
     }
 }

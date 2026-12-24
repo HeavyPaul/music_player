@@ -85,6 +85,10 @@ print("app label set to", APP_NAME if n_label else "(label not found!)")
 if 'android:allowBackup="false"' not in text:
     text = re.sub(r'\sandroid:allowBackup="[^"]*"', '', text)
     text = re.sub(r"<application\b", '<application android:allowBackup="false"', text, count=1)
+# Radio stations and podcast hosts often still use plain http (Android blocks that unless the app says it is fine).
+if 'android:usesCleartextTraffic="true"' not in text:
+    text = re.sub(r'\sandroid:usesCleartextTraffic="[^"]*"', '', text)
+    text = re.sub(r"<application\b", '<application android:usesCleartextTraffic="true"', text, count=1)
 manifest.write_text(text, encoding="utf-8")
 
 # ---- MainActivity -> AudioServiceActivity (+ our own native helpers) ----
@@ -127,6 +131,23 @@ def _oncreate_kotlin():
         "            setTurnScreenOn(true)\n"
         "        }\n"
         "    }\n\n"
+        # The app may already be running when an alarm rings: the alarm then arrives here, not in onCreate.
+        "    override fun onNewIntent(intent: android.content.Intent) {\n"
+        "        super.onNewIntent(intent)\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 27 &&\n"
+        '            intent.getBooleanExtra("soundlight_alarm", false)) {\n'
+        "            setShowWhenLocked(true)\n"
+        "            setTurnScreenOn(true)\n"
+        "        }\n"
+        "    }\n\n"
+        # Once the screen goes off and no alarm is ringing, stop showing the app over the lock screen.
+        "    override fun onStop() {\n"
+        "        super.onStop()\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 27 && !AlarmService.isRinging()) {\n"
+        "            setShowWhenLocked(false)\n"
+        "            setTurnScreenOn(false)\n"
+        "        }\n"
+        "    }\n\n"
     )
 
 
@@ -141,6 +162,23 @@ def _oncreate_java():
         '                && getIntent().getBooleanExtra("soundlight_alarm", false)) {\n'
         "            setShowWhenLocked(true);\n"
         "            setTurnScreenOn(true);\n"
+        "        }\n"
+        "    }\n\n"
+        "    @Override\n"
+        "    protected void onNewIntent(@NonNull android.content.Intent intent) {\n"
+        "        super.onNewIntent(intent);\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 27\n"
+        '                && intent.getBooleanExtra("soundlight_alarm", false)) {\n'
+        "            setShowWhenLocked(true);\n"
+        "            setTurnScreenOn(true);\n"
+        "        }\n"
+        "    }\n\n"
+        "    @Override\n"
+        "    protected void onStop() {\n"
+        "        super.onStop();\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 27 && !AlarmService.isRinging()) {\n"
+        "            setShowWhenLocked(false);\n"
+        "            setTurnScreenOn(false);\n"
         "        }\n"
         "    }\n\n"
     )
@@ -223,13 +261,19 @@ if TOOLS and main_pkg:
     # 鬧鐘用的 receiver 要寫進 AndroidManifest（用完整類別名稱）。
     _m = manifest.read_text(encoding="utf-8")
     if "AlarmReceiver" not in _m:
+        # directBootAware: the alarms are set again, and ring, after a restart even before the first unlock
         _recv = (
-            f'        <receiver android:name="{main_pkg}.AlarmReceiver" android:exported="false"/>\n'
+            f'        <receiver android:name="{main_pkg}.AlarmReceiver" android:exported="false"\n'
+            '                  android:directBootAware="true"/>\n'
             f'        <service android:name="{main_pkg}.AlarmService" android:exported="false"\n'
+            '                 android:directBootAware="true"\n'
             '                 android:foregroundServiceType="mediaPlayback"/>\n'
-            f'        <receiver android:name="{main_pkg}.BootReceiver" android:exported="true">\n'
+            f'        <receiver android:name="{main_pkg}.BootReceiver" android:exported="true"\n'
+            '                  android:directBootAware="true">\n'
             '            <intent-filter>\n'
+            '                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>\n'
             '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
+            '                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>\n'
             '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
             '                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>\n'
             '                <action android:name="android.intent.action.TIME_SET"/>\n'

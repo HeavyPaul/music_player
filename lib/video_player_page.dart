@@ -8,10 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import 'config.dart';
 import 'controller.dart';
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'theme.dart';
 import 'util.dart';
+import 'video_cut_ui.dart';
 import 'video_library.dart';
 
 class VideoPlayerPage extends StatefulWidget {
@@ -477,6 +480,23 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     );
   }
 
+  /// 暫停影片，打開「剪影片」面板（開始時間預設是現在播到的位置）。
+  Future<void> _openCut() async {
+    final VideoPlayerController? c = _c;
+    if (c == null) return;
+    _hideTimer?.cancel();
+    final int pos = c.value.position.inMilliseconds;
+    int total = c.value.duration.inMilliseconds;
+    if (total <= 0) total = _item.durationMs;
+    try {
+      await c.pause();
+    } catch (_) {
+      // 暫停失敗也沒關係。
+    }
+    if (!mounted) return;
+    await showVideoCutSheet(context, _item, pos, total);
+  }
+
   Widget _topBar(BuildContext context) {
     return Row(
       children: <Widget>[
@@ -500,6 +520,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
           color: AppColors.surface,
           tooltip: context.tr('video_speed'),
           onSelected: (double s) async {
+            // 免費到 2 倍，會員可以到 5 倍（和音樂一樣）；還不能用的速度，帶去會員頁。
+            if (s > vip.maxSpeed + 0.0001) {
+              requireVip(context, Feature.fastSpeed);
+              return;
+            }
             final VideoPlayerController? c = _c;
             setState(() {
               _speed = s;
@@ -514,21 +539,32 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
             _scheduleHide();
           },
           itemBuilder: (BuildContext c) {
-            return <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-                .map<PopupMenuEntry<double>>(
-                  (double s) => PopupMenuItem<double>(
-                    value: s,
-                    child: Text(
+            return <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0]
+                .map<PopupMenuEntry<double>>((double s) {
+              final bool locked = s > vip.maxSpeed + 0.0001;
+              return PopupMenuItem<double>(
+                value: s,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
                       _speedLabel(s),
                       style: TextStyle(
-                        color: s == _speed ? AppColors.pink : AppColors.textHi,
+                        color: locked
+                            ? AppColors.textLow
+                            : (s == _speed ? AppColors.pink : AppColors.textHi),
                         fontWeight:
                             s == _speed ? FontWeight.w800 : FontWeight.w500,
                       ),
                     ),
-                  ),
-                )
-                .toList();
+                    if (locked) ...<Widget>[
+                      const SizedBox(width: 8),
+                      const Icon(Icons.lock_rounded, size: 14, color: AppColors.textLow),
+                    ],
+                  ],
+                ),
+              );
+            }).toList();
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -542,6 +578,12 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
             ),
           ),
         ),
+        if (kNativeEnabled)
+          IconButton(
+            tooltip: context.tr('vcut_title'),
+            icon: const Icon(Icons.content_cut_rounded, color: Colors.white),
+            onPressed: () => unawaited(_openCut()),
+          ),
         IconButton(
           tooltip: context.tr('video_rotate'),
           icon: Icon(

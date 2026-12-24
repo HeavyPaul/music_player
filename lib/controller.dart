@@ -454,8 +454,19 @@ class AppController extends ChangeNotifier {
   }
 
   /// 做出備份檔的內容（一段文字）：播放清單、最愛、片段、播放次數、自己輸入的歌詞和幾個設定。
-  Future<String> buildBackup(String version) async {
+  Future<String> buildBackup(
+    String version, {
+    List<Map<String, dynamic>> alarmList = const <Map<String, dynamic>>[],
+    Map<String, dynamic> alarmOpts = const <String, dynamic>{},
+  }) async {
     final Set<int> want = <int>{..._favOrder, ..._counts.keys};
+    for (final Map<String, dynamic> a in alarmList) {
+      final Object? src = a['source'];
+      if (src is String && src.startsWith('song:')) {
+        final int? sid = int.tryParse(src.substring(5));
+        if (sid != null) want.add(sid);
+      }
+    }
     for (final UserPlaylist p in playlists) {
       want.addAll(p.songIds);
     }
@@ -484,6 +495,8 @@ class AppController extends ChangeNotifier {
         'sort': sortMode.index,
         'xfade': fx.fadeSec,
       },
+      alarmList: alarmList,
+      alarmOptions: alarmOpts,
     );
     return jsonEncode(data);
   }
@@ -514,6 +527,9 @@ class AppController extends ChangeNotifier {
     int plDone = 0;
     int clipsAdded = 0;
     int lyricsAdded = 0;
+    int plChanges = 0;
+    final Map<String, String> plMap = <String, String>{};
+    final Map<String, String> clipMap = <String, String>{};
     int seq = 0;
     final String stamp = DateTime.now().microsecondsSinceEpoch.toString();
     String nextId() => 'r${stamp}_${seq++}';
@@ -556,11 +572,15 @@ class AppController extends ChangeNotifier {
         if (target == null) {
           target = UserPlaylist(id: nextId(), name: name);
           playlists.add(target);
+          plChanges++;
         }
+        final Object? oldPid = item['id'];
+        if (oldPid != null) plMap['$oldPid'] = target.id;
         for (final int old in intList(item['songs'])) {
           final int? n = map[old];
           if (n != null && !target.songIds.contains(n)) {
             target.songIds.add(n);
+            plChanges++;
           }
         }
         plDone++;
@@ -580,23 +600,27 @@ class AppController extends ChangeNotifier {
         final int s = start.toInt();
         final int e = end.toInt();
         if (n == null || s < 0 || e <= s) continue;
-        bool dup = false;
+        SavedClip? same;
         for (final SavedClip c in clips) {
           if (c.songId == n && c.startMs == s && c.endMs == e) {
-            dup = true;
+            same = c;
             break;
           }
         }
-        if (dup) continue;
-        clips.add(
-          SavedClip(
-            id: nextId(),
-            songId: n,
-            name: (item['name'] ?? '').toString(),
-            startMs: s,
-            endMs: e,
-          ),
+        final Object? oldCid = item['id'];
+        if (same != null) {
+          if (oldCid != null) clipMap['$oldCid'] = same.id;
+          continue;
+        }
+        final SavedClip made = SavedClip(
+          id: nextId(),
+          songId: n,
+          name: (item['name'] ?? '').toString(),
+          startMs: s,
+          endMs: e,
         );
+        clips.add(made);
+        if (oldCid != null) clipMap['$oldCid'] = made.id;
         clipsAdded++;
       }
     }
@@ -649,6 +673,10 @@ class AppController extends ChangeNotifier {
       favorites: favAdded,
       clips: clipsAdded,
       lyrics: lyricsAdded,
+      plChanges: plChanges,
+      songMap: map,
+      playlistMap: plMap,
+      clipMap: clipMap,
     );
   }
 
@@ -876,6 +904,7 @@ class AppController extends ChangeNotifier {
   bool isFav(int id) => _favSet.contains(id);
 
   void toggleFav(SongModel s) {
+    if (s.id <= -1000) return; // radio / podcast: can't be a favourite song
     if (_favSet.remove(s.id)) {
       _favOrder.remove(s.id);
     } else {
@@ -903,6 +932,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _recordPlay(SongModel s) {
+    if (s.id <= -1000) return; // radio / podcast (online.dart): not part of the library
     if (_lastRecordedId == s.id) return;
     _lastRecordedId = s.id;
     _counts[s.id] = (_counts[s.id] ?? 0) + 1;

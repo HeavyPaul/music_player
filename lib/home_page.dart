@@ -14,6 +14,7 @@ import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'list_pages.dart';
+import 'online_ui.dart';
 import 'lyrics_service.dart';
 import 'player_page.dart';
 import 'record_ui.dart';
@@ -135,6 +136,15 @@ class _HomePageState extends State<HomePage>
                 );
               },
             ),
+          IconButton(
+            tooltip: context.tr('online_title'),
+            icon: const Icon(
+              Icons.radio_rounded,
+              color: AppColors.textHi,
+              size: 25,
+            ),
+            onPressed: () => openOnline(context),
+          ),
           IconButton(
             tooltip: context.tr('settings_title'),
             icon: const Icon(

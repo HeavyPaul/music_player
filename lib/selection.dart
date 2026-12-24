@@ -7,6 +7,7 @@ import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
+import 'merge_ui.dart';
 import 'queue_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -213,6 +214,17 @@ class SelectionActionBar extends StatelessWidget {
                     final List<SongModel> list = _picked();
                     app.removeSongsFromPlaylist(playlist!, list);
                     selection.exit();
+                  },
+                ),
+              if (kNativeEnabled)
+                _BarButton(
+                  icon: Icons.merge_type_rounded,
+                  label: context.tr('sel_merge'),
+                  enabled: selection.count >= 2,
+                  onTap: () async {
+                    final List<SongModel> list = _picked();
+                    final bool done = await mergeSongsFlow(context, list);
+                    if (done) selection.exit();
                   },
                 ),
               if (kNativeEnabled)

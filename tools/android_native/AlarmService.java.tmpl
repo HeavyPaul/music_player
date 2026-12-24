@@ -14,6 +14,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
+import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -27,17 +28,17 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Plays the user's own music when an alarm rings, without needing the app screen to open.
- * Started by AlarmReceiver; the notification has Stop and Snooze buttons.
- * Everything catches Throwable: a problem in here must never crash the app.
+ * Rings an alarm: plays the user's own music, a built-in tune or the phone's alarm sound, without needing the app
+ * screen to open. Started by AlarmReceiver; the notification has Stop and Snooze buttons.
+ * Everything catches Throwable: a problem in here must never crash the app, and an alarm must never end up silent.
  */
 public final class AlarmService extends Service {
     private static final String TAG = "SoundlightAlarm";
     static final String ACTION_STOP = "soundlight.alarm.STOP";
     static final String ACTION_SNOOZE = "soundlight.alarm.SNOOZE";
     static final String CHANNEL_MUSIC = "soundlight_alarm_music";
-    /** An alarm nobody stopped is stopped by itself after this long. */
-    private static final long MAX_RING_MS = 20L * 60L * 1000L;
+    /** An alarm nobody stopped is stopped by itself after this long (and a "missed alarm" note is left). */
+    static final long MAX_RING_MS = 20L * 60L * 1000L;
 
     private static AlarmService instance;
 
@@ -46,10 +47,15 @@ public final class AlarmService extends Service {
     private List<String> queue = new ArrayList<String>();
     private int pos = 0;
     private int alarmId = -1;
+    private long ringStartedAt = 0L;
     private int failures = 0;
     private boolean gradual = true;
     private float volume = 1.0f;
     private boolean fallbackPlaying = false;
+    private PowerManager.WakeLock cpuLock;
+    private PowerManager.WakeLock screenLock;
+    private ToneGenerator tone;
+    private boolean beeping = false;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -76,6 +82,11 @@ public final class AlarmService extends Service {
         return true;
     }
 
+    /** True while an alarm is ringing. */
+    static boolean isRinging() {
+        return instance != null;
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         try {
@@ -88,14 +99,16 @@ public final class AlarmService extends Service {
                 snooze();
                 return START_NOT_STICKY;
             }
-            int id = intent == null ? -1 : intent.getIntExtra("id", -1);
-            beginRing(id);
+            if (intent == null) {
+                stopSelf(); // restarted by the system with nothing to ring
+                return START_NOT_STICKY;
+            }
+            beginRing(intent.getIntExtra("id", -1));
         } catch (Throwable t) {
             Log.w(TAG, "service start failed", t);
             try {
                 stopForeground(false);
-                AlarmReceiver.showNotification(this,
-                        getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE), "");
+                AlarmReceiver.showNotification(this, AlarmReceiver.prefs(this), "");
             } catch (Throwable ignore) {
                 // nothing more to do
             }
@@ -109,29 +122,23 @@ public final class AlarmService extends Service {
     }
 
     private void beginRing(int id) {
+        SharedPreferences sp = AlarmReceiver.prefs(this);
+        // Android demands a notification right away for a foreground service: do this before anything else.
+        goForeground(sp);
         // a second alarm (or a snooze) may start while one is still ringing: begin from a clean state
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
+        stopBeeps();
         giveBackAudioFocus();
         fallbackPlaying = false;
         instance = this;
         alarmId = id;
-        SharedPreferences sp = getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
-        // Android demands a notification right away for a foreground service.
-        Notification n = buildNotification(sp);
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(AlarmReceiver.NOTIF_ID, n);
-        }
-        AlarmReceiver.Item item = null;
-        for (AlarmReceiver.Item it : AlarmReceiver.readList(sp)) {
-            if (it.id == id) {
-                item = it;
-            }
-        }
+        ringStartedAt = System.currentTimeMillis();
+        holdLocks();
+        AlarmReceiver.Item item = AlarmReceiver.findItem(sp, id);
         gradual = item == null || item.gradual;
         volume = gradual ? 0.25f : 1.0f;
+        ensureAlarmVolume();
         takeAudioFocus();
         queue = new ArrayList<String>();
         if (item != null) {
@@ -155,12 +162,89 @@ public final class AlarmService extends Service {
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                stopAlarm();
+                nobodyAnswered();
             }
         }, MAX_RING_MS);
         if (gradual) {
             handler.postDelayed(rampStep, 1000L);
         }
+    }
+
+    private void goForeground(SharedPreferences sp) {
+        Notification n;
+        try {
+            n = buildNotification(sp);
+        } catch (Throwable t) {
+            Log.w(TAG, "notification could not be built, using a plain one", t);
+            n = plainNotification();
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(AlarmReceiver.NOTIF_ID, n);
+        }
+    }
+
+    private Notification plainNotification() {
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.createNotificationChannel(new NotificationChannel(CHANNEL_MUSIC, "Alarm", NotificationManager.IMPORTANCE_HIGH));
+            }
+            b = new Notification.Builder(this, CHANNEL_MUSIC);
+        } else {
+            b = new Notification.Builder(this);
+        }
+        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm);
+        b.setContentTitle("Alarm");
+        b.setOngoing(true);
+        return b.build();
+    }
+
+    /** CPU awake while it rings, and the screen on for a few seconds (the phone may be locked and dark). */
+    private void holdLocks() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null) {
+                return;
+            }
+            if (cpuLock == null) {
+                cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "soundlight:ring");
+                cpuLock.setReferenceCounted(false);
+            }
+            cpuLock.acquire(MAX_RING_MS + 60000L);
+            if (screenLock == null) {
+                screenLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                        | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "soundlight:screen");
+                screenLock.setReferenceCounted(false);
+            }
+            screenLock.acquire(10000L);
+        } catch (Throwable t) {
+            Log.w(TAG, "wake lock failed", t);
+        }
+    }
+
+    private void releaseLocks() {
+        try {
+            if (cpuLock != null && cpuLock.isHeld()) {
+                cpuLock.release();
+            }
+        } catch (Throwable ignore) {
+            // already released
+        }
+        try {
+            if (screenLock != null && screenLock.isHeld()) {
+                screenLock.release();
+            }
+        } catch (Throwable ignore) {
+            // already released
+        }
+    }
+
+    /** An alarm whose volume is turned all the way down would wake nobody: lift it to a normal level. */
+    private void ensureAlarmVolume() {
+        AlarmReceiver.raiseAlarmVolume(this);
     }
 
     private final Runnable rampStep = new Runnable() {
@@ -370,44 +454,12 @@ public final class AlarmService extends Service {
         }
     }
 
-    /** One of the built-in morning tunes (a raw resource of the app), looping until stopped. */
-    private boolean playTune(String name) {
+    /** Plays one sound in a loop. Returns false when it could not be started. */
+    private boolean playLoop(Uri u) {
+        MediaPlayer mp = null;
         try {
-            int res = getResources().getIdentifier(name, "raw", getPackageName());
-            if (res == 0) {
-                return false;
-            }
             releasePlayer();
-            MediaPlayer mp = new MediaPlayer();
-            mp.setAudioAttributes(alarmAttrs());
-            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            mp.setDataSource(this, Uri.parse("android.resource://" + getPackageName() + "/raw/" + name));
-            mp.setLooping(true);
-            mp.prepare();
-            mp.setVolume(volume, volume);
-            mp.start();
-            player = mp;
-            return true;
-        } catch (Throwable t) {
-            Log.w(TAG, "tune failed, using the phone's alarm sound", t);
-            releasePlayer();
-            return false;
-        }
-    }
-
-    /** No usable song: ring the phone's own alarm sound so there is never silence. */
-    private void playFallback() {
-        if (fallbackPlaying) {
-            return;
-        }
-        fallbackPlaying = true;
-        releasePlayer();
-        try {
-            Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            if (u == null) {
-                u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            }
-            MediaPlayer mp = new MediaPlayer();
+            mp = new MediaPlayer();
             mp.setAudioAttributes(alarmAttrs());
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             mp.setDataSource(this, u);
@@ -416,8 +468,91 @@ public final class AlarmService extends Service {
             mp.setVolume(volume, volume);
             mp.start();
             player = mp;
+            return true;
         } catch (Throwable t) {
-            Log.w(TAG, "fallback sound failed", t);
+            Log.w(TAG, "sound failed: " + u, t);
+            if (mp != null) {
+                try {
+                    mp.release();
+                } catch (Throwable ignore) {
+                    // already released
+                }
+            }
+            return false;
+        }
+    }
+
+    /** One of the built-in morning tunes (a raw resource of the app), looping until stopped. */
+    private boolean playTune(String name) {
+        try {
+            if (getResources().getIdentifier(name, "raw", getPackageName()) == 0) {
+                return false;
+            }
+        } catch (Throwable t) {
+            return false;
+        }
+        return playLoop(Uri.parse("android.resource://" + getPackageName() + "/raw/" + name));
+    }
+
+    /**
+     * No usable song: never leave the alarm silent. In this order: the phone's alarm sound, its notification
+     * sound, our own tune (inside the app, so it also works before the first unlock), and as the very last
+     * thing plain beeps.
+     */
+    private void playFallback() {
+        if (fallbackPlaying) {
+            return;
+        }
+        fallbackPlaying = true;
+        releasePlayer();
+        try {
+            Uri a = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (a != null && playLoop(a)) {
+                return;
+            }
+            Uri n = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            if (n != null && playLoop(n)) {
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "phone sounds failed", t);
+        }
+        if (playTune("soundlight_sunrise")) {
+            return;
+        }
+        beeping = true;
+        handler.post(beep);
+    }
+
+    private final Runnable beep = new Runnable() {
+        @Override
+        public void run() {
+            if (!beeping) {
+                return;
+            }
+            try {
+                if (tone == null) {
+                    tone = new ToneGenerator(AudioManager.STREAM_ALARM, 100);
+                }
+                tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1200);
+            } catch (Throwable t) {
+                Log.w(TAG, "beep failed", t);
+            }
+            handler.postDelayed(this, 1500L);
+        }
+    };
+
+    private void stopBeeps() {
+        beeping = false;
+        handler.removeCallbacks(beep);
+        ToneGenerator t = tone;
+        tone = null;
+        if (t != null) {
+            try {
+                t.release();
+            } catch (Throwable ignore) {
+                // already released
+            }
         }
     }
 
@@ -460,13 +595,42 @@ public final class AlarmService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** Nobody answered for a long time: stop the noise, but leave a note so the user knows it rang. */
+    private void nobodyAnswered() {
+        try {
+            SharedPreferences sp = AlarmReceiver.prefs(this);
+            int fired = sp.getInt(AlarmReceiver.KEY_FIRED, -1);
+            long firedAt = sp.getLong(AlarmReceiver.KEY_FIRED_AT, 0L);
+            if (fired >= 0 && fired != alarmId && System.currentTimeMillis() - firedAt < 5000L) {
+                // another alarm has just gone off and its start command is on the way: do not stop that one by mistake
+                handler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        nobodyAnswered();
+                    }
+                }, 2000L);
+                return;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "nobodyAnswered check failed", t);
+        }
+        int id = alarmId;
+        long since = ringStartedAt;
+        stopAlarm();
+        if (id != AlarmReceiver.TEST_ID) {
+            AlarmReceiver.showMissed(this, AlarmReceiver.prefs(this), since);
+        }
+    }
+
     void stopAlarm() {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
+        stopBeeps();
         giveBackAudioFocus();
+        releaseLocks();
         instance = null;
         try {
-            SharedPreferences sp = getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
+            SharedPreferences sp = AlarmReceiver.prefs(this);
             sp.edit().remove(AlarmReceiver.KEY_FIRED).remove(AlarmReceiver.KEY_FIRED_AT).apply();
             stopForeground(true);
             AlarmReceiver.clearNotification(this);
@@ -479,8 +643,8 @@ public final class AlarmService extends Service {
     void snooze() {
         int id = alarmId;
         stopAlarm();
-        if (id >= 0) {
-            int mins = getSharedPreferences(AlarmReceiver.PREFS, MODE_PRIVATE).getInt(AlarmReceiver.KEY_SNOOZE_MIN, 10);
+        if (id >= 0 && id != AlarmReceiver.TEST_ID) {
+            int mins = AlarmReceiver.prefs(this).getInt(AlarmReceiver.KEY_SNOOZE_MIN, 10);
             AlarmReceiver.setSnooze(this, id, System.currentTimeMillis() + Math.max(1, mins) * 60000L);
         }
     }
@@ -489,7 +653,9 @@ public final class AlarmService extends Service {
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
+        stopBeeps();
         giveBackAudioFocus();
+        releaseLocks();
         if (instance == this) {
             instance = null;
         }

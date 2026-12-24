@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'alarm.dart';
 import 'backup.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -14,7 +15,16 @@ import 'theme.dart';
 
 /// 把資料存成備份檔。Android 會跳出「儲存檔案」視窗，可以選手機或 Google 雲端硬碟。
 Future<void> backupSave(BuildContext context) async {
-  final String text = await app.buildBackup(kAppVersion);
+  final String text = await app.buildBackup(
+    kAppVersion,
+    alarmList: <Map<String, dynamic>>[
+      for (final AlarmItem a in alarms.items) Map<String, dynamic>.of(a.toJson()),
+    ],
+    alarmOpts: <String, dynamic>{
+      'snooze': alarms.snoozeMin,
+      'countdown': alarms.countdown,
+    },
+  );
   if (!context.mounted) return;
   if (kNativeEnabled) {
     final FileReply r = await nativeTools.saveTextFile(
@@ -61,9 +71,47 @@ Future<void> backupRestore(BuildContext context) async {
       text = '';
     }
   }
-  final RestoreReport rep = await app.restoreBackup(text);
+  RestoreReport rep = await app.restoreBackup(text);
+  if (rep.status == RestoreStatus.ok) {
+    rep = await _restoreAlarms(text, rep);
+  }
   if (!context.mounted) return;
   await _showReport(context, rep);
+}
+
+/// 備份裡的鬧鐘：只加這支手機上還沒有的（歌、歌單、片段的編號換成這支手機的），鬧鐘的設定也一起還原。
+Future<RestoreReport> _restoreAlarms(String text, RestoreReport rep) async {
+  final Map<String, dynamic>? data = parseBackup(text);
+  if (data == null) return rep;
+  final AlarmPlan plan = planAlarms(
+    data: data,
+    songMap: rep.songMap,
+    playlistMap: rep.playlistMap,
+    clipMap: rep.clipMap,
+    existing: <Map<String, dynamic>>[
+      for (final AlarmItem a in alarms.items) Map<String, dynamic>.of(a.toJson()),
+    ],
+  );
+  int added = 0;
+  for (final Map<String, dynamic> m in plan.add) {
+    final AlarmItem? item = AlarmItem.fromJson(<String, Object?>{...m, 'id': alarms.newId()});
+    if (item == null) continue;
+    alarms.items.add(item);
+    added++;
+  }
+  final Object? opts = data['alarm_opts'];
+  if (opts is Map) {
+    final Object? snooze = opts['snooze'];
+    if (snooze is num && snooze.toInt() != alarms.snoozeMin) {
+      await alarms.setSnoozeMin(snooze.toInt().clamp(1, 60).toInt());
+    }
+    final Object? countdown = opts['countdown'];
+    if (countdown is bool && countdown != alarms.countdown) {
+      await alarms.setCountdown(countdown);
+    }
+  }
+  if (added > 0) await alarms.save();
+  return rep.withAlarms(added);
 }
 
 Future<void> _showReport(BuildContext context, RestoreReport r) {
@@ -80,7 +128,11 @@ Future<void> _showReport(BuildContext context, RestoreReport r) {
       'fav': '${r.favorites}',
       'clips': '${r.clips}',
       'lyrics': '${r.lyrics}',
+      'alarms': '${r.alarms}',
     });
+    if (!r.changedAnything) {
+      body = '$body\n\n${context.tr('restore_nothing_new')}';
+    }
     if (r.missing > 0) {
       final String more = context.tr(
         'restore_missing',

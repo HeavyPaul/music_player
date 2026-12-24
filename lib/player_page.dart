@@ -551,22 +551,25 @@ class _PlayerPageState extends State<PlayerPage> {
                 },
               ),
               const _PlaybackChip(),
-              _ChipButton(
-                icon: Icons.content_cut_rounded,
-                label: context.tr('chip_segment'),
-                highlighted: app.segment != null,
-                onTap: () => showSegmentSheet(context),
-              ),
+              // 電台、Podcast（編號是負的）不是手機裡的檔案：不能剪片段、不能放進播放清單。
+              if (song.id > -1000)
+                _ChipButton(
+                  icon: Icons.content_cut_rounded,
+                  label: context.tr('chip_segment'),
+                  highlighted: app.segment != null,
+                  onTap: () => showSegmentSheet(context),
+                ),
               _ChipButton(
                 icon: Icons.queue_music_rounded,
                 label: context.tr('chip_up_next'),
                 onTap: () => openQueue(context),
               ),
-              _ChipButton(
-                icon: Icons.playlist_add_rounded,
-                label: context.tr('chip_playlist'),
-                onTap: () => showAddToPlaylist(context, <SongModel>[song]),
-              ),
+              if (song.id > -1000)
+                _ChipButton(
+                  icon: Icons.playlist_add_rounded,
+                  label: context.tr('chip_playlist'),
+                  onTap: () => showAddToPlaylist(context, <SongModel>[song]),
+                ),
             ],
           ),
         ),

@@ -257,6 +257,7 @@ class NativeTools {
     String stopLabel,
     String snoozeLabel,
     String nextTitle,
+    String missedTitle,
     bool countdown,
     int snoozeMin,
   ) async {
@@ -271,6 +272,7 @@ class NativeTools {
           'stopLabel': stopLabel,
           'snoozeLabel': snoozeLabel,
           'nextTitle': nextTitle,
+          'missedTitle': missedTitle,
           'countdown': countdown,
           'snoozeMin': snoozeMin,
         },
@@ -278,6 +280,50 @@ class NativeTools {
       return raw is String ? raw : 'error';
     } catch (_) {
       return 'error';
+    }
+  }
+
+  /// 測試鬧鐘：[seconds] 秒後，走和真的鬧鐘一樣的路徑響一次（不會動到清單）。
+  Future<bool> alarmTest(Map<String, Object?> item, int seconds) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'alarmTest',
+        <String, Object?>{'item': item, 'seconds': seconds},
+      );
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 這支手機上有哪些設定會讓鬧鐘不準：notif（通知）、full（全螢幕）、battery（電池）、vol／volMax（鬧鐘音量）、maker（廠牌）。
+  /// 問不到的項目不會出現在結果裡。
+  Future<Map<String, Object?>> alarmHealth() async {
+    if (!kNativeEnabled) return <String, Object?>{};
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('alarmHealth');
+      if (raw is Map) {
+        final Map<String, Object?> out = <String, Object?>{};
+        raw.forEach((dynamic k, dynamic v) {
+          if (k is String) out[k] = v;
+        });
+        return out;
+      }
+    } catch (_) {
+      // 問不到就當作沒有資訊。
+    }
+    return <String, Object?>{};
+  }
+
+  /// 打開系統設定裡能修好這一項的頁面：'notif'、'full'、'battery'、'sound'（其他就是這個 App 的設定頁）。
+  Future<bool> openSystemPage(String kind) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('openSettings', <String, Object?>{'kind': kind});
+      return raw == true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -480,6 +526,45 @@ class NativeTools {
       return raw == true ? 1 : 0;
     } catch (_) {
       return 0;
+    }
+  }
+
+  /// 把幾首歌（依照給的順序）合成一首新歌，存在 Music/Soundlight Clips。回傳新歌的編號，失敗是 0。
+  Future<int> mergeSongs({
+    required List<int> songIds,
+    required String title,
+  }) async {
+    if (!kNativeEnabled) return 0;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('mergeSongs', <String, Object?>{
+        'songIds': songIds,
+        'title': title,
+      });
+      if (raw is num && raw.toInt() > 0) return raw.toInt();
+      return 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 剪一段影片（不重新壓縮）存到 Movies/Soundlight Clips。成功回傳 true。
+  Future<bool> cutVideo({
+    required int videoId,
+    required int startMs,
+    required int endMs,
+    required String title,
+  }) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('cutVideo', <String, Object?>{
+        'videoId': videoId,
+        'startMs': startMs,
+        'endMs': endMs,
+        'title': title,
+      });
+      return raw == true;
+    } catch (_) {
+      return false;
     }
   }
 

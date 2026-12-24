@@ -217,38 +217,38 @@ class AlarmPage extends StatelessWidget {
                       ),
                     ),
                   Expanded(
-                    child: alarms.items.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(32),
-                              child: Text(
-                                context.tr('alarm_empty'),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppColors.textLow,
-                                  fontSize: 15,
-                                ),
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                      children: <Widget>[
+                        if (alarms.items.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
+                            child: Text(
+                              context.tr('alarm_empty'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppColors.textLow,
+                                fontSize: 15,
                               ),
                             ),
-                          )
-                        : ListView(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                            children: <Widget>[
-                              for (final AlarmItem a in alarms.items)
-                                _card(context, a),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
-                                child: Text(
-                                  context.tr('alarm_tip'),
-                                  style: const TextStyle(
-                                    color: AppColors.textLow,
-                                    fontSize: 12.5,
-                                    height: 1.45,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ),
+                        for (final AlarmItem a in alarms.items) _card(context, a),
+                        if (alarms.items.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
+                            child: Text(
+                              context.tr('alarm_tip'),
+                              style: const TextStyle(
+                                color: AppColors.textLow,
+                                fontSize: 12.5,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                        const _AlarmHealthCard(key: ValueKey<String>('alarm-health')),
+                        _testRow(context),
+                      ],
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
@@ -267,6 +267,58 @@ class AlarmPage extends StatelessWidget {
                 ],
               );
             },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 「測試鬧鐘」：10 秒後用和真的鬧鐘一樣的方式響一次。
+  Widget _testRow(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        color: AppColors.glass,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () async {
+            final bool ok = await alarms.startTest();
+            if (!context.mounted) return;
+            showToast(context, context.tr(ok ? 'alarm_test_started' : 'alarm_test_failed'));
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Row(
+              children: <Widget>[
+                const Icon(Icons.notifications_active_outlined, color: AppColors.amber),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        context.tr('alarm_test'),
+                        style: const TextStyle(
+                          color: AppColors.textHi,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        context.tr('alarm_test_hint'),
+                        style: const TextStyle(
+                          color: AppColors.textMid,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -892,6 +944,141 @@ class _SongPickSheetState extends State<_SongPickSheet> {
 // 鬧鐘響了
 // =====================================================================
 
+/// 會自己擋掉背景程式的手機廠牌：要請使用者把電池用量設成「不受限制」。
+const List<String> _kAggressiveMakers = <String>[
+  'xiaomi',
+  'redmi',
+  'poco',
+  'huawei',
+  'honor',
+  'oppo',
+  'realme',
+  'oneplus',
+  'vivo',
+  'samsung',
+  'meizu',
+];
+
+/// 「鬧鐘檢查」：看這支手機上有沒有會讓鬧鐘不準的設定，有的話給一個「前往設定」的按鈕。
+class _AlarmHealthCard extends StatefulWidget {
+  const _AlarmHealthCard({super.key});
+
+  @override
+  State<_AlarmHealthCard> createState() => _AlarmHealthCardState();
+}
+
+class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingObserver {
+  Map<String, Object?>? _health;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 從系統設定回來之後，重新看一次。
+    if (state == AppLifecycleState.resumed) unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final Map<String, Object?> h = await nativeTools.alarmHealth();
+    if (!mounted) return;
+    setState(() => _health = h);
+  }
+
+  /// 有問題的項目：每一個是 [文字的鍵, 要打開的設定頁]。
+  List<List<String>> _issues(Map<String, Object?> h) {
+    final List<List<String>> out = <List<String>>[];
+    if (h['notif'] == false) out.add(<String>['alarm_h_notif', 'notif']);
+    if (h['full'] == false) out.add(<String>['alarm_h_full', 'full']);
+    final Object? maker = h['maker'];
+    if (h['battery'] == false &&
+        maker is String &&
+        _kAggressiveMakers.any((String m) => maker.contains(m))) {
+      out.add(<String>['alarm_h_battery', 'battery']);
+    }
+    final Object? vol = h['vol'];
+    if (vol is num && vol.toInt() == 0) out.add(<String>['alarm_h_vol', 'sound']);
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, Object?>? h = _health;
+    if (h == null || h.isEmpty) return const SizedBox.shrink();
+    final List<List<String>> issues = _issues(h);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(18, 14, 8, 10),
+        decoration: BoxDecoration(
+          color: AppColors.glass,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(
+                  issues.isEmpty ? Icons.check_circle_outline_rounded : Icons.warning_amber_rounded,
+                  color: issues.isEmpty ? AppColors.violetSoft : AppColors.amber,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  context.tr('alarm_health_title'),
+                  style: const TextStyle(
+                    color: AppColors.textHi,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            if (issues.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 6, 10, 4),
+                child: Text(
+                  context.tr('alarm_h_ok'),
+                  style: const TextStyle(color: AppColors.textMid, fontSize: 12.5, height: 1.4),
+                ),
+              ),
+            for (final List<String> it in issues)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        context.tr(it[0]),
+                        style: const TextStyle(color: AppColors.textMid, fontSize: 12.5, height: 1.4),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => unawaited(nativeTools.openSystemPage(it[1])),
+                      child: Text(context.tr('alarm_h_fix')),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class AlarmRingPage extends StatefulWidget {
   const AlarmRingPage({super.key, required this.alarm});
 
@@ -931,6 +1118,8 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
   @override
   Widget build(BuildContext context) {
     final AlarmItem a = widget.alarm;
+    final bool test = a.id == kTestAlarmId;
+    final DateTime clock = DateTime.now();
     return PopScope(
       canPop: false,
       child: Scaffold(
@@ -946,7 +1135,7 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
                   const Icon(Icons.alarm_rounded, color: AppColors.amber, size: 56),
                   const SizedBox(height: 14),
                   Text(
-                    _time(context, a.hour, a.minute),
+                    test ? _time(context, clock.hour, clock.minute) : _time(context, a.hour, a.minute),
                     style: const TextStyle(
                       color: AppColors.textHi,
                       fontSize: 64,
@@ -955,25 +1144,27 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    alarms.sourceLabel(context, a.source),
+                    test ? context.tr('alarm_test') : alarms.sourceLabel(context, a.source),
                     style: const TextStyle(color: AppColors.textMid, fontSize: 16),
                   ),
                   const Spacer(),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: () => _end(true),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        foregroundColor: AppColors.textHi,
-                        backgroundColor: const Color(0x66000000),
-                      ),
-                      child: Text(
-                        context.tr('alarm_ring_snooze', <String, String>{'n': '${alarms.snoozeMin}'}),
+                  if (!test) ...<Widget>[
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () => _end(true),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          foregroundColor: AppColors.textHi,
+                          backgroundColor: const Color(0x66000000),
+                        ),
+                        child: Text(
+                          context.tr('alarm_ring_snooze', <String, String>{'n': '${alarms.snoozeMin}'}),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 12),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
