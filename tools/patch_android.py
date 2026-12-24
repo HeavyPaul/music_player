@@ -50,6 +50,8 @@ if TOOLS:
     # USE_EXACT_ALARM（Android 13+）安裝時自動給，不能被關掉，專給鬧鐘類 App；
     # SCHEDULE_EXACT_ALARM 只給 Android 12 用。
     WANTED_PERMISSIONS.append(("USE_EXACT_ALARM", ""))
+    # 合併、剪影片、存片段時，背景工作用的前景服務（Android 14 起要宣告類型）。
+    WANTED_PERMISSIONS.append(("FOREGROUND_SERVICE_DATA_SYNC", ""))
     WANTED_PERMISSIONS.append(("SCHEDULE_EXACT_ALARM", ' android:maxSdkVersion="32"'))
     for _p in ("RECORD_AUDIO", "POST_NOTIFICATIONS",
                "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WRITE_SETTINGS"):
@@ -251,7 +253,7 @@ if VIDEO or TOOLS:
     java_dir.mkdir(parents=True, exist_ok=True)
     for _flag, _name in ((VIDEO, "MediaChannel"), (TOOLS, "ToolsChannel"),
                          (TOOLS, "AlarmReceiver"), (TOOLS, "BootReceiver"),
-                         (TOOLS, "AlarmService"), (TOOLS, "SoundlightWidget")):
+                         (TOOLS, "AlarmService"), (TOOLS, "JobService"), (TOOLS, "SoundlightWidget")):
         if not _flag:
             continue
         tmpl = HERE / "android_native" / f"{_name}.java.tmpl"
@@ -287,6 +289,16 @@ if TOOLS and main_pkg:
         _m = _m.replace("</application>", _recv + "    </application>", 1)
         manifest.write_text(_m, encoding="utf-8")
         print("alarm receivers added to the manifest")
+    _m = manifest.read_text(encoding="utf-8")
+    if "JobService" not in _m:
+        _m = _m.replace(
+            "</application>",
+            f'        <service android:name="{main_pkg}.JobService" android:exported="false"\n'
+            '                 android:foregroundServiceType="dataSync"/>\n    </application>',
+            1,
+        )
+        manifest.write_text(_m, encoding="utf-8")
+        print("job service added to the manifest")
     # 桌面小工具：receiver 要寫進 manifest，版面／背景／設定檔放進 res。
     _m = manifest.read_text(encoding="utf-8")
     if "SoundlightWidget" not in _m:

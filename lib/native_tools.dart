@@ -540,10 +540,16 @@ class NativeTools {
     required String title,
     String? clipId,
     bool asSong = false,
+    String? jobRun,
+    String? jobOk,
+    String? jobFail,
   }) async {
     if (!kNativeEnabled) return 0;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>('exportClip', <String, Object?>{
+        'jobRun': jobRun,
+        'jobOk': jobOk,
+        'jobFail': jobFail,
         'asSong': asSong,
         'songId': songId,
         'startMs': startMs,
@@ -562,10 +568,16 @@ class NativeTools {
   Future<int> mergeSongs({
     required List<int> songIds,
     required String title,
+    String? jobRun,
+    String? jobOk,
+    String? jobFail,
   }) async {
     if (!kNativeEnabled) return 0;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>('mergeSongs', <String, Object?>{
+        'jobRun': jobRun,
+        'jobOk': jobOk,
+        'jobFail': jobFail,
         'songIds': songIds,
         'title': title,
       });
@@ -582,10 +594,16 @@ class NativeTools {
     required int startMs,
     required int endMs,
     required String title,
+    String? jobRun,
+    String? jobOk,
+    String? jobFail,
   }) async {
     if (!kNativeEnabled) return false;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>('cutVideo', <String, Object?>{
+        'jobRun': jobRun,
+        'jobOk': jobOk,
+        'jobFail': jobFail,
         'videoId': videoId,
         'startMs': startMs,
         'endMs': endMs,

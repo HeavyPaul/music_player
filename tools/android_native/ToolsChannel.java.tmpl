@@ -314,18 +314,19 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String eclip = call.argument("clipId");
                 Boolean esong = call.argument("asSong");
                 exportClip(esid == null ? -1L : esid.longValue(), est == null ? 0L : est.longValue(),
-                        een == null ? 0L : een.longValue(), etitle, eclip, Boolean.TRUE.equals(esong), result);
+                        een == null ? 0L : een.longValue(), etitle, eclip, Boolean.TRUE.equals(esong),
+                        jobArgs(call), result);
             } else if ("mergeSongs".equals(method)) {
                 List<Object> mids = call.argument("songIds");
                 String mtitle = call.argument("title");
-                mergeSongs(mids, mtitle, result);
+                mergeSongs(mids, mtitle, jobArgs(call), result);
             } else if ("cutVideo".equals(method)) {
                 Number cvid = call.argument("videoId");
                 Number cvst = call.argument("startMs");
                 Number cven = call.argument("endMs");
                 String cvtitle = call.argument("title");
                 cutVideo(cvid == null ? -1L : cvid.longValue(), cvst == null ? 0L : cvst.longValue(),
-                        cven == null ? 0L : cven.longValue(), cvtitle, result);
+                        cven == null ? 0L : cven.longValue(), cvtitle, jobArgs(call), result);
             } else if ("renderClip".equals(method)) {
                 Number rsid = call.argument("songId");
                 Number rst = call.argument("startMs");
@@ -2037,6 +2038,17 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }, "soundlight-render").start();
     }
 
+    /** Texts for a background job (running / finished / failed), or null when the job should keep the screen busy. */
+    private static String[] jobArgs(MethodCall call) {
+        String run = call.argument("jobRun");
+        if (run == null) {
+            return null;
+        }
+        String ok = call.argument("jobOk");
+        String fail = call.argument("jobFail");
+        return new String[] {run, ok == null ? "" : ok, fail == null ? "" : fail};
+    }
+
     private boolean insideClipDir(String path) {
         if (path == null || appContext == null) {
             return false;
@@ -2050,10 +2062,14 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     private void exportClip(final long songId, final long startMs, final long endMs, final String title,
-            final String clipId, final boolean asSong, final MethodChannel.Result result) {
+            final String clipId, final boolean asSong, final String[] jb, final MethodChannel.Result result) {
         if (appContext == null || songId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
             result.success(Boolean.FALSE);
             return;
+        }
+        final boolean bg = jb != null && asSong;
+        if (bg) {
+            JobService.begin(appContext, jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
@@ -2068,6 +2084,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "exportClip failed", t);
+                }
+                if (bg) {
+                    JobService.end(appContext, shown != null, shown != null ? jb[1] : jb[2]);
                 }
                 final Uri outUri = shown;
                 main.post(new Runnable() {
@@ -2406,7 +2425,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     // ------------------------------------------------------------------ merge songs
 
     /** Joins whole songs, in the given order, into one new song in Music/Soundlight Clips. Replies the new song id, or false. */
-    private void mergeSongs(final List<Object> rawIds, final String title, final MethodChannel.Result result) {
+    private void mergeSongs(final List<Object> rawIds, final String title, final String[] jb, final MethodChannel.Result result) {
         if (appContext == null || rawIds == null || rawIds.size() < 2 || rawIds.size() > 20
                 || Build.VERSION.SDK_INT < 29) {
             result.success(Boolean.FALSE);
@@ -2420,6 +2439,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 result.success(Boolean.FALSE);
                 return;
             }
+        }
+        final boolean bg = jb != null;
+        if (bg) {
+            JobService.begin(appContext, jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
@@ -2435,6 +2458,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "mergeSongs failed", t);
+                }
+                if (bg) {
+                    JobService.end(appContext, shown != null, shown != null ? jb[1] : jb[2]);
                 }
                 final Uri outUri = shown;
                 main.post(new Runnable() {
@@ -2822,10 +2848,14 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
 
     /** Saves the part [startMs, endMs] of a video in Movies/Soundlight Clips. It starts at the nearest earlier key frame. */
     private void cutVideo(final long videoId, final long startMs, final long endMs, final String title,
-            final MethodChannel.Result result) {
+            final String[] jb, final MethodChannel.Result result) {
         if (appContext == null || videoId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
             result.success(Boolean.FALSE);
             return;
+        }
+        final boolean bg = jb != null;
+        if (bg) {
+            JobService.begin(appContext, jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
@@ -2843,6 +2873,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     Log.w(TAG, "cutVideo failed", t);
                 }
                 final boolean ok = shown != null;
+                if (bg) {
+                    JobService.end(appContext, ok, ok ? jb[1] : jb[2]);
+                }
                 main.post(new Runnable() {
                     @Override
                     public void run() {

@@ -961,13 +961,30 @@ class AppController extends ChangeNotifier {
     return p;
   }
 
+  /// 剪出來的新歌自動放進的歌單。名字固定（不跟著語言變），換語言才不會多出新歌單。
+  static const String kCutsPlaylistName = 'My Clips';
+
+  /// 舊版本用過的名字（英文「My cuts」和各語言的翻譯）：找歌單時一起認，已經建好的歌單才會接回來。
+  static const List<String> _oldCutsNames = <String>[
+    'My cuts', 'Meine Schnitte', 'Mis recortes', 'Mes extraits', 'Potongan saya', 'マイカット',
+    '내 컷', 'Meus cortes', 'Мои нарезки', '我的剪辑', '我的剪輯',
+  ];
+
   /// 剪出來的新歌，自動放進一個專屬歌單（沒有就先建立）。
-  void addToCutsPlaylist(SongModel s, String playlistName) {
+  void addToCutsPlaylist(SongModel s) {
     UserPlaylist? target;
     for (final UserPlaylist p in playlists) {
-      if (p.name == playlistName) target = p;
+      if (p.name == kCutsPlaylistName) target = p;
     }
-    target ??= createPlaylist(playlistName);
+    if (target == null) {
+      for (final UserPlaylist p in playlists) {
+        if (_oldCutsNames.contains(p.name)) {
+          target = p;
+          p.name = kCutsPlaylistName;
+        }
+      }
+    }
+    target ??= createPlaylist(kCutsPlaylistName);
     addSongsToPlaylist(target, <SongModel>[s]);
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'config.dart';
+import 'bg_job.dart';
 import 'controller.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
@@ -63,48 +64,25 @@ Future<bool> mergeSongsFlow(BuildContext context, List<SongModel> list) async {
   );
   if (name == null || !context.mounted) return false;
   final String finalName = name.trim().isEmpty ? suggested : name.trim();
-  final String working =
-      context.tr('merge_working', <String, String>{'n': '${list.length}'});
-  unawaited(
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      useRootNavigator: true,
-      builder: (BuildContext c) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          backgroundColor: AppColors.surface,
-          content: Row(
-            children: <Widget>[
-              const SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(strokeWidth: 3, color: AppColors.pink),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Text(
-                  working,
-                  style: const TextStyle(color: AppColors.textHi),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
+  final String running = context.tr('merge_bg', <String, String>{'n': '${list.length}'});
+  final List<int> ids = <int>[for (final SongModel s in list) s.id];
+  // 在背景合併：不擋住畫面；做完原生端會發通知。
+  showToast(context, context.tr('job_started'));
+  unawaited(_mergeInBackground(ids, finalName, running));
+  return true;
+}
+
+Future<void> _mergeInBackground(List<int> ids, String name, String running) async {
   final int made = await nativeTools.mergeSongs(
-    songIds: <int>[for (final SongModel s in list) s.id],
-    title: finalName,
+    songIds: ids,
+    title: name,
+    jobRun: running,
+    jobOk: trNow('merge_saved'),
+    jobFail: trNow('merge_failed'),
   );
   if (made > 0) {
     // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首。
     await app.loadLibrary(silent: true);
   }
-  if (context.mounted) {
-    Navigator.of(context, rootNavigator: true).pop();
-    showToast(context, context.tr(made > 0 ? 'merge_saved' : 'merge_failed'));
-  }
-  return made > 0;
+  bgToast(trNow(made > 0 ? 'merge_saved' : 'merge_failed'));
 }

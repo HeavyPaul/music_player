@@ -15,6 +15,7 @@ import 'player_page.dart';
 import 'ringtone_ui.dart';
 import 'queue_page.dart';
 import 'sheets.dart';
+import 'bg_job.dart';
 import 'theme.dart';
 import 'util.dart';
 import 'vip_ui.dart';
@@ -45,7 +46,7 @@ Future<void> showSegmentSheet(BuildContext context) {
   );
 }
 
-/// 把一段歌存成音檔並分享（VIP）。畫面上會先擋住，等轉好再跳出分享選單。
+/// 把一段歌存成音檔並分享（VIP）。分享時畫面會先擋住，等轉好再跳出分享選單；存成新歌則在背景做。
 Future<void> exportClipFlow(
   BuildContext context, {
   required int songId,
@@ -57,6 +58,12 @@ Future<void> exportClipFlow(
 }) async {
   if (!kNativeEnabled) return;
   if (!requireVip(context, Feature.clipExport)) return;
+  if (asSong) {
+    // 存成新歌：在背景做，不擋住畫面；做完原生端會發通知。
+    showToast(context, context.tr('job_started'));
+    unawaited(_saveClipSong(songId: songId, startMs: startMs, endMs: endMs, title: title, clipId: clipId));
+    return;
+  }
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -93,12 +100,6 @@ Future<void> exportClipFlow(
     asSong: asSong,
   );
   final bool ok = made > 0;
-  if (asSong && ok) {
-    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「剪輯」歌單。
-    await app.loadLibrary(silent: true);
-    final SongModel? fresh = app.songById(made);
-    if (fresh != null) app.addToCutsPlaylist(fresh, trNow('pl_cuts'));
-  }
   if (context.mounted) {
     Navigator.of(context, rootNavigator: true).pop();
     showToast(
@@ -106,6 +107,34 @@ Future<void> exportClipFlow(
       context.tr(ok ? (asSong ? 'clip_song_saved' : 'clip_exported') : 'clip_export_failed'),
     );
   }
+}
+
+Future<void> _saveClipSong({
+  required int songId,
+  required int startMs,
+  required int endMs,
+  required String title,
+  String? clipId,
+}) async {
+  final int made = await nativeTools.exportClip(
+    songId: songId,
+    startMs: startMs,
+    endMs: endMs,
+    title: title,
+    clipId: clipId,
+    asSong: true,
+    jobRun: trNow('clip_exporting'),
+    jobOk: trNow('clip_song_saved'),
+    jobFail: trNow('clip_export_failed'),
+  );
+  final bool ok = made > 0;
+  if (ok) {
+    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「My Clips」歌單。
+    await app.loadLibrary(silent: true);
+    final SongModel? fresh = app.songById(made);
+    if (fresh != null) app.addToCutsPlaylist(fresh);
+  }
+  bgToast(trNow(ok ? 'clip_song_saved' : 'clip_export_failed'));
 }
 
 class _SegmentSheet extends StatefulWidget {

@@ -1,0 +1,176 @@
+package __PACKAGE__;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.util.Log;
+
+/**
+ * Keeps the app alive while a long job (merge songs, cut a video, save a clip) runs, shows one "working" note,
+ * and leaves a "finished" note when the job is done. The jobs themselves run on their own threads in ToolsChannel;
+ * this service only holds the process (so the phone does not stop the job when the user leaves the app) and talks
+ * to the user. All counting is done under one lock, and the service decides by itself when to stop: it counts the
+ * running jobs every time it is started, so an "end" that arrives early or late can never leave it running forever
+ * or stop it while a job is still going.
+ */
+public class JobService extends Service {
+    private static final String TAG = "SoundlightJob";
+    static final String CH_RUN = "soundlight_jobs";
+    static final String CH_DONE = "soundlight_jobs_done";
+    static final int RUN_ID = 7101;
+    static final int DONE_BASE = 7200;
+
+    private static final Object LOCK = new Object();
+    private static int running = 0;
+    private static String lastText = "";
+    private static int doneSeq = 0;
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    // ---------------------------------------------------------------
+    // called from the job threads
+    // ---------------------------------------------------------------
+
+    /** A job starts. Never throws: without the service the job still runs, it is just less protected. */
+    static void begin(Context ctx, String text) {
+        synchronized (LOCK) {
+            running++;
+            lastText = text == null ? "" : text;
+        }
+        AlarmReceiver.alog(ctx, "job begin (running=" + running + ")");
+        poke(ctx, true);
+    }
+
+    /** A job is over: the "working" note goes (when it was the last) and a "finished" note appears. */
+    static void end(Context ctx, boolean ok, String text) {
+        synchronized (LOCK) {
+            running = Math.max(0, running - 1);
+        }
+        AlarmReceiver.alog(ctx, "job end ok=" + ok + " (running=" + running + ")");
+        try {
+            postDone(ctx, text == null ? "" : text);
+        } catch (Throwable t) {
+            Log.w(TAG, "finished note failed", t);
+        }
+        poke(ctx, false);
+    }
+
+    private static void poke(Context ctx, boolean foreground) {
+        try {
+            Intent i = new Intent(ctx, JobService.class);
+            if (foreground && Build.VERSION.SDK_INT >= 26) {
+                ctx.startForegroundService(i);
+            } else {
+                ctx.startService(i);
+            }
+        } catch (Throwable t) {
+            // not allowed right now (for example the app is in the background and no job is running): harmless
+            Log.w(TAG, "could not start the job service", t);
+            AlarmReceiver.alog(ctx, "job service not started: " + t);
+        }
+    }
+
+    private static void makeChannels(Context ctx) {
+        if (Build.VERSION.SDK_INT < 26) {
+            return;
+        }
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            return;
+        }
+        NotificationChannel run = new NotificationChannel(CH_RUN, "Background tasks", NotificationManager.IMPORTANCE_LOW);
+        run.setSound(null, null);
+        nm.createNotificationChannel(run);
+        NotificationChannel done = new NotificationChannel(CH_DONE, "Finished tasks", NotificationManager.IMPORTANCE_DEFAULT);
+        nm.createNotificationChannel(done);
+    }
+
+    private static PendingIntent openApp(Context ctx) {
+        Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (launch == null) {
+            return null;
+        }
+        return PendingIntent.getActivity(ctx, 3, launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static Notification build(Context ctx, String channel, String text, boolean ongoing) {
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            b = new Notification.Builder(ctx, channel);
+        } else {
+            b = new Notification.Builder(ctx);
+        }
+        b.setSmallIcon(android.R.drawable.stat_sys_download_done);
+        b.setContentTitle("Soundlight");
+        b.setContentText(text);
+        b.setOngoing(ongoing);
+        b.setAutoCancel(!ongoing);
+        PendingIntent open = openApp(ctx);
+        if (open != null) {
+            b.setContentIntent(open);
+        }
+        if (ongoing) {
+            b.setProgress(0, 0, true);
+        }
+        return b.build();
+    }
+
+    private static void postDone(Context ctx, String text) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            return;
+        }
+        makeChannels(ctx);
+        int slot;
+        synchronized (LOCK) {
+            slot = doneSeq++ % 20;
+        }
+        nm.notify(DONE_BASE + slot, build(ctx, CH_DONE, text, false));
+    }
+
+    // ---------------------------------------------------------------
+    // the service
+    // ---------------------------------------------------------------
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String text;
+        boolean keep;
+        synchronized (LOCK) {
+            keep = running > 0;
+            text = lastText;
+        }
+        try {
+            makeChannels(this);
+            Notification n = build(this, CH_RUN, text, true);
+            // Android demands this right away after startForegroundService(), even when there is nothing left to do
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(RUN_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(RUN_ID, n);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "could not go foreground", t);
+            AlarmReceiver.alog(this, "job service could not go foreground: " + t);
+        }
+        if (!keep) {
+            try {
+                stopForeground(true);
+            } catch (Throwable t) {
+                Log.w(TAG, "stopForeground failed", t);
+            }
+            stopSelf();
+        }
+        return START_NOT_STICKY;
+    }
+}

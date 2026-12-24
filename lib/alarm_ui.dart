@@ -1135,12 +1135,26 @@ class AlarmRingPage extends StatefulWidget {
   State<AlarmRingPage> createState() => _AlarmRingPageState();
 }
 
-class _AlarmRingPageState extends State<AlarmRingPage> {
+class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserver {
   Timer? _watch;
+
+  /// 回到 App 時馬上看一次：鬧鐘如果已經在通知上停掉了，這個畫面就關掉（背景裡的計時器不一定會跑）。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(() async {
+      if (await nativeTools.alarmFired() < 0 && mounted) {
+        _watch?.cancel();
+        unawaited(nativeTools.alarmLogAdd('ring page closed itself: alarm already stopped'));
+        Navigator.of(context).pop();
+      }
+    }());
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 音樂是原生那邊播的。如果它已經停了（例如在通知上按了「停止」），這個畫面就自己關掉。
     _watch = Timer.periodic(const Duration(seconds: 2), (Timer t) async {
       if (await nativeTools.alarmFired() < 0 && mounted) {
@@ -1152,6 +1166,7 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _watch?.cancel();
     super.dispose();
   }

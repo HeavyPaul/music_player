@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'bg_job.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -173,50 +174,9 @@ class _VideoCutSheetState extends State<_VideoCutSheet> {
     final int endMs = _end;
     Navigator.of(context).pop();
     if (!parent.mounted) return;
-    final String working = parent.tr('vcut_working');
-    unawaited(
-      showDialog<void>(
-        context: parent,
-        barrierDismissible: false,
-        useRootNavigator: true,
-        builder: (BuildContext c) => PopScope(
-          canPop: false,
-          child: AlertDialog(
-            backgroundColor: AppColors.surface,
-            content: Row(
-              children: <Widget>[
-                const SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: CircularProgressIndicator(strokeWidth: 3, color: AppColors.pink),
-                ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: Text(
-                    working,
-                    style: const TextStyle(color: AppColors.textHi),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    final bool ok = await nativeTools.cutVideo(
-      videoId: videoId,
-      startMs: startMs,
-      endMs: endMs,
-      title: finalName,
-    );
-    if (ok) {
-      // 新的影片進了手機的影片庫：重新讀一次，清單就會多一支。
-      await videos.load(silent: true);
-    }
-    if (parent.mounted) {
-      Navigator.of(parent, rootNavigator: true).pop();
-      showToast(parent, parent.tr(ok ? 'vcut_saved' : 'vcut_failed'));
-    }
+    // 在背景剪：不擋住畫面；做完原生端會發通知。
+    showToast(parent, parent.tr('job_started'));
+    unawaited(_cutInBackground(videoId, startMs, endMs, finalName));
   }
 
   @override
@@ -341,4 +301,21 @@ class _VideoCutSheetState extends State<_VideoCutSheet> {
       ),
     );
   }
+}
+
+Future<void> _cutInBackground(int videoId, int startMs, int endMs, String name) async {
+  final bool ok = await nativeTools.cutVideo(
+    videoId: videoId,
+    startMs: startMs,
+    endMs: endMs,
+    title: name,
+    jobRun: trNow('vcut_working'),
+    jobOk: trNow('vcut_saved'),
+    jobFail: trNow('vcut_failed'),
+  );
+  if (ok) {
+    // 新的影片進了手機的影片庫：重新讀一次，清單就會多一支。
+    await videos.load(silent: true);
+  }
+  bgToast(trNow(ok ? 'vcut_saved' : 'vcut_failed'));
 }
