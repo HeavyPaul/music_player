@@ -316,6 +316,16 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
               hit.on = false;
               unawaited(save());
             }
+            if (_snoozed.contains(hit.id)) {
+              // 按了貪睡：回到鬧鐘頁，讓使用者看到下一次什麼時候會響。
+              final NavigatorState? n = rootNavKey.currentState;
+              if (n != null) {
+                n.popUntil((Route<dynamic> r) => r.isFirst);
+                n.push<void>(
+                  MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
+                );
+              }
+            }
           }),
     );
   }

@@ -1507,7 +1507,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         return true;
     }
 
-    /** Opens the phone's camera to record a video. The video lands in Movies/Soundlight. */
+    /** Opens the phone's camera to record a video. The camera saves it itself, in its own folder. */
     private void videoRequest(MethodChannel.Result result) {
         if (pending != null && System.currentTimeMillis() - pendingAt > PENDING_MAX_MS) {
             finishPending("cancel");
@@ -1517,40 +1517,14 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             result.success("error");
             return;
         }
-        Uri created = null;
         try {
             Intent it = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
-            if (Build.VERSION.SDK_INT >= 29) {
-                String name = "Soundlight_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
-                        java.util.Locale.US).format(new java.util.Date());
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".mp4");
-                v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Soundlight");
-                v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
-                created = appContext.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
-                if (created == null) {
-                    result.success("error");
-                    return;
-                }
-                it.putExtra(MediaStore.EXTRA_OUTPUT, created);
-                it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                it.setClipData(ClipData.newRawUri("video", created));
-            }
-            videoUri = created;
+            videoUri = null;
             a.startActivityForResult(it, REQ_VIDEO);
             pending = result;
             pendingAt = System.currentTimeMillis();
         } catch (Throwable t) {
             Log.w(TAG, "video request failed", t);
-            videoUri = null;
-            if (created != null) {
-                try {
-                    appContext.getContentResolver().delete(created, null, null);
-                } catch (Throwable ignore) {
-                    // nothing more to do
-                }
-            }
             result.success("error");
         }
     }
