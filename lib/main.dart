@@ -12,6 +12,7 @@ import 'entitlements.dart';
 import 'home_page.dart';
 import 'i18n.dart';
 import 'headset.dart';
+import 'widget_sync.dart';
 import 'settings.dart';
 import 'theme.dart';
 
@@ -25,6 +26,7 @@ Future<void> main() async {
   // 向 Google Play 確認訂閱（不會擋住啟動，出錯也只是不能購買）。
   unawaited(billing.init());
   unawaited(headset.start());
+  widgetSync.start();
   String? startupNote;
   try {
     await JustAudioBackground.init(

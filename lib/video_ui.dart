@@ -104,6 +104,59 @@ class _VideosSectionState extends State<VideosSection> {
     );
   }
 
+  Future<void> _videoMenu(BuildContext context, VideoItem v) {
+    return showAppSheet<void>(
+      context,
+      (BuildContext c) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+            child: Text(
+              v.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textHi,
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          MenuRow(
+            icon: Icons.share_outlined,
+            label: c.tr('menu_share'),
+            onTap: () async {
+              Navigator.of(c).pop();
+              final bool ok = await nativeTools.shareVideo(v.id, v.title);
+              if (!ok && context.mounted) {
+                showToast(context, context.tr('video_share_failed'));
+              }
+            },
+          ),
+          MenuRow(
+            icon: Icons.edit_outlined,
+            label: c.tr('rename'),
+            onTap: () async {
+              Navigator.of(c).pop();
+              final String? name = await askText(
+                context,
+                title: context.tr('rename'),
+                initial: v.title,
+                hint: context.tr('name_hint'),
+                okLabel: context.tr('save'),
+                maxLength: 80,
+              );
+              if (name != null) await videos.renameVideo(v, name);
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
   Future<void> _record() async {
     final String r = await nativeTools.recordVideo();
     if (!mounted) return;
@@ -196,6 +249,9 @@ class _VideosSectionState extends State<VideosSection> {
                     return VideoRow(
                       item: list[i],
                       onTap: () => openVideo(context, list, i),
+                      onMore: kNativeEnabled
+                          ? () => _videoMenu(context, list[i])
+                          : null,
                     );
                   },
                 ),
@@ -219,10 +275,11 @@ String _resolutionLabel(VideoItem v) {
 }
 
 class VideoRow extends StatelessWidget {
-  const VideoRow({super.key, required this.item, required this.onTap});
+  const VideoRow({super.key, required this.item, required this.onTap, this.onMore});
 
   final VideoItem item;
   final VoidCallback onTap;
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -272,6 +329,11 @@ class VideoRow extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onMore != null)
+                  IconButton(
+                    icon: const Icon(Icons.more_vert_rounded, color: AppColors.textMid),
+                    onPressed: onMore,
+                  ),
               ],
             ),
           ),

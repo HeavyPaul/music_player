@@ -263,6 +263,27 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("widgetUpdate".equals(method)) {
+                if (appContext != null) {
+                    String wt = call.argument("title");
+                    String wa = call.argument("artist");
+                    Boolean wp = call.argument("playing");
+                    String wit = call.argument("idleTitle");
+                    String wix = call.argument("idleText");
+                    appContext.getSharedPreferences(SoundlightWidget.PREFS, Context.MODE_PRIVATE).edit()
+                            .putString("title", wt == null ? "" : wt)
+                            .putString("artist", wa == null ? "" : wa)
+                            .putBoolean("playing", wp != null && wp.booleanValue())
+                            .putString("idle_title", wit == null ? "Soundlight" : wit)
+                            .putString("idle_text", wix == null ? "" : wix)
+                            .apply();
+                    SoundlightWidget.refresh(appContext);
+                }
+                result.success(Boolean.TRUE);
+            } else if ("shareVideo".equals(method)) {
+                Number vid = call.argument("id");
+                String vtitle = call.argument("title");
+                result.success(Boolean.valueOf(vid != null && shareVideo(vid.longValue(), vtitle)));
             } else if ("shareImage".equals(method)) {
                 byte[] ibytes = call.argument("bytes");
                 String ititle = call.argument("title");
@@ -1600,6 +1621,43 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             closeQuietly(os);
         }
         finishPending(out);
+    }
+
+    private boolean shareVideo(long id, String title) {
+        Context ctx = activity != null ? activity : appContext;
+        if (ctx == null) {
+            return false;
+        }
+        try {
+            Uri uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
+            String mime = null;
+            try {
+                mime = ctx.getContentResolver().getType(uri);
+            } catch (Throwable t) {
+                mime = null;
+            }
+            if (mime == null || !mime.startsWith("video/")) {
+                mime = "video/*";
+            }
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            if (title != null && title.length() > 0) {
+                send.putExtra(Intent.EXTRA_SUBJECT, title);
+            }
+            send.setClipData(ClipData.newRawUri("video", uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!(ctx instanceof Activity)) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(chooser);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "shareVideo failed", t);
+            return false;
+        }
     }
 
     /** Saves a picture (PNG bytes) in Pictures/Soundlight and opens the share sheet for it. */

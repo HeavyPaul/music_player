@@ -208,7 +208,7 @@ if VIDEO or TOOLS:
     java_dir.mkdir(parents=True, exist_ok=True)
     for _flag, _name in ((VIDEO, "MediaChannel"), (TOOLS, "ToolsChannel"),
                          (TOOLS, "AlarmReceiver"), (TOOLS, "BootReceiver"),
-                         (TOOLS, "AlarmService")):
+                         (TOOLS, "AlarmService"), (TOOLS, "SoundlightWidget")):
         if not _flag:
             continue
         tmpl = HERE / "android_native" / f"{_name}.java.tmpl"
@@ -236,6 +236,32 @@ if TOOLS and main_pkg:
         _m = _m.replace("</application>", _recv + "    </application>", 1)
         manifest.write_text(_m, encoding="utf-8")
         print("alarm receivers added to the manifest")
+    # 桌面小工具：receiver 要寫進 manifest，版面／背景／設定檔放進 res。
+    _m = manifest.read_text(encoding="utf-8")
+    if "SoundlightWidget" not in _m:
+        _w = (
+            f'        <receiver android:name="{main_pkg}.SoundlightWidget" android:exported="true"\n'
+            '                  android:label="Soundlight">\n'
+            '            <intent-filter>\n'
+            '                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>\n'
+            '            </intent-filter>\n'
+            '            <meta-data android:name="android.appwidget.provider"\n'
+            '                       android:resource="@xml/soundlight_widget_info"/>\n'
+            '        </receiver>\n'
+        )
+        _m = _m.replace("</application>", _w + "    </application>", 1)
+        manifest.write_text(_m, encoding="utf-8")
+        print("widget receiver added to the manifest")
+    _wres = HERE / "android_res"
+    if _wres.is_dir():
+        for _sub in ("layout", "drawable", "xml"):
+            _src = _wres / _sub
+            if _src.is_dir():
+                _dst = root / "app/src/main/res" / _sub
+                _dst.mkdir(parents=True, exist_ok=True)
+                for _f in sorted(_src.glob("*.xml")):
+                    shutil.copyfile(_f, _dst / _f.name)
+        print("widget resources installed")
     # 內建的早晨鈴聲（自己合成的原創音樂）放進 res/raw，通知可以直接用。
     _tunes = HERE / "alarm_tunes"
     if _tunes.is_dir():

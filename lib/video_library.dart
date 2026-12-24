@@ -2,11 +2,13 @@
 // 影片清單和縮圖是跟 Android 系統的媒體庫要的（原生程式在 android 資料夾，
 // 由 tools/patch_android.py 自動放進去），所以這裡用一條「管道」（MethodChannel）跟它說話。
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 enum VideoSort { added, title, duration, size }
 
@@ -57,7 +59,47 @@ class VideoLibrary extends ChangeNotifier {
 
   String _str(dynamic v) => v == null ? '' : v.toString();
 
+  /// 使用者自己改的影片名稱（只改 App 裡顯示的，不動手機裡的檔案）。
+  final Map<int, String> _titles = <int, String>{};
+
+  Future<void> _loadTitles() async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      final Object? t = jsonDecode(p.getString('video_titles') ?? '{}');
+      _titles.clear();
+      if (t is Map) {
+        t.forEach((Object? k, Object? v) {
+          final int? id = int.tryParse('$k');
+          if (id != null && v is String && v.trim().isNotEmpty) _titles[id] = v;
+        });
+      }
+    } catch (_) {
+      // 壞掉就當作沒改過。
+    }
+  }
+
+  /// 改影片名。空白代表還原成原本的名字。
+  Future<void> renameVideo(VideoItem v, String title) async {
+    final String t = title.trim();
+    if (t.isEmpty) {
+      _titles.remove(v.id);
+    } else {
+      _titles[v.id] = t;
+    }
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setString(
+        'video_titles',
+        jsonEncode(_titles.map((int k, String s) => MapEntry<String, String>('$k', s))),
+      );
+    } catch (_) {
+      // 存不到就算了。
+    }
+    await load(silent: true);
+  }
+
   Future<List<VideoItem>> _query() async {
+    await _loadTitles();
     final List<dynamic>? raw =
         await _ch.invokeMethod<List<dynamic>>('listVideos');
     final List<VideoItem> out = <VideoItem>[];
@@ -69,7 +111,7 @@ class VideoLibrary extends ChangeNotifier {
       out.add(
         VideoItem(
           id: id,
-          title: _str(e['title']),
+          title: _titles[id] ?? _str(e['title']),
           durationMs: _int(e['duration']),
           sizeBytes: _int(e['size']),
           width: _int(e['width']),

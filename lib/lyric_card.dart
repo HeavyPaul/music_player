@@ -16,8 +16,17 @@ import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
-/// 圖片上最多放幾行。
-const int kCardMaxLines = 8;
+/// 圖片上最多放幾行（太多的話圖片會長到手機放不下）。
+const int kCardMaxLines = 80;
+
+/// 依行數決定字體大小：行數越多，字越小，整張圖才裝得下。
+double cardFontSize(int lines) {
+  if (lines <= 4) return 24;
+  if (lines <= 8) return 20;
+  if (lines <= 16) return 17;
+  if (lines <= 32) return 15;
+  return 13;
+}
 
 /// 圖片的背景漸層（上到下）。
 const List<List<Color>> kCardThemes = <List<Color>>[
@@ -63,7 +72,7 @@ class _LyricCardPageState extends State<LyricCardPage> {
   @override
   void initState() {
     super.initState();
-    final int n = widget.lines.length < 4 ? widget.lines.length : 4;
+    final int n = widget.lines.length < kCardMaxLines ? widget.lines.length : kCardMaxLines;
     _picked = <int>{for (int i = 0; i < n; i++) i};
   }
 
@@ -159,10 +168,27 @@ class _LyricCardPageState extends State<LyricCardPage> {
           ),
           const SizedBox(height: 16),
           Text(
-            context.tr('lc_pick', <String, String>{'n': '$kCardMaxLines'}),
+            context.tr('lc_pick'),
             style: const TextStyle(color: AppColors.textMid, fontSize: 13),
           ),
-          const SizedBox(height: 6),
+          Row(
+            children: <Widget>[
+              TextButton(
+                onPressed: () => setState(() {
+                  _picked
+                    ..clear()
+                    ..addAll(<int>[
+                      for (int i = 0; i < widget.lines.length && i < kCardMaxLines; i++) i,
+                    ]);
+                }),
+                child: Text(context.tr('lc_all')),
+              ),
+              TextButton(
+                onPressed: () => setState(_picked.clear),
+                child: Text(context.tr('lc_clear')),
+              ),
+            ],
+          ),
           for (int i = 0; i < widget.lines.length; i++)
             CheckboxListTile(
               dense: true,
@@ -187,7 +213,7 @@ class _LyricCardPageState extends State<LyricCardPage> {
   }
 }
 
-/// 要拍成圖片的那張卡片。大小固定 360x450，輸出時放大 3 倍變成 1080x1350。
+/// 要拍成圖片的那張卡片。寬度固定 360，高度依歌詞行數自動變長；輸出時放大 3 倍。
 class _Card extends StatelessWidget {
   const _Card({
     required this.title,
@@ -205,8 +231,6 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: 360,
-      height: 450,
-      padding: const EdgeInsets.fromLTRB(28, 36, 28, 24),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -214,79 +238,84 @@ class _Card extends StatelessWidget {
           colors: colors,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const Text(
-            '\u201C',
-            style: TextStyle(
-              color: Color(0x99FFFFFF),
-              fontSize: 56,
-              height: 0.8,
-              fontWeight: FontWeight.w700,
-              decoration: TextDecoration.none,
-            ),
-          ),
-          Expanded(
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: 304,
-                  child: Text(
-                    lines.join('\n'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      height: 1.5,
-                      fontWeight: FontWeight.w700,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              decoration: TextDecoration.none,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xCCFFFFFF),
-                    fontSize: 13,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 450),
+        child: IntrinsicHeight(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(28, 36, 28, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text(
+                  '\u201C',
+                  style: TextStyle(
+                    color: Color(0x99FFFFFF),
+                    fontSize: 56,
+                    height: 0.8,
+                    fontWeight: FontWeight.w700,
                     decoration: TextDecoration.none,
                   ),
                 ),
-              ),
-              const Text(
-                'Soundlight',
-                style: TextStyle(
-                  color: Color(0x99FFFFFF),
-                  fontSize: 12,
-                  letterSpacing: 1.2,
-                  fontWeight: FontWeight.w600,
-                  decoration: TextDecoration.none,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        lines.join('\n'),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: cardFontSize(lines.length),
+                          height: 1.5,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xCCFFFFFF),
+                          fontSize: 13,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Soundlight',
+                      style: TextStyle(
+                        color: Color(0x99FFFFFF),
+                        fontSize: 12,
+                        letterSpacing: 1.2,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }

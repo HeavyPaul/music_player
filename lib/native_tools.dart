@@ -431,6 +431,32 @@ class NativeTools {
     }
   }
 
+  /// 告訴桌面小工具現在在播什麼。[title] 空白代表沒有在播。
+  Future<void> widgetUpdate({
+    required String title,
+    required String artist,
+    required bool playing,
+    required String idleTitle,
+    required String idleText,
+  }) async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('widgetUpdate', <String, Object?>{
+        'title': title,
+        'artist': artist,
+        'playing': playing,
+        'idleTitle': idleTitle,
+        'idleText': idleText,
+      });
+    } catch (_) {
+      // 小工具更新不了就算了，不影響播放。
+    }
+  }
+
+  /// 分享一部影片。
+  Future<bool> shareVideo(int id, String title) =>
+      _bool('shareVideo', <String, Object?>{'id': id, 'title': title});
+
   /// 把一張圖片（PNG）存到相簿並打開分享選單。
   Future<bool> shareImage(Uint8List bytes, String title) =>
       _bool('shareImage', <String, Object?>{'bytes': bytes, 'title': title});
