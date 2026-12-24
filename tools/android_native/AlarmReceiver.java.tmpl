@@ -65,17 +65,19 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 }
             }
             boolean handled = false;
-            if (hit != null && hit.songs.length() > 0) {
-                // the user's own music: a service plays it right away, no need to open the app
+            if (hit != null) {
+                // every alarm rings through the service (music, built-in tune or the phone's own sound):
+                // it loops, fades in, takes the audio focus and has Stop / Snooze buttons
                 try {
                     Intent svc = new Intent(ctx, AlarmService.class);
                     svc.putExtra("id", real);
+                    Object started;
                     if (Build.VERSION.SDK_INT >= 26) {
-                        ctx.startForegroundService(svc);
+                        started = ctx.startForegroundService(svc);
                     } else {
-                        ctx.startService(svc);
+                        started = ctx.startService(svc);
                     }
-                    handled = true;
+                    handled = started != null;
                 } catch (Throwable t) {
                     Log.w(TAG, "could not start the music service", t);
                 }
@@ -87,6 +89,16 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 afterFire(ctx, id);
             } else {
                 sp.edit().remove("snooze_" + real).apply();
+                if (hit != null && hit.days == 0) {
+                    markOnceOff(ctx, real);
+                    List<Item> all = readList(sp);
+                    for (Item x : all) {
+                        if (x.id == real) {
+                            x.on = false;
+                        }
+                    }
+                    writeList(sp, all);
+                }
                 refreshNext(ctx);
             }
         } catch (Throwable t) {
@@ -226,6 +238,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
             return false;
         }
         PendingIntent pi = ringIntent(ctx, id);
+        if (id < SNOOZE_BASE) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("next_" + id, when).apply();
+        }
         try {
             // setAlarmClock needs no special permission (it is the call clock apps use), rings on the dot even in
             // Doze, and lets the receiver start the ringing service. The old "canScheduleExactAlarms" check
@@ -258,6 +273,8 @@ public final class AlarmReceiver extends BroadcastReceiver {
         if (id >= SNOOZE_BASE) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .remove("snooze_" + (id - SNOOZE_BASE)).apply();
+        } else {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("next_" + id).apply();
         }
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am != null) {
@@ -265,22 +282,109 @@ public final class AlarmReceiver extends BroadcastReceiver {
         }
     }
 
-    /** Sets (or cancels) every alarm in the stored list. Returns true when all are exact. */
+    /** An alarm (or snooze) that was due while the phone was off still rings if it is at most this late. */
+    static final long MISSED_MAX_MS = 30L * 60L * 1000L;
+
+    static boolean isUsedUp(SharedPreferences sp, int id) {
+        for (String part : sp.getString(KEY_ONCE_OFF, "").split(",")) {
+            if (part.equals(String.valueOf(id))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void clearOnceOff(SharedPreferences sp, int id) {
+        StringBuilder keep = new StringBuilder();
+        for (String part : sp.getString(KEY_ONCE_OFF, "").split(",")) {
+            if (part.length() > 0 && !part.equals(String.valueOf(id))) {
+                if (keep.length() > 0) {
+                    keep.append(',');
+                }
+                keep.append(part);
+            }
+        }
+        sp.edit().putString(KEY_ONCE_OFF, keep.toString()).apply();
+    }
+
     static boolean scheduleAll(Context ctx) {
+        return scheduleAll(ctx, false);
+    }
+
+    /**
+     * Sets (or cancels) every alarm in the stored list and brings back pending snoozes.
+     * Returns true when all are exact. afterBoot: also ring, a moment from now, what was due while the phone was off.
+     */
+    static boolean scheduleAll(Context ctx, boolean afterBoot) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         boolean exact = true;
         long now = System.currentTimeMillis();
-        for (Item it : readList(sp)) {
+        List<Item> list = readList(sp);
+        for (Item it : list) {
             if (it.on) {
-                if (!setAt(ctx, it.id, nextTrigger(it.hour, it.minute, it.days, now))) {
+                long t = nextTrigger(it.hour, it.minute, it.days, now);
+                if (afterBoot) {
+                    long planned = sp.getLong("next_" + it.id, 0L);
+                    if (planned > 0L && planned <= now && now - planned <= MISSED_MAX_MS) {
+                        t = now + 3000L;
+                    }
+                }
+                if (!setAt(ctx, it.id, t)) {
                     exact = false;
                 }
             } else {
                 cancel(ctx, it.id);
+                // a one-time alarm that already rang is "off" but its snooze must keep going
+                if (!isUsedUp(sp, it.id)) {
+                    cancel(ctx, it.id + SNOOZE_BASE);
+                }
+            }
+        }
+        // pending snoozes survive a restart, an app update and a time change
+        for (java.util.Map.Entry<String, ?> e : new java.util.HashMap<String, Object>(sp.getAll()).entrySet()) {
+            String k = e.getKey();
+            if (!k.startsWith("snooze_") || !(e.getValue() instanceof Long)) {
+                continue;
+            }
+            int real;
+            try {
+                real = Integer.parseInt(k.substring(7));
+            } catch (NumberFormatException bad) {
+                continue;
+            }
+            long when = ((Long) e.getValue()).longValue();
+            boolean exists = false;
+            for (Item it : list) {
+                if (it.id == real) {
+                    exists = true;
+                }
+            }
+            if (!exists) {
+                cancel(ctx, real + SNOOZE_BASE);
+            } else if (when > now) {
+                setAt(ctx, real + SNOOZE_BASE, when);
+            } else if (afterBoot && now - when <= MISSED_MAX_MS) {
+                setAt(ctx, real + SNOOZE_BASE, now + 3000L);
+            } else {
+                sp.edit().remove(k).apply();
             }
         }
         refreshNext(ctx);
         return exact;
+    }
+
+    static final String KEY_ONCE_OFF = "once_off";
+
+    /** Remembers that a one-time alarm has used up its ring, so the app can switch it off in its own list. */
+    static void markOnceOff(Context ctx, int realId) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String cur = sp.getString(KEY_ONCE_OFF, "");
+        for (String part : cur.split(",")) {
+            if (part.equals(String.valueOf(realId))) {
+                return;
+            }
+        }
+        sp.edit().putString(KEY_ONCE_OFF, cur.length() == 0 ? String.valueOf(realId) : cur + "," + realId).apply();
     }
 
     /** After a real alarm rang: a one-time alarm switches off, a repeating one is set again. */
@@ -293,6 +397,8 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
             if (it.days == 0) {
                 it.on = false;
+                markOnceOff(ctx, it.id);
+                sp.edit().remove("next_" + it.id).apply();
             } else {
                 setAt(ctx, it.id, nextTrigger(it.hour, it.minute, it.days, System.currentTimeMillis() + 60000L));
             }

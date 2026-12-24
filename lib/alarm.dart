@@ -166,8 +166,11 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       const Duration(seconds: 5),
       (Timer t) => unawaited(checkFired()),
     );
-    unawaited(checkFired());
-    unawaited(_sync());
+    // 先看有沒有「只響一次」的鬧鐘已經用完，再把清單交給原生，避免把它重新開起來。
+    unawaited(() async {
+      await checkFired();
+      await _sync();
+    }());
   }
 
   @override
@@ -210,8 +213,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     return id;
   }
 
-  Future<void> save() async {
-    notifyListeners();
+  Future<void> _persist() async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setString(
@@ -221,7 +223,28 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       // 存不到就算了。
     }
+  }
+
+  Future<void> save() async {
+    notifyListeners();
+    await _persist();
     await _sync();
+  }
+
+  /// 正在響的鬧鐘編號（沒有就是 -1）。
+  int _ringingId = -1;
+
+  /// 原生那邊記得「只響一次」的鬧鐘已經用完了：把它們在清單裡關掉。回傳有沒有改動。
+  Future<bool> _absorbOnceOff(int except) async {
+    final List<int> used = await nativeTools.takeOnceOff(except: except);
+    bool changed = false;
+    for (final AlarmItem a in items) {
+      if (used.contains(a.id) && a.days == 0 && a.on) {
+        a.on = false;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /// 給原生的資料：放自己音樂的鬧鐘，連歌曲編號一起交給它（響的時候原生自己播，不用打開 App）。
@@ -237,7 +260,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       m['songs'] = ref;
     } else if (a.isMusic) {
       final List<SongModel> list = songsFor(a);
-      m['songs'] = list.take(500).map((SongModel e) => e.id).toList();
+      if (list.isNotEmpty || app.songs.isNotEmpty) {
+        m['songs'] = list.take(500).map((SongModel e) => e.id).toList();
+      } // 歌庫還沒讀好：不送清單，原生會保留上次的。
     } else {
       m['songs'] = <int>[];
     }
@@ -254,19 +279,30 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
           b.write('${e.id},');
         }
         b.write('|');
+      } else if (a.on && a.isClip) {
+        b.write('${a.id}:');
+        for (final SavedClip c in app.clips) {
+          if (c.id == a.source.substring(5)) b.write('${c.songId}_${c.startMs}_${c.endMs}');
+        }
+        b.write('|');
       }
     }
     return b.toString();
   }
 
   void _onApp() {
-    if (!items.any((AlarmItem a) => a.on && a.isMusic)) return;
+    if (!items.any((AlarmItem a) => a.on && (a.isMusic || a.isClip))) return;
     if (_signature() == _lastSig) return;
     _resync?.cancel();
     _resync = Timer(const Duration(seconds: 3), () => unawaited(_sync()));
   }
 
   Future<void> _sync() async {
+    // 先聽聽原生有沒有用完的「只響一次」鬧鐘，免得把它又重新開起來。
+    if (await _absorbOnceOff(_ringingId)) {
+      notifyListeners();
+      await _persist();
+    }
     _lastSig = _signature();
     if (items.any((AlarmItem e) => e.on)) {
       try {
@@ -295,6 +331,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> checkFired() async {
     if (_ringing) return;
     final int id = await nativeTools.alarmFired();
+    if (await _absorbOnceOff(id)) await save();
     if (id < 0) {
       if (await nativeTools.takeOpenAlarms()) {
         rootNavKey.currentState?.push<void>(
@@ -314,6 +351,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     final NavigatorState? nav = rootNavKey.currentState;
     if (nav == null) return; // 畫面還沒好，下次再看
     _ringing = true;
+    _ringingId = hit.id;
     _snoozed.remove(hit.id);
     unawaited(
       nav
@@ -325,28 +363,31 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
           )
           .whenComplete(() {
             _ringing = false;
-            // 只響一次的鬧鐘：真的停掉了才關；按了貪睡就先開著，等 10 分鐘後再響。
-            if (hit!.days == 0 && hit.on && !_snoozed.contains(hit.id)) {
-              hit.on = false;
-              unawaited(save());
-            }
-            {
-              final NavigatorState? n = rootNavKey.currentState;
-              if (n != null) {
-                n.popUntil((Route<dynamic> r) => r.isFirst);
-                if (_snoozed.contains(hit.id)) {
-                  // 貪睡：直接收起 App，讓螢幕自己熄掉（要繼續睡）。
-                  unawaited(nativeTools.closeApp());
-                } else {
-                  // 停止：回到鬧鐘頁。
-                  n.push<void>(
-                    MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
-                  );
-                }
-              }
-            }
+            _ringingId = -1;
+            unawaited(_afterRing(hit!));
           }),
     );
+  }
+
+  /// 響鈴畫面關掉之後：貪睡（包含在通知上按的）就收起 App；停止就回到鬧鐘頁。
+  Future<void> _afterRing(AlarmItem a) async {
+    final bool snoozing = _snoozed.contains(a.id) || await nativeTools.snoozePending(a.id);
+    if (snoozing) _snoozed.add(a.id);
+    // 只響一次的鬧鐘：真的停掉了才關；按了貪睡就先開著，等貪睡響完再關。
+    if (a.days == 0 && a.on && !snoozing) {
+      a.on = false;
+      await save();
+    }
+    final NavigatorState? n = rootNavKey.currentState;
+    if (n == null) return;
+    n.popUntil((Route<dynamic> r) => r.isFirst);
+    if (snoozing) {
+      unawaited(nativeTools.closeApp());
+    } else {
+      n.push<void>(
+        MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
+      );
+    }
   }
 
   List<SongModel> songsFor(AlarmItem a) {

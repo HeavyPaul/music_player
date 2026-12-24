@@ -93,6 +93,13 @@ public final class AlarmService extends Service {
         } catch (Throwable t) {
             Log.w(TAG, "service start failed", t);
             try {
+                stopForeground(false);
+                AlarmReceiver.showNotification(this,
+                        getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE), "");
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+            try {
                 stopSelf();
             } catch (Throwable ignore) {
                 // nothing more to do
@@ -102,6 +109,11 @@ public final class AlarmService extends Service {
     }
 
     private void beginRing(int id) {
+        // a second alarm (or a snooze) may start while one is still ringing: begin from a clean state
+        handler.removeCallbacksAndMessages(null);
+        releasePlayer();
+        giveBackAudioFocus();
+        fallbackPlaying = false;
         instance = this;
         alarmId = id;
         SharedPreferences sp = getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
@@ -132,8 +144,11 @@ public final class AlarmService extends Service {
         Collections.shuffle(queue);
         pos = 0;
         failures = 0;
+        String tune = item == null ? "" : item.tune;
         if (queue.isEmpty()) {
-            playFallback();
+            if (tune.length() == 0 || !playTune(tune)) {
+                playFallback();
+            }
         } else {
             playNext();
         }
@@ -276,8 +291,9 @@ public final class AlarmService extends Service {
         }
         String songRef = queue.get(pos % queue.size());
         pos++;
+        MediaPlayer mp = null;
         try {
-            MediaPlayer mp = new MediaPlayer();
+            mp = new MediaPlayer();
             mp.setAudioAttributes(alarmAttrs());
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
             clipStartMs = -1;
@@ -337,6 +353,13 @@ public final class AlarmService extends Service {
             }
         } catch (Throwable t) {
             Log.w(TAG, "song failed, trying the next one", t);
+            if (mp != null && mp != player) {
+                try {
+                    mp.release();
+                } catch (Throwable ignore) {
+                    // already released
+                }
+            }
             failures++;
             handler.post(new Runnable() {
                 @Override
@@ -344,6 +367,31 @@ public final class AlarmService extends Service {
                     playNext();
                 }
             });
+        }
+    }
+
+    /** One of the built-in morning tunes (a raw resource of the app), looping until stopped. */
+    private boolean playTune(String name) {
+        try {
+            int res = getResources().getIdentifier(name, "raw", getPackageName());
+            if (res == 0) {
+                return false;
+            }
+            releasePlayer();
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(alarmAttrs());
+            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setDataSource(this, Uri.parse("android.resource://" + getPackageName() + "/raw/" + name));
+            mp.setLooping(true);
+            mp.prepare();
+            mp.setVolume(volume, volume);
+            mp.start();
+            player = mp;
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "tune failed, using the phone's alarm sound", t);
+            releasePlayer();
+            return false;
         }
     }
 

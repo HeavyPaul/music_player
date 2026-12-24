@@ -281,6 +281,31 @@ class NativeTools {
     }
   }
 
+  /// 這個鬧鐘現在有沒有一個還沒響的貪睡（在通知上按貪睡也算）。
+  Future<bool> snoozePending(int id) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('snoozePending', <String, Object?>{'id': id});
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 已經響過、用完的「只響一次」鬧鐘編號（App 沒開著的時候響的也算）。[except] 是正在響的那個。
+  Future<List<int>> takeOnceOff({int except = -1}) async {
+    if (!kNativeEnabled) return <int>[];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('takeOnceOff', <String, Object?>{'except': except});
+      if (raw is List) {
+        return <int>[for (final Object? e in raw) if (e is num) e.toInt()];
+      }
+    } catch (_) {
+      // 問不到就算了。
+    }
+    return <int>[];
+  }
+
   /// 貪睡：[minutes] 分鐘後再響一次。
   Future<bool> alarmSnooze(int id, int minutes) async {
     if (!kNativeEnabled) return false;

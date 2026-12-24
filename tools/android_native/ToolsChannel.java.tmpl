@@ -236,6 +236,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 result.success(Boolean.valueOf(want));
             } else if ("alarmFired".equals(method)) {
                 result.success(Integer.valueOf(alarmFired()));
+            } else if ("snoozePending".equals(method)) {
+                Number spid = call.argument("id");
+                boolean pend = false;
+                if (spid != null && appContext != null) {
+                    pend = alarmPrefs().getLong("snooze_" + spid.intValue(), 0L) > System.currentTimeMillis();
+                }
+                result.success(Boolean.valueOf(pend));
+            } else if ("takeOnceOff".equals(method)) {
+                Number except = call.argument("except");
+                result.success(takeOnceOff(except == null ? -1 : except.intValue()));
             } else if ("alarmClear".equals(method)) {
                 alarmClear();
                 result.success(Boolean.TRUE);
@@ -773,8 +783,23 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                             }
                         }
                         it.songs = sb.toString();
+                    } else {
+                        // the app could not list the songs yet (library still loading): keep what we had
+                        for (AlarmReceiver.Item prev : old) {
+                            if (prev.id == it.id) {
+                                it.songs = prev.songs;
+                            }
+                        }
                     }
                     fresh.add(it);
+                }
+            }
+            // a one-time alarm that already rang stays off here even if the app still shows it as on
+            // (the app only learns about it later); a pending snooze keeps going on its own
+            for (AlarmReceiver.Item f : fresh) {
+                if (f.days == 0 && f.on && AlarmReceiver.isUsedUp(sp, f.id)
+                        && sp.getLong("snooze_" + f.id, 0L) > System.currentTimeMillis()) {
+                    f.on = false;
                 }
             }
             // an alarm that is no longer in the list must not ring any more
@@ -788,6 +813,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 if (!kept) {
                     AlarmReceiver.cancel(appContext, o.id);
                     AlarmReceiver.cancel(appContext, o.id + AlarmReceiver.SNOOZE_BASE);
+                    AlarmReceiver.clearOnceOff(sp, o.id);
                 }
             }
             AlarmReceiver.writeList(sp, fresh);
@@ -823,6 +849,48 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             Log.w(TAG, "alarmSnooze failed", t);
             return false;
         }
+    }
+
+    /**
+     * One-time alarms that already rang (the app may have been closed when they did): the app switches them off in
+     * its own list. An alarm that is ringing now ("except") or snoozing is left for later.
+     */
+    private List<Integer> takeOnceOff(int except) {
+        List<Integer> out = new ArrayList<Integer>();
+        if (appContext == null) {
+            return out;
+        }
+        try {
+            SharedPreferences sp = alarmPrefs();
+            String cur = sp.getString(AlarmReceiver.KEY_ONCE_OFF, "");
+            StringBuilder keep = new StringBuilder();
+            long now = System.currentTimeMillis();
+            for (String part : cur.split(",")) {
+                if (part.length() == 0) {
+                    continue;
+                }
+                int id;
+                try {
+                    id = Integer.parseInt(part);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                if (id == except || sp.getLong("snooze_" + id, 0L) > now) {
+                    if (keep.length() > 0) {
+                        keep.append(',');
+                    }
+                    keep.append(id);
+                } else {
+                    out.add(Integer.valueOf(id));
+                }
+            }
+            if (!out.isEmpty()) {
+                sp.edit().putString(AlarmReceiver.KEY_ONCE_OFF, keep.toString()).apply();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "takeOnceOff failed", t);
+        }
+        return out;
     }
 
     /** The id of an alarm that rang and was not handled yet, or -1. It stays until alarmClear. */

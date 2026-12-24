@@ -46,7 +46,8 @@ if TOOLS:
     # 等化器／重低音要用（一般權限，安裝時自動給，不會跳出詢問）。
     WANTED_PERMISSIONS.append(("MODIFY_AUDIO_SETTINGS", ""))
     # 鬧鐘（準時響、開機後重排、鎖定畫面時顯示）和錄音。
-    for _p in ("RECORD_AUDIO", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM",
+    # （不再要 SCHEDULE_EXACT_ALARM：鬧鐘用 setAlarmClock，不需要這個權限，上架時也少一份申報。）
+    for _p in ("RECORD_AUDIO", "POST_NOTIFICATIONS",
                "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WRITE_SETTINGS"):
         WANTED_PERMISSIONS.append((_p, ""))
 
@@ -230,6 +231,8 @@ if TOOLS and main_pkg:
             '            <intent-filter>\n'
             '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
             '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
+            '                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>\n'
+            '                <action android:name="android.intent.action.TIME_SET"/>\n'
             '            </intent-filter>\n'
             '        </receiver>\n'
         )

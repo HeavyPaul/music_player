@@ -10,7 +10,10 @@ public final class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         try {
-            AlarmReceiver.scheduleAll(ctx);
+            String action = intent == null ? null : intent.getAction();
+            boolean restart = Intent.ACTION_BOOT_COMPLETED.equals(action)
+                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action);
+            AlarmReceiver.scheduleAll(ctx, restart);
         } catch (Throwable t) {
             Log.w("SoundlightAlarm", "reschedule after boot failed", t);
         }
