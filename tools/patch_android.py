@@ -46,7 +46,11 @@ if TOOLS:
     # 等化器／重低音要用（一般權限，安裝時自動給，不會跳出詢問）。
     WANTED_PERMISSIONS.append(("MODIFY_AUDIO_SETTINGS", ""))
     # 鬧鐘（準時響、開機後重排、鎖定畫面時顯示）和錄音。
-    # （不再要 SCHEDULE_EXACT_ALARM：鬧鐘用 setAlarmClock，不需要這個權限，上架時也少一份申報。）
+    # 準時鬧鐘：新版 Android 連 setAlarmClock 也要這個權限，沒有的話會被拒絕，鬧鐘就遲到、還只響系統音。
+    # USE_EXACT_ALARM（Android 13+）安裝時自動給，不能被關掉，專給鬧鐘類 App；
+    # SCHEDULE_EXACT_ALARM 只給 Android 12 用。
+    WANTED_PERMISSIONS.append(("USE_EXACT_ALARM", ""))
+    WANTED_PERMISSIONS.append(("SCHEDULE_EXACT_ALARM", ' android:maxSdkVersion="32"'))
     for _p in ("RECORD_AUDIO", "POST_NOTIFICATIONS",
                "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WRITE_SETTINGS"):
         WANTED_PERMISSIONS.append((_p, ""))
