@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'alarm.dart';
@@ -995,6 +996,45 @@ class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingO
     setState(() => _health = h);
   }
 
+  Future<void> _showLog() async {
+    final String text = await nativeTools.alarmLog();
+    if (!mounted) return;
+    final String shown = text.isEmpty ? context.tr('alarm_log_empty') : text;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dc) => AlertDialog(
+        title: Text(dc.tr('alarm_log_title')),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            reverse: true,
+            child: SelectableText(
+              shown,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.35),
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              unawaited(Clipboard.setData(ClipboardData(text: text)));
+              showToast(dc, dc.tr('alarm_log_copied'));
+            },
+            child: Text(dc.tr('alarm_log_copy')),
+          ),
+          TextButton(
+            onPressed: () {
+              unawaited(nativeTools.alarmLogClear());
+              Navigator.of(dc).pop();
+            },
+            child: Text(dc.tr('alarm_log_clear')),
+          ),
+          TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(dc.tr('close'))),
+        ],
+      ),
+    );
+  }
+
   /// 有問題的項目：每一個是 [文字的鍵, 要打開的設定頁]。
   List<List<String>> _issues(Map<String, Object?> h) {
     final List<List<String>> out = <List<String>>[];
@@ -1053,6 +1093,13 @@ class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingO
                   style: const TextStyle(color: AppColors.textMid, fontSize: 12.5, height: 1.4),
                 ),
               ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => unawaited(_showLog()),
+                child: Text(context.tr('alarm_log_title')),
+              ),
+            ),
             for (final List<String> it in issues)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

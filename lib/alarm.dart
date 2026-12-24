@@ -367,6 +367,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       }
       return;
     }
+    unawaited(nativeTools.alarmLogAdd('opened while ringing id=$id, alarms in list=${items.length}'));
     AlarmItem? hit;
     if (id == kTestAlarmId) {
       hit = _testItem ?? AlarmItem(id: kTestAlarmId, hour: 0, minute: 0, source: 'sys');
@@ -376,11 +377,15 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (hit == null) {
+      unawaited(nativeTools.alarmLogAdd('ringing alarm $id is not in the list: cleared'));
       await nativeTools.alarmClear();
       return;
     }
     final NavigatorState? nav = rootNavKey.currentState;
-    if (nav == null) return; // 畫面還沒好，下次再看
+    if (nav == null) {
+      unawaited(nativeTools.alarmLogAdd('screen not ready, will look again'));
+      return; // 畫面還沒好，下次再看
+    }
     _ringing = true;
     _ringingId = hit.id;
     _snoozed.remove(hit.id);

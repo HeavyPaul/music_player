@@ -376,6 +376,35 @@ class NativeTools {
     }
   }
 
+  /// 鬧鐘紀錄（原生端寫的，給使用者截圖或複製）。
+  Future<String> alarmLog() async {
+    if (!kNativeEnabled) return '';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('alarmLog');
+      return raw is String ? raw : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> alarmLogAdd(String msg) async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('alarmLogAdd', <String, Object?>{'msg': msg});
+    } catch (_) {
+      // 紀錄寫不進去也沒關係。
+    }
+  }
+
+  Future<void> alarmLogClear() async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('alarmLogClear');
+    } catch (_) {
+      // 同上。
+    }
+  }
+
   /// 剛剛響了、還沒處理的鬧鐘編號；沒有就是 -1。
   Future<int> alarmFired() async {
     if (!kNativeEnabled) return -1;

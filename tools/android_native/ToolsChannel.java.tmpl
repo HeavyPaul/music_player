@@ -234,6 +234,19 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Map<?, ?> item = call.argument("item");
                 Integer secs = call.argument("seconds");
                 result.success(Boolean.valueOf(alarmTest(item, secs == null ? 10 : secs.intValue())));
+            } else if ("alarmLog".equals(method)) {
+                result.success(appContext == null ? "" : alarmPrefs().getString(AlarmReceiver.KEY_LOG, ""));
+            } else if ("alarmLogAdd".equals(method)) {
+                String lm = call.argument("msg");
+                if (appContext != null && lm != null) {
+                    AlarmReceiver.alog(appContext, "APP: " + lm);
+                }
+                result.success(Boolean.TRUE);
+            } else if ("alarmLogClear".equals(method)) {
+                if (appContext != null) {
+                    alarmPrefs().edit().remove(AlarmReceiver.KEY_LOG).apply();
+                }
+                result.success(Boolean.TRUE);
             } else if ("alarmHealth".equals(method)) {
                 result.success(alarmHealth());
             } else if ("openSettings".equals(method)) {

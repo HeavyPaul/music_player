@@ -106,6 +106,7 @@ public final class AlarmService extends Service {
             beginRing(intent.getIntExtra("id", -1));
         } catch (Throwable t) {
             Log.w(TAG, "service start failed", t);
+            AlarmReceiver.alog(AlarmService.this, "service start failed" + ": " + t);
             try {
                 stopForeground(false);
                 AlarmReceiver.showNotification(this, AlarmReceiver.prefs(this), "");
@@ -152,6 +153,8 @@ public final class AlarmService extends Service {
         pos = 0;
         failures = 0;
         String tune = item == null ? "" : item.tune;
+        AlarmReceiver.alog(AlarmService.this, "ring start id=" + id + " item=" + (item != null) + " songs=" + queue.size()
+                + " tune=" + tune + " gradual=" + gradual);
         if (queue.isEmpty()) {
             if (tune.length() == 0 || !playTune(tune)) {
                 playFallback();
@@ -176,6 +179,7 @@ public final class AlarmService extends Service {
             n = buildNotification(sp);
         } catch (Throwable t) {
             Log.w(TAG, "notification could not be built, using a plain one", t);
+            AlarmReceiver.alog(AlarmService.this, "notification could not be built, using a plain one" + ": " + t);
             n = plainNotification();
         }
         if (Build.VERSION.SDK_INT >= 29) {
@@ -222,6 +226,7 @@ public final class AlarmService extends Service {
             screenLock.acquire(10000L);
         } catch (Throwable t) {
             Log.w(TAG, "wake lock failed", t);
+            AlarmReceiver.alog(AlarmService.this, "wake lock failed" + ": " + t);
         }
     }
 
@@ -328,6 +333,7 @@ public final class AlarmService extends Service {
             focusTaken = true;
         } catch (Throwable t) {
             Log.w(TAG, "audio focus failed", t);
+            AlarmReceiver.alog(AlarmService.this, "audio focus failed" + ": " + t);
         }
     }
 
@@ -431,12 +437,14 @@ public final class AlarmService extends Service {
             mp.start();
             player = mp;
             failures = 0;
+            AlarmReceiver.alog(AlarmService.this, "playing song " + songRef);
             if (clipStartMs >= 0) {
                 handler.removeCallbacks(clipLoop);
                 handler.postDelayed(clipLoop, 200L);
             }
         } catch (Throwable t) {
             Log.w(TAG, "song failed, trying the next one", t);
+            AlarmReceiver.alog(AlarmService.this, "song failed, trying the next one" + ": " + t);
             if (mp != null && mp != player) {
                 try {
                     mp.release();
@@ -471,6 +479,7 @@ public final class AlarmService extends Service {
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "sound failed: " + u, t);
+            AlarmReceiver.alog(AlarmService.this, "sound failed: " + u + ": " + t);
             if (mp != null) {
                 try {
                     mp.release();
@@ -504,6 +513,7 @@ public final class AlarmService extends Service {
             return;
         }
         fallbackPlaying = true;
+        AlarmReceiver.alog(AlarmService.this, "FALLBACK to the phone's sound (songs=" + queue.size() + ", failures=" + failures + ")");
         releasePlayer();
         try {
             Uri a = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
@@ -516,6 +526,7 @@ public final class AlarmService extends Service {
             }
         } catch (Throwable t) {
             Log.w(TAG, "phone sounds failed", t);
+            AlarmReceiver.alog(AlarmService.this, "phone sounds failed" + ": " + t);
         }
         if (playTune("soundlight_sunrise")) {
             return;
@@ -537,6 +548,7 @@ public final class AlarmService extends Service {
                 tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1200);
             } catch (Throwable t) {
                 Log.w(TAG, "beep failed", t);
+                AlarmReceiver.alog(AlarmService.this, "beep failed" + ": " + t);
             }
             handler.postDelayed(this, 1500L);
         }
@@ -613,6 +625,7 @@ public final class AlarmService extends Service {
             }
         } catch (Throwable t) {
             Log.w(TAG, "nobodyAnswered check failed", t);
+            AlarmReceiver.alog(AlarmService.this, "nobodyAnswered check failed" + ": " + t);
         }
         int id = alarmId;
         long since = ringStartedAt;
@@ -623,6 +636,7 @@ public final class AlarmService extends Service {
     }
 
     void stopAlarm() {
+        AlarmReceiver.alog(AlarmService.this, "stop id=" + alarmId);
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
         stopBeeps();
@@ -636,12 +650,14 @@ public final class AlarmService extends Service {
             AlarmReceiver.clearNotification(this);
         } catch (Throwable t) {
             Log.w(TAG, "stop cleanup failed", t);
+            AlarmReceiver.alog(AlarmService.this, "stop cleanup failed" + ": " + t);
         }
         stopSelf();
     }
 
     void snooze() {
         int id = alarmId;
+        AlarmReceiver.alog(AlarmService.this, "snooze pressed id=" + id);
         stopAlarm();
         if (id >= 0 && id != AlarmReceiver.TEST_ID) {
             int mins = AlarmReceiver.prefs(this).getInt(AlarmReceiver.KEY_SNOOZE_MIN, 10);

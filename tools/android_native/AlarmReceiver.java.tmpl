@@ -135,6 +135,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 return;
             }
             long now = System.currentTimeMillis();
+            long planned = snoozeRing ? sp.getLong("snooze_" + real, 0L) : sp.getLong("next_" + real, 0L);
+            alog(ctx, "RING SIGNAL id=" + real + (snoozeRing ? " (snooze)" : "") + " late="
+                    + (planned > 0 ? String.valueOf(now - planned) + "ms" : "?") + " sdk=" + Build.VERSION.SDK_INT
+                    + " found=" + (hit != null));
             SharedPreferences.Editor ed = sp.edit().putInt(KEY_FIRED, real).putLong(KEY_FIRED_AT, now);
             if (!snoozeRing && real != TEST_ID) {
                 // this planned ring is done: a later "was it missed?" check must not ring it again
@@ -155,11 +159,14 @@ public final class AlarmReceiver extends BroadcastReceiver {
                         started = ctx.startService(svc);
                     }
                     handled = started != null;
+                    alog(ctx, "ringing service requested, accepted=" + handled);
                 } catch (Throwable t) {
                     Log.w(TAG, "could not start the ringing service", t);
+                    alog(ctx, "RINGING SERVICE REFUSED: " + t);
                 }
             }
             if (!handled) {
+                alog(ctx, "notification-only ring (phone's own sound)");
                 showNotification(ctx, sp, hit == null ? "" : hit.tune);
             }
             if (real == TEST_ID) {
@@ -175,6 +182,29 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
         } catch (Throwable t) {
             Log.w(TAG, "onReceive failed", t);
+        }
+    }
+
+    static final String KEY_LOG = "alog";
+
+    /** Appends one line to the alarm log the user can read (and copy) on the alarm page. Never throws. */
+    static synchronized void alog(Context ctx, String msg) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            String old = sp.getString(KEY_LOG, "");
+            String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+                    .format(new java.util.Date()) + " " + msg;
+            String all = old.length() == 0 ? line : old + "\n" + line;
+            if (all.length() > 12000) {
+                all = all.substring(all.length() - 9000);
+                int nl = all.indexOf('\n');
+                if (nl >= 0) {
+                    all = all.substring(nl + 1);
+                }
+            }
+            sp.edit().putString(KEY_LOG, all).apply();
+        } catch (Throwable ignore) {
+            // the log must never break an alarm
         }
     }
 
@@ -380,9 +410,12 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 show = pi;
             }
             am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, show), pi);
+            alog(ctx, "scheduled id=" + id + " for " + new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date(when)));
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "exact alarm refused, using an inexact one", t);
+            alog(ctx, "EXACT ALARM REFUSED id=" + id + ": " + t);
         }
         try {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
