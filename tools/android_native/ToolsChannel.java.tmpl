@@ -5,6 +5,11 @@ import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.SharedPreferences;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.media.MediaRecorder;
 import android.media.MediaPlayer;
 import java.io.File;
@@ -27,6 +32,7 @@ import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -263,6 +269,13 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("exportClip".equals(method)) {
+                Number esid = call.argument("songId");
+                Number est = call.argument("startMs");
+                Number een = call.argument("endMs");
+                String etitle = call.argument("title");
+                exportClip(esid == null ? -1L : esid.longValue(), est == null ? 0L : est.longValue(),
+                        een == null ? 0L : een.longValue(), etitle, result);
             } else if ("widgetUpdate".equals(method)) {
                 if (appContext != null) {
                     String wt = call.argument("title");
@@ -1621,6 +1634,346 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             closeQuietly(os);
         }
         finishPending(out);
+    }
+
+    // ---------------------------------------------------------------
+    // clip export: decode the part of the song, encode it as AAC (.m4a), save it, share it
+    // ---------------------------------------------------------------
+
+    private void exportClip(final long songId, final long startMs, final long endMs, final String title,
+            final MethodChannel.Result result) {
+        if (appContext == null || songId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
+            result.success(Boolean.FALSE);
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Uri shown = null;
+                try {
+                    File tmp = encodeClip(songId, startMs, endMs, title);
+                    shown = publishClip(tmp, title);
+                    tmp.delete();
+                } catch (Throwable t) {
+                    Log.w(TAG, "exportClip failed", t);
+                }
+                final Uri outUri = shown;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean ok = false;
+                        if (outUri != null) {
+                            try {
+                                shareAudioUri(outUri, "audio/mp4", title);
+                                ok = true;
+                            } catch (Throwable t) {
+                                Log.w(TAG, "exportClip share failed", t);
+                            }
+                        }
+                        try {
+                            result.success(Boolean.valueOf(ok));
+                        } catch (Throwable t) {
+                            Log.w(TAG, "exportClip reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-clip").start();
+    }
+
+    private void shareAudioUri(Uri uri, String mime, String title) {
+        Context ctx = activity != null ? activity : appContext;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType(mime);
+        send.putExtra(Intent.EXTRA_STREAM, uri);
+        if (title != null && title.length() > 0) {
+            send.putExtra(Intent.EXTRA_SUBJECT, title);
+        }
+        send.setClipData(ClipData.newRawUri("audio", uri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send, title);
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (!(ctx instanceof Activity)) {
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        ctx.startActivity(chooser);
+    }
+
+    /** Copies the finished clip into Music/Soundlight Clips (not counted as music) and returns its uri. */
+    private Uri publishClip(File f, String title) throws IOException {
+        ContentResolver cr = appContext.getContentResolver();
+        String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+        if (base.isEmpty()) {
+            base = "Clip";
+        }
+        if (base.length() > 60) {
+            base = base.substring(0, 60).trim();
+        }
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(new java.util.Date());
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, base + " " + stamp + ".m4a");
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Soundlight Clips/");
+        v.put(MediaStore.Audio.Media.TITLE, base);
+        v.put(MediaStore.Audio.Media.IS_MUSIC, Integer.valueOf(0));
+        v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
+        Uri created = cr.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+        if (created == null) {
+            throw new IOException("could not create the file");
+        }
+        InputStream in = null;
+        OutputStream out = null;
+        try {
+            in = new java.io.FileInputStream(f);
+            out = cr.openOutputStream(created, "w");
+            if (out == null) {
+                throw new IOException("no stream");
+            }
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+            closeQuietly(out);
+            out = null;
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
+            cr.update(created, done, null, null);
+            return created;
+        } catch (IOException e) {
+            try {
+                cr.delete(created, null, null);
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+            throw e;
+        } finally {
+            closeQuietly(in);
+            closeQuietly(out);
+        }
+    }
+
+    /** Decodes [startMs, endMs) of the song and encodes it as AAC in an .m4a file in the cache folder. */
+    private File encodeClip(long songId, long startMs, long endMs, String title) throws IOException {
+        Uri src = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
+        File dir = new File(appContext.getCacheDir(), "clips");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("no cache folder");
+        }
+        File out = new File(dir, "clip_" + System.currentTimeMillis() + ".m4a");
+        MediaExtractor ex = new MediaExtractor();
+        MediaCodec dec = null;
+        MediaCodec enc = null;
+        MediaMuxer mux = null;
+        boolean muxStarted = false;
+        try {
+            ex.setDataSource(appContext, src, null);
+            int track = -1;
+            MediaFormat inFmt = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    track = i;
+                    inFmt = f;
+                    break;
+                }
+            }
+            if (track < 0 || inFmt == null) {
+                throw new IOException("no audio track");
+            }
+            ex.selectTrack(track);
+            final long startUs = startMs * 1000L;
+            final long endUs = endMs * 1000L;
+            ex.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            final int sampleRate = inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            final int channels = inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            if (sampleRate <= 0 || channels <= 0 || channels > 2) {
+                throw new IOException("unsupported audio format");
+            }
+            final int frameBytes = 2 * channels;
+            dec = MediaCodec.createDecoderByType(inFmt.getString(MediaFormat.KEY_MIME));
+            dec.configure(inFmt, null, null, 0);
+            dec.start();
+            MediaFormat outFmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels);
+            outFmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+            outFmt.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
+            outFmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024);
+            enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+            enc.configure(outFmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            enc.start();
+            mux = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+
+            MediaCodec.BufferInfo di = new MediaCodec.BufferInfo();
+            MediaCodec.BufferInfo ei = new MediaCodec.BufferInfo();
+            byte[] pcm = null;
+            int pcmPos = 0;
+            int pcmLen = 0;
+            long fedFrames = 0;
+            boolean extractorDone = false;
+            boolean decDone = false;
+            boolean encEosSent = false;
+            boolean muxDone = false;
+            int muxTrack = -1;
+            final long deadline = System.currentTimeMillis() + 180000L;
+            while (!muxDone) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new IOException("export took too long");
+                }
+                // 1. feed the decoder
+                if (!extractorDone) {
+                    int ii = dec.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        ByteBuffer ib = dec.getInputBuffer(ii);
+                        int n = ex.readSampleData(ib, 0);
+                        long t = ex.getSampleTime();
+                        if (n < 0 || t > endUs + 2000000L) {
+                            dec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            extractorDone = true;
+                        } else {
+                            dec.queueInputBuffer(ii, 0, n, t, 0);
+                            ex.advance();
+                        }
+                    }
+                }
+                // 2. take decoded sound (only while the encoder has nothing waiting)
+                if (pcm == null && !decDone) {
+                    int oi = dec.dequeueOutputBuffer(di, 5000);
+                    if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        MediaFormat of = dec.getOutputFormat();
+                        if (of != null && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                                && (of.getInteger(MediaFormat.KEY_SAMPLE_RATE) != sampleRate
+                                || of.getInteger(MediaFormat.KEY_CHANNEL_COUNT) != channels)) {
+                            throw new IOException("audio format changed while decoding");
+                        }
+                    } else if (oi >= 0) {
+                        ByteBuffer ob = dec.getOutputBuffer(oi);
+                        boolean eos = (di.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        boolean reachedEnd = false;
+                        if (di.size > 0 && ob != null) {
+                            long bufStartUs = di.presentationTimeUs;
+                            long bufFrames = di.size / frameBytes;
+                            long bufEndUs = bufStartUs + bufFrames * 1000000L / sampleRate;
+                            int from = 0;
+                            int to = (int) (bufFrames * frameBytes);
+                            if (bufEndUs <= startUs) {
+                                to = 0;
+                            } else {
+                                if (bufStartUs < startUs) {
+                                    from = (int) ((startUs - bufStartUs) * sampleRate / 1000000L) * frameBytes;
+                                }
+                                if (bufEndUs > endUs) {
+                                    to = (int) ((endUs - bufStartUs) * sampleRate / 1000000L) * frameBytes;
+                                    reachedEnd = true;
+                                }
+                            }
+                            if (to > di.size) {
+                                to = (int) (bufFrames * frameBytes);
+                            }
+                            if (to > from) {
+                                pcm = new byte[to - from];
+                                ob.position(di.offset + from);
+                                ob.get(pcm, 0, to - from);
+                                pcmPos = 0;
+                                pcmLen = to - from;
+                            }
+                        }
+                        dec.releaseOutputBuffer(oi, false);
+                        if (eos || reachedEnd) {
+                            decDone = true;
+                        }
+                    }
+                }
+                // 3. feed the encoder
+                if (pcm != null || (decDone && !encEosSent)) {
+                    int ii = enc.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        ByteBuffer ib = enc.getInputBuffer(ii);
+                        ib.clear();
+                        long pts = fedFrames * 1000000L / sampleRate;
+                        if (pcm != null) {
+                            int n = Math.min(pcmLen - pcmPos, ib.capacity());
+                            ib.put(pcm, pcmPos, n);
+                            enc.queueInputBuffer(ii, 0, n, pts, 0);
+                            fedFrames += n / frameBytes;
+                            pcmPos += n;
+                            if (pcmPos >= pcmLen) {
+                                pcm = null;
+                            }
+                        } else {
+                            enc.queueInputBuffer(ii, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            encEosSent = true;
+                        }
+                    }
+                }
+                // 4. write what the encoder made
+                int eo = enc.dequeueOutputBuffer(ei, 5000);
+                if (eo == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    muxTrack = mux.addTrack(enc.getOutputFormat());
+                    mux.start();
+                    muxStarted = true;
+                } else if (eo >= 0) {
+                    ByteBuffer eb = enc.getOutputBuffer(eo);
+                    if ((ei.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                        ei.size = 0;
+                    }
+                    if (ei.size > 0 && muxStarted && eb != null) {
+                        eb.position(ei.offset);
+                        eb.limit(ei.offset + ei.size);
+                        mux.writeSampleData(muxTrack, eb, ei);
+                    }
+                    enc.releaseOutputBuffer(eo, false);
+                    if ((ei.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        muxDone = true;
+                    }
+                }
+            }
+            if (fedFrames == 0) {
+                throw new IOException("nothing to export");
+            }
+            return out;
+        } catch (IOException e) {
+            out.delete();
+            throw e;
+        } catch (RuntimeException e) {
+            out.delete();
+            throw new IOException(String.valueOf(e));
+        } finally {
+            try {
+                if (mux != null && muxStarted) {
+                    mux.stop();
+                }
+            } catch (Throwable ignore) {
+                // the file is probably unusable; the caller checks the result
+            }
+            try {
+                if (mux != null) {
+                    mux.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            try {
+                if (dec != null) {
+                    dec.stop();
+                    dec.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            try {
+                if (enc != null) {
+                    enc.stop();
+                    enc.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            ex.release();
+        }
     }
 
     private boolean shareVideo(long id, String title) {

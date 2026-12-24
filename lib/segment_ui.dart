@@ -6,9 +6,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
+import 'native_tools.dart';
 import 'player_page.dart';
 import 'queue_page.dart';
 import 'sheets.dart';
@@ -40,6 +42,55 @@ Future<void> showSegmentSheet(BuildContext context) {
     context,
     (BuildContext sheetContext) => _SegmentSheet(parent: context),
   );
+}
+
+/// 把一段歌存成音檔並分享（VIP）。畫面上會先擋住，等轉好再跳出分享選單。
+Future<void> exportClipFlow(
+  BuildContext context, {
+  required int songId,
+  required int startMs,
+  required int endMs,
+  required String title,
+}) async {
+  if (!kNativeEnabled) return;
+  if (!requireVip(context, Feature.clipExport)) return;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    useRootNavigator: true,
+    builder: (BuildContext c) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        backgroundColor: AppColors.surface,
+        content: Row(
+          children: <Widget>[
+            const SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 3, color: AppColors.pink),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Text(
+                c.tr('clip_exporting'),
+                style: const TextStyle(color: AppColors.textHi),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  final bool ok = await nativeTools.exportClip(
+    songId: songId,
+    startMs: startMs,
+    endMs: endMs,
+    title: title,
+  );
+  if (context.mounted) {
+    Navigator.of(context, rootNavigator: true).pop();
+    showToast(context, context.tr(ok ? 'clip_exported' : 'clip_export_failed'));
+  }
 }
 
 class _SegmentSheet extends StatefulWidget {
@@ -448,6 +499,26 @@ class _SegmentSheetState extends State<_SegmentSheet> {
             filled: false,
             onTap: _save,
           ),
+          if (kNativeEnabled) ...<Widget>[
+            const SizedBox(height: 10),
+            GradientButton(
+              label: context.tr('clip_export'),
+              icon: Icons.ios_share_rounded,
+              filled: false,
+              onTap: () {
+                if (!_lengthOk()) return;
+                final SongModel? cur = app.current;
+                if (cur == null) return;
+                exportClipFlow(
+                  widget.parent,
+                  songId: cur.id,
+                  startMs: _start,
+                  endMs: _end,
+                  title: '${cur.title} ${fmtMs(_start)}-${fmtMs(_end)}',
+                );
+              },
+            ),
+          ],
           if (active)
             Center(
               child: TextButton(
@@ -662,6 +733,14 @@ class _ClipRow extends StatelessWidget {
             }
           } else if (v == 'queue') {
             openQueue(context);
+          } else if (v == 'export') {
+            await exportClipFlow(
+              context,
+              songId: clip.songId,
+              startMs: clip.startMs,
+              endMs: clip.endMs,
+              title: clip.name,
+            );
           } else if (v == 'rename') {
             await _rename(context);
           } else if (v == 'delete') {
@@ -677,6 +756,11 @@ class _ClipRow extends StatelessWidget {
             value: 'queue',
             child: Text(c.tr('queue_title')),
           ),
+          if (kNativeEnabled)
+            PopupMenuItem<String>(
+              value: 'export',
+              child: Text(c.tr('clip_export')),
+            ),
           PopupMenuItem<String>(
             value: 'rename',
             child: Text(c.tr('rename')),

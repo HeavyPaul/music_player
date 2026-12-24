@@ -431,6 +431,27 @@ class NativeTools {
     }
   }
 
+  /// 把歌的一段（[startMs] 到 [endMs]）存成 .m4a，並打開分享選單。
+  Future<bool> exportClip({
+    required int songId,
+    required int startMs,
+    required int endMs,
+    required String title,
+  }) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('exportClip', <String, Object?>{
+        'songId': songId,
+        'startMs': startMs,
+        'endMs': endMs,
+        'title': title,
+      });
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 告訴桌面小工具現在在播什麼。[title] 空白代表沒有在播。
   Future<void> widgetUpdate({
     required String title,
