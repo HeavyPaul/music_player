@@ -1137,16 +1137,25 @@ class AlarmRingPage extends StatefulWidget {
 
 class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserver {
   Timer? _watch;
+  bool _closed = false;
+
+  /// 關掉這個畫面，而且只關一次。（按「停止」、計時器、回到 App 三條路都可能同時想關它，
+  /// 關兩次就會把下面的首頁也關掉，剩下黑屏。）
+  void _close() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    _watch?.cancel();
+    Navigator.of(context).pop();
+  }
 
   /// 回到 App 時馬上看一次：鬧鐘如果已經在通知上停掉了，這個畫面就關掉（背景裡的計時器不一定會跑）。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     unawaited(() async {
-      if (await nativeTools.alarmFired() < 0 && mounted) {
-        _watch?.cancel();
+      if (await nativeTools.alarmFired() < 0 && mounted && !_closed) {
         unawaited(nativeTools.alarmLogAdd('ring page closed itself: alarm already stopped'));
-        Navigator.of(context).pop();
+        _close();
       }
     }());
   }
@@ -1157,10 +1166,7 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
     WidgetsBinding.instance.addObserver(this);
     // 音樂是原生那邊播的。如果它已經停了（例如在通知上按了「停止」），這個畫面就自己關掉。
     _watch = Timer.periodic(const Duration(seconds: 2), (Timer t) async {
-      if (await nativeTools.alarmFired() < 0 && mounted) {
-        t.cancel();
-        Navigator.of(context).pop();
-      }
+      if (await nativeTools.alarmFired() < 0) _close();
     });
   }
 
@@ -1173,8 +1179,7 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
 
   Future<void> _end(bool snooze) async {
     await alarms.stopRinging(widget.alarm, snooze: snooze);
-    _watch?.cancel();
-    if (mounted) Navigator.of(context).pop();
+    _close();
   }
 
   @override
