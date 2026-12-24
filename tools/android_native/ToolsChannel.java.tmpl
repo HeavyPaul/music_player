@@ -327,6 +327,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String cvtitle = call.argument("title");
                 cutVideo(cvid == null ? -1L : cvid.longValue(), cvst == null ? 0L : cvst.longValue(),
                         cven == null ? 0L : cven.longValue(), cvtitle, jobArgs(call), result);
+            } else if ("mergeVideos".equals(method)) {
+                List<Object> vids = call.argument("videoIds");
+                String vmtitle = call.argument("title");
+                mergeVideos(vids, vmtitle, jobArgs(call), result);
             } else if ("renderClip".equals(method)) {
                 Number rsid = call.argument("songId");
                 Number rst = call.argument("startMs");
@@ -2084,6 +2088,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "exportClip failed", t);
+                    AlarmReceiver.alog(appContext, "exportClip failed: " + t);
                 }
                 if (bg) {
                     JobService.end(appContext, shown != null, shown != null ? jb[1] : jb[2]);
@@ -2458,6 +2463,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "mergeSongs failed", t);
+                    AlarmReceiver.alog(appContext, "mergeSongs failed: " + t);
                 }
                 if (bg) {
                     JobService.end(appContext, shown != null, shown != null ? jb[1] : jb[2]);
@@ -2871,6 +2877,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "cutVideo failed", t);
+                    AlarmReceiver.alog(appContext, "cutVideo failed: " + t);
                 }
                 final boolean ok = shown != null;
                 if (bg) {
@@ -3052,6 +3059,292 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 // ignore
             }
             exV.release();
+        }
+    }
+
+    // ------------------------------------------------------------------ merge videos (no re-encoding)
+
+    /** Joins whole videos, in the given order, into one new video in Movies/Soundlight Clips. Only videos with the same format. */
+    private void mergeVideos(final List<Object> rawIds, final String title, final String[] jb,
+            final MethodChannel.Result result) {
+        if (appContext == null || rawIds == null || rawIds.size() < 2 || rawIds.size() > 12
+                || Build.VERSION.SDK_INT < 29) {
+            result.success(Boolean.FALSE);
+            return;
+        }
+        final long[] ids = new long[rawIds.size()];
+        for (int i = 0; i < ids.length; i++) {
+            Object o = rawIds.get(i);
+            ids[i] = o instanceof Number ? ((Number) o).longValue() : -1L;
+            if (ids[i] < 0) {
+                result.success(Boolean.FALSE);
+                return;
+            }
+        }
+        final boolean bg = jb != null;
+        if (bg) {
+            JobService.begin(appContext, jb[0]);
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Uri shown = null;
+                try {
+                    File made = concatVideos(ids);
+                    try {
+                        shown = publishVideo(made, title);
+                    } finally {
+                        made.delete();
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "mergeVideos failed", t);
+                    AlarmReceiver.alog(appContext, "mergeVideos failed: " + t);
+                }
+                final boolean ok = shown != null;
+                if (bg) {
+                    JobService.end(appContext, ok, ok ? jb[1] : jb[2]);
+                }
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            result.success(Boolean.valueOf(ok));
+                        } catch (Throwable t) {
+                            Log.w(TAG, "mergeVideos reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-merge-video").start();
+    }
+
+    private static boolean sameFormat(MediaFormat a, MediaFormat b, boolean video) {
+        try {
+            String ma = a.getString(MediaFormat.KEY_MIME);
+            if (ma == null || !ma.equals(b.getString(MediaFormat.KEY_MIME))) {
+                return false;
+            }
+            if (video) {
+                if (a.getInteger(MediaFormat.KEY_WIDTH) != b.getInteger(MediaFormat.KEY_WIDTH)
+                        || a.getInteger(MediaFormat.KEY_HEIGHT) != b.getInteger(MediaFormat.KEY_HEIGHT)) {
+                    return false;
+                }
+            } else {
+                if (a.getInteger(MediaFormat.KEY_SAMPLE_RATE) != b.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        || a.getInteger(MediaFormat.KEY_CHANNEL_COUNT) != b.getInteger(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    return false;
+                }
+            }
+            // the codec set-up bytes (for example H.264 SPS/PPS) have to be the same too
+            ByteBuffer ca = a.containsKey("csd-0") ? a.getByteBuffer("csd-0") : null;
+            ByteBuffer cb = b.containsKey("csd-0") ? b.getByteBuffer("csd-0") : null;
+            if ((ca == null) != (cb == null)) {
+                return false;
+            }
+            if (ca != null && !ca.equals(cb)) {
+                return false;
+            }
+            ByteBuffer da = a.containsKey("csd-1") ? a.getByteBuffer("csd-1") : null;
+            ByteBuffer db = b.containsKey("csd-1") ? b.getByteBuffer("csd-1") : null;
+            if ((da == null) != (db == null)) {
+                return false;
+            }
+            return da == null || da.equals(db);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private int videoRotation(Uri src) {
+        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+        try {
+            mmr.setDataSource(appContext, src);
+            String rot = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            return rot == null ? 0 : Integer.parseInt(rot.trim());
+        } catch (Throwable t) {
+            return 0;
+        } finally {
+            try {
+                mmr.release();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+    }
+
+    private File concatVideos(long[] ids) throws IOException {
+        File dir = new File(appContext.getCacheDir(), "clips");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("no cache folder");
+        }
+        File out = new File(dir, "vmerge_" + System.currentTimeMillis() + ".mp4");
+        MediaMuxer mux = null;
+        boolean started = false;
+        try {
+            // 1) every video must have the same format as the first one
+            Uri[] srcs = new Uri[ids.length];
+            int[] vTracks = new int[ids.length];
+            int[] aTracks = new int[ids.length];
+            MediaFormat firstV = null;
+            MediaFormat firstA = null;
+            int rotation = 0;
+            for (int k = 0; k < ids.length; k++) {
+                srcs[k] = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ids[k]);
+                MediaExtractor probe = new MediaExtractor();
+                try {
+                    probe.setDataSource(appContext, srcs[k], null);
+                    vTracks[k] = -1;
+                    aTracks[k] = -1;
+                    for (int i = 0; i < probe.getTrackCount(); i++) {
+                        String m = probe.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                        if (m == null) {
+                            continue;
+                        }
+                        if (vTracks[k] < 0 && m.startsWith("video/")) {
+                            vTracks[k] = i;
+                        } else if (aTracks[k] < 0 && m.startsWith("audio/")) {
+                            aTracks[k] = i;
+                        }
+                    }
+                    if (vTracks[k] < 0) {
+                        throw new IOException("video " + k + " has no video track");
+                    }
+                    MediaFormat v = probe.getTrackFormat(vTracks[k]);
+                    MediaFormat a = aTracks[k] >= 0 ? probe.getTrackFormat(aTracks[k]) : null;
+                    int rot = videoRotation(srcs[k]);
+                    if (k == 0) {
+                        firstV = v;
+                        firstA = a;
+                        rotation = rot;
+                    } else {
+                        if (!sameFormat(firstV, v, true)) {
+                            throw new IOException("video " + k + " has a different video format");
+                        }
+                        if ((firstA == null) != (a == null) || (a != null && !sameFormat(firstA, a, false))) {
+                            throw new IOException("video " + k + " has a different sound format");
+                        }
+                        if (rot != rotation) {
+                            throw new IOException("video " + k + " is turned differently");
+                        }
+                    }
+                } finally {
+                    probe.release();
+                }
+            }
+            // 2) copy the samples one video after the other, moving the time forward by the length of the earlier ones
+            mux = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            final int vOut = mux.addTrack(firstV);
+            final int aOut = firstA == null ? -1 : mux.addTrack(firstA);
+            if (rotation == 90 || rotation == 180 || rotation == 270) {
+                mux.setOrientationHint(rotation);
+            }
+            mux.start();
+            started = true;
+            ByteBuffer buf = ByteBuffer.allocate(8 * 1024 * 1024);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            final long deadline = System.currentTimeMillis() + 20L * 60L * 1000L;
+            long offsetUs = 0L;
+            for (int k = 0; k < ids.length; k++) {
+                MediaExtractor exV = new MediaExtractor();
+                MediaExtractor exA = null;
+                try {
+                    exV.setDataSource(appContext, srcs[k], null);
+                    exV.selectTrack(vTracks[k]);
+                    if (aTracks[k] >= 0) {
+                        exA = new MediaExtractor();
+                        exA.setDataSource(appContext, srcs[k], null);
+                        exA.selectTrack(aTracks[k]);
+                    }
+                    long tv = exV.getSampleTime();
+                    long ta = exA == null ? -1L : exA.getSampleTime();
+                    long lastV = 0L;
+                    long gapV = 33333L;
+                    long lastA = 0L;
+                    long gapA = 23220L;
+                    long wrote = 0L;
+                    while (tv >= 0 || ta >= 0) {
+                        if (System.currentTimeMillis() > deadline) {
+                            throw new IOException("merge took too long");
+                        }
+                        boolean useV = tv >= 0 && (ta < 0 || tv <= ta);
+                        long t = useV ? tv : ta;
+                        MediaExtractor ex = useV ? exV : exA;
+                        buf.clear();
+                        int size = ex.readSampleData(buf, 0);
+                        if (size < 0) {
+                            if (useV) {
+                                tv = -1L;
+                            } else {
+                                ta = -1L;
+                            }
+                            continue;
+                        }
+                        int flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                                ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                        info.set(0, size, offsetUs + t, flags);
+                        mux.writeSampleData(useV ? vOut : aOut, buf, info);
+                        wrote++;
+                        if (useV) {
+                            if (t > lastV) {
+                                gapV = Math.max(1L, t - lastV);
+                            }
+                            lastV = Math.max(lastV, t);
+                        } else {
+                            if (t > lastA) {
+                                gapA = Math.max(1L, t - lastA);
+                            }
+                            lastA = Math.max(lastA, t);
+                        }
+                        ex.advance();
+                        long nt = ex.getSampleTime();
+                        if (useV) {
+                            tv = nt;
+                        } else {
+                            ta = nt;
+                        }
+                    }
+                    if (wrote == 0) {
+                        throw new IOException("video " + k + " is empty");
+                    }
+                    long len = lastV + gapV;
+                    if (exA != null) {
+                        len = Math.max(len, lastA + gapA);
+                    }
+                    offsetUs += len;
+                } finally {
+                    if (exA != null) {
+                        try {
+                            exA.release();
+                        } catch (Throwable ignore) {
+                            // ignore
+                        }
+                    }
+                    exV.release();
+                }
+            }
+            return out;
+        } catch (IOException e) {
+            out.delete();
+            throw e;
+        } catch (RuntimeException e) {
+            out.delete();
+            throw new IOException(String.valueOf(e));
+        } finally {
+            try {
+                if (mux != null && started) {
+                    mux.stop();
+                }
+            } catch (Throwable ignore) {
+                // the caller checks the result
+            }
+            try {
+                if (mux != null) {
+                    mux.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
         }
     }
 

@@ -46,6 +46,9 @@ class VideoLibrary extends ChangeNotifier {
 
   bool loading = false;
   bool denied = false;
+
+  /// Android 14 以上：使用者只選了「部分影片」，App 只看得到那幾部。
+  bool limited = false;
   bool loaded = false;
   String? error;
   List<VideoItem> items = <VideoItem>[];
@@ -151,11 +154,14 @@ class VideoLibrary extends ChangeNotifier {
     }
     try {
       // Android 13 以上用「影片」權限，舊版本用儲存空間權限。
-      PermissionStatus status = await Permission.videos.request();
-      if (!status.isGranted) {
-        status = await Permission.storage.request();
+      // 背景重新整理（silent）只看目前的狀態，不再跳出詢問，免得每次回到 App 都被問一次。
+      PermissionStatus status =
+          silent ? await Permission.videos.status : await Permission.videos.request();
+      if (!status.isGranted && !status.isLimited) {
+        status = silent ? await Permission.storage.status : await Permission.storage.request();
       }
-      if (!status.isGranted) {
+      limited = status.isLimited;
+      if (!status.isGranted && !status.isLimited) {
         loading = false;
         denied = true;
         notifyListeners();

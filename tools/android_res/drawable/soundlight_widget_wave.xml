@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wave art for the bottom of the widget: three soft layered waves, drawn as vectors so they stay sharp at any size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="250dp"
+    android:height="60dp"
+    android:viewportWidth="250"
+    android:viewportHeight="60"
+    android:autoMirrored="false">
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M0,34 C30,14 60,14 90,30 C120,46 150,46 180,28 C205,14 230,16 250,26 L250,60 L0,60 Z" />
+    <path
+        android:fillColor="#40FFFFFF"
+        android:pathData="M0,42 C28,28 56,28 84,40 C114,52 144,52 172,38 C200,26 226,28 250,38 L250,60 L0,60 Z" />
+    <path
+        android:fillColor="#4DFFFFFF"
+        android:pathData="M0,50 C30,40 60,40 90,48 C120,56 150,56 180,46 C208,38 232,42 250,48 L250,60 L0,60 Z" />
+</vector>

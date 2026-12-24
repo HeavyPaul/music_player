@@ -588,6 +588,29 @@ class NativeTools {
     }
   }
 
+  /// 把幾支影片（依照給的順序）接成一支新影片，不重新壓縮，所以影片的格式要一樣。成功回傳 true。
+  Future<bool> mergeVideos({
+    required List<int> videoIds,
+    required String title,
+    String? jobRun,
+    String? jobOk,
+    String? jobFail,
+  }) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('mergeVideos', <String, Object?>{
+        'jobRun': jobRun,
+        'jobOk': jobOk,
+        'jobFail': jobFail,
+        'videoIds': videoIds,
+        'title': title,
+      });
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 剪一段影片（不重新壓縮）存到 Movies/Soundlight Clips。成功回傳 true。
   Future<bool> cutVideo({
     required int videoId,

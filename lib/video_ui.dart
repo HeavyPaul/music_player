@@ -1,6 +1,7 @@
 // 這個檔案管「影片分頁」：手機裡的影片清單（縮圖、片名、長度、大小）。
 // 點一部影片就會開啟全螢幕播放頁（video_player_page.dart）。
 
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -12,6 +13,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'video_merge_ui.dart';
 import 'util.dart';
 import 'video_library.dart';
 import 'video_player_page.dart';
@@ -33,15 +35,164 @@ class VideosSection extends StatefulWidget {
   State<VideosSection> createState() => _VideosSectionState();
 }
 
-class _VideosSectionState extends State<VideosSection> {
+class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserver {
+  /// 長按影片後的多選：選了哪些。
+  bool _selecting = false;
+  final Set<int> _picked = <int>{};
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!videos.loaded && !videos.loading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         videos.load();
       });
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 從手機設定改完權限回來，影片清單自己重新讀一次，不用再按「再試一次」。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && (videos.denied || videos.limited)) {
+      unawaited(videos.load(silent: true));
+    }
+  }
+
+  void _toggle(int id) {
+    setState(() {
+      if (!_picked.remove(id)) _picked.add(id);
+    });
+  }
+
+  void _exitSelect() {
+    setState(() {
+      _selecting = false;
+      _picked.clear();
+    });
+  }
+
+  List<VideoItem> _pickedList() =>
+      <VideoItem>[for (final VideoItem v in videos.items) if (_picked.contains(v.id)) v];
+
+  Future<void> _deletePicked() async {
+    final List<VideoItem> list = _pickedList();
+    if (list.isEmpty) return;
+    final bool yes = await askConfirm(
+      context,
+      title: context.tr('video_del_title'),
+      message: list.length == 1
+          ? context.tr('video_del_msg', <String, String>{'name': list.first.title})
+          : context.trn('n_selected', list.length),
+      okLabel: context.tr('delete'),
+    );
+    if (!yes || !mounted) return;
+    final MediaOutcome r = await nativeTools.deleteVideos(<int>[for (final VideoItem v in list) v.id]);
+    if (!mounted) return;
+    if (r == MediaOutcome.ok) {
+      for (final VideoItem v in list) {
+        await videos.forgetVideo(v);
+      }
+      if (mounted) {
+        _exitSelect();
+        showToast(context, context.tr('video_deleted'));
+      }
+    } else if (r == MediaOutcome.unsupported) {
+      showToast(context, context.tr('video_del_unsupported'));
+    } else if (r == MediaOutcome.error) {
+      showToast(context, context.tr('del_failed'));
+    }
+  }
+
+  Future<void> _mergePicked() async {
+    final bool started = await mergeVideosFlow(context, _pickedList());
+    if (started && mounted) _exitSelect();
+  }
+
+  Widget _selectHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+      child: Row(
+        children: <Widget>[
+          IconButton(
+            icon: const Icon(Icons.close_rounded, color: AppColors.textHi),
+            onPressed: _exitSelect,
+          ),
+          Text(
+            context.trn('n_selected', _picked.length),
+            style: const TextStyle(color: AppColors.textHi, fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _selectBar(BuildContext context) {
+    final bool on = _picked.isNotEmpty;
+    Widget button(IconData icon, String label, bool enabled, VoidCallback tap) {
+      return Expanded(
+        child: InkWell(
+          onTap: enabled ? tap : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Opacity(
+              opacity: enabled ? 1.0 : 0.35,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(icon, color: AppColors.textHi),
+                  const SizedBox(height: 4),
+                  Text(label, style: const TextStyle(color: AppColors.textMid, fontSize: 12)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: AppColors.surface,
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: <Widget>[
+            button(Icons.merge_type_rounded, context.tr('sel_merge'), _picked.length >= 2, _mergePicked),
+            button(Icons.delete_outline_rounded, context.tr('delete'), on, _deletePicked),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _limitedBanner(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      decoration: BoxDecoration(color: AppColors.glass, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.info_outline_rounded, color: AppColors.amber, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              context.tr('video_limited_msg'),
+              style: const TextStyle(color: AppColors.textMid, fontSize: 12.5, height: 1.35),
+            ),
+          ),
+          TextButton(
+            onPressed: () => unawaited(openAppSettings()),
+            child: Text(context.tr('video_perm_allow')),
+          ),
+        ],
+      ),
+    );
   }
 
   String _sortLabel(BuildContext context, VideoSort m) {
@@ -196,7 +347,8 @@ class _VideosSectionState extends State<VideosSection> {
     return Stack(
       children: <Widget>[
         Positioned.fill(child: _content(context)),
-        if (kNativeEnabled)
+        if (_selecting) Positioned(left: 0, right: 0, bottom: 0, child: _selectBar(context)),
+        if (kNativeEnabled && !_selecting)
           Positioned(
             right: 16,
             bottom: 16,
@@ -257,7 +409,8 @@ class _VideosSectionState extends State<VideosSection> {
         final List<VideoItem> list = videos.items;
         return Column(
           children: <Widget>[
-            _header(context, list.length),
+            if (_selecting) _selectHeader(context) else _header(context, list.length),
+            if (videos.limited && !_selecting) _limitedBanner(context),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.pink,
@@ -266,16 +419,23 @@ class _VideosSectionState extends State<VideosSection> {
                 child: ListView.builder(
                   key: const PageStorageKey<String>('videos'),
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: EdgeInsets.only(bottom: _selecting ? 84 : 8),
                   itemExtent: 84,
                   itemCount: list.length,
                   itemBuilder: (BuildContext context, int i) {
+                    final VideoItem v = list[i];
                     return VideoRow(
-                      item: list[i],
-                      onTap: () => openVideo(context, list, i),
-                      onMore: kNativeEnabled
-                          ? () => _videoMenu(context, list[i])
+                      item: v,
+                      selecting: _selecting,
+                      selected: _picked.contains(v.id),
+                      onTap: _selecting ? () => _toggle(v.id) : () => openVideo(context, list, i),
+                      onLongPress: kNativeEnabled
+                          ? () => setState(() {
+                                _selecting = true;
+                                _picked.add(v.id);
+                              })
                           : null,
+                      onMore: kNativeEnabled && !_selecting ? () => _videoMenu(context, v) : null,
                     );
                   },
                 ),
@@ -299,11 +459,22 @@ String _resolutionLabel(VideoItem v) {
 }
 
 class VideoRow extends StatelessWidget {
-  const VideoRow({super.key, required this.item, required this.onTap, this.onMore});
+  const VideoRow({
+    super.key,
+    required this.item,
+    required this.onTap,
+    this.onMore,
+    this.onLongPress,
+    this.selecting = false,
+    this.selected = false,
+  });
 
   final VideoItem item;
   final VoidCallback onTap;
   final VoidCallback? onMore;
+  final VoidCallback? onLongPress;
+  final bool selecting;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -318,10 +489,19 @@ class VideoRow extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
             child: Row(
               children: <Widget>[
+                if (selecting)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Icon(
+                      selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                      color: selected ? AppColors.pink : AppColors.textLow,
+                    ),
+                  ),
                 VideoThumb(item: item),
                 const SizedBox(width: 14),
                 Expanded(
