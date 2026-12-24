@@ -176,6 +176,11 @@ class _ActionsRow extends StatelessWidget {
                 : context.tr('lyrics_write'),
             onTap: () => openLyricsEditor(context, song),
           ),
+          _SmallAction(
+            icon: Icons.text_fields_rounded,
+            label: context.tr('lyrics_style'),
+            onTap: () => showLyricStyleSheet(context),
+          ),
           if (lyricsCtl.hasLyrics)
             _SmallAction(
               icon: Icons.delete_outline_rounded,
@@ -228,19 +233,24 @@ class _LyricsBody extends StatelessWidget {
     if (parsed.synced) {
       return _SyncedLyrics(lines: parsed.lines);
     }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(28, 12, 28, 24),
-      child: Center(
-        child: Text(
-          parsed.lines.map((LrcLine l) => l.text).join('\n'),
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: AppColors.textHi,
-            fontSize: 17,
-            height: 1.75,
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (BuildContext context, Widget? child) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(28, 12, 28, 24),
+          child: Center(
+            child: Text(
+              parsed.lines.map((LrcLine l) => l.text).join('\n'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: settings.lyricColor,
+                fontSize: 17 * settings.lyricScale,
+                height: 1.75,
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -306,14 +316,19 @@ class _SyncedLyricsState extends State<_SyncedLyrics> {
   @override
   Widget build(BuildContext context) {
     final double h = MediaQuery.of(context).size.height;
-    return SingleChildScrollView(
-      controller: _scroll,
-      padding: EdgeInsets.fromLTRB(24, h * 0.12, 24, h * 0.18),
-      child: Column(
-        children: <Widget>[
-          for (int i = 0; i < widget.lines.length; i++) _line(i),
-        ],
-      ),
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (BuildContext context, Widget? child) {
+        return SingleChildScrollView(
+          controller: _scroll,
+          padding: EdgeInsets.fromLTRB(24, h * 0.12, 24, h * 0.18),
+          child: Column(
+            children: <Widget>[
+              for (int i = 0; i < widget.lines.length; i++) _line(i),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -336,8 +351,8 @@ class _SyncedLyricsState extends State<_SyncedLyrics> {
           duration: const Duration(milliseconds: 220),
           textAlign: TextAlign.center,
           style: TextStyle(
-            color: on ? AppColors.textHi : AppColors.textLow,
-            fontSize: on ? 22 : 18,
+            color: on ? settings.lyricColor : AppColors.textLow,
+            fontSize: (on ? 22 : 18) * settings.lyricScale,
             fontWeight: on ? FontWeight.w800 : FontWeight.w500,
             height: 1.35,
           ),
@@ -760,6 +775,112 @@ class _LyricsEditorPageState extends State<LyricsEditorPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+// =====================================================================
+// 歌詞大小和顏色
+// =====================================================================
+
+Future<void> showLyricStyleSheet(BuildContext context) {
+  return showAppSheet<void>(
+    context,
+    (BuildContext sheetContext) => const _LyricStyleSheet(),
+  );
+}
+
+class _LyricStyleSheet extends StatelessWidget {
+  const _LyricStyleSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (BuildContext context, Widget? child) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                context.tr('lyrics_style'),
+                style: const TextStyle(
+                  color: AppColors.textHi,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                context.tr('lyrics_size'),
+                style: const TextStyle(color: AppColors.textMid, fontSize: 13),
+              ),
+              Row(
+                children: <Widget>[
+                  const Text('A', style: TextStyle(color: AppColors.textMid, fontSize: 14)),
+                  Expanded(
+                    child: Slider(
+                      value: settings.lyricScale,
+                      min: 0.8,
+                      max: 1.6,
+                      divisions: 8,
+                      onChanged: (double v) => settings.setLyricStyle(scale: v),
+                    ),
+                  ),
+                  const Text('A', style: TextStyle(color: AppColors.textMid, fontSize: 24)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                context.tr('lyrics_color'),
+                style: const TextStyle(color: AppColors.textMid, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 14,
+                runSpacing: 10,
+                children: <Widget>[
+                  for (int i = 0; i < kLyricColors.length; i++)
+                    GestureDetector(
+                      onTap: () => settings.setLyricStyle(colorIdx: i),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: kLyricColors[i],
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: i == settings.lyricColorIdx
+                                ? AppColors.textHi
+                                : AppColors.line,
+                            width: i == settings.lyricColorIdx ? 3 : 1,
+                          ),
+                        ),
+                        child: i == settings.lyricColorIdx
+                            ? const Icon(Icons.check_rounded, color: Colors.black87, size: 20)
+                            : null,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: Text(
+                  context.tr('lyrics_preview'),
+                  style: TextStyle(
+                    color: settings.lyricColor,
+                    fontSize: 22 * settings.lyricScale,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -512,8 +512,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     // ---------------------------------------------------------------
 
     private boolean openUrl(String url) {
-        // only web addresses: never let the Dart side start arbitrary intents
-        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+        // only web addresses (and mailto for feedback): never let the Dart side start arbitrary intents
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://")
+                || url.startsWith("mailto:"))) {
             return false;
         }
         Context ctx = activity != null ? activity : appContext;

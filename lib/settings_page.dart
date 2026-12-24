@@ -298,6 +298,28 @@ class SettingsPage extends StatelessWidget {
                                 settings.setLyricsAuto(!settings.lyricsAuto),
                           ),
                         ],
+                        _section(context.tr('settings_playback')),
+                        _tile(
+                          icon: Icons.headphones_rounded,
+                          title: context.tr('set_autoplay_bt'),
+                          subtitle: context.tr('set_autoplay_bt_sub'),
+                          trailing: Switch(
+                            value: settings.autoPlayHeadset,
+                            onChanged: settings.setAutoPlayHeadset,
+                          ),
+                          onTap: () => settings
+                              .setAutoPlayHeadset(!settings.autoPlayHeadset),
+                        ),
+                        _tile(
+                          icon: Icons.equalizer_rounded,
+                          title: context.tr('set_bars'),
+                          subtitle: context.tr('set_bars_sub'),
+                          trailing: Switch(
+                            value: settings.bars,
+                            onChanged: settings.setBars,
+                          ),
+                          onTap: () => settings.setBars(!settings.bars),
+                        ),
                         _section(context.tr('settings_library')),
                         _tile(
                           icon: Icons.refresh_rounded,

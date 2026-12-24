@@ -3,8 +3,13 @@
 // （那些開源套件的授權條款要求一定要附上授權文字，所以不能整個拿掉。）
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import 'config.dart';
+import 'i18n.dart';
+import 'native_tools.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 void openAbout(BuildContext context) {
   Navigator.of(context).push<void>(
@@ -14,6 +19,23 @@ void openAbout(BuildContext context) {
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
+
+  Future<void> _feedback(BuildContext context) async {
+    final String subject = Uri.encodeComponent(context.tr('feedback_subject'));
+    final String body = Uri.encodeComponent('\n\n---\n$kAppName v$kAppVersion');
+    final bool ok = await nativeTools.openUrl(
+      'mailto:$kFeedbackEmail?subject=$subject&body=$body',
+    );
+    if (!ok) {
+      await Clipboard.setData(const ClipboardData(text: kFeedbackEmail));
+      if (context.mounted) {
+        showToast(
+          context,
+          context.tr('feedback_copied', <String, String>{'email': kFeedbackEmail}),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,6 +131,28 @@ class AboutPage extends StatelessWidget {
                       const Text(
                         'All rights reserved',
                         style: TextStyle(color: AppColors.textMid, fontSize: 13),
+                      ),
+                      const SizedBox(height: 28),
+                      OutlinedButton.icon(
+                        onPressed: () => _feedback(context),
+                        icon: const Icon(Icons.mail_outline_rounded, size: 20),
+                        label: Text(context.tr('about_feedback')),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.textHi,
+                          side: const BorderSide(color: AppColors.textLow),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        kFeedbackEmail,
+                        style: const TextStyle(
+                          color: AppColors.textLow,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),

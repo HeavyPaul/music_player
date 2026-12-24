@@ -15,6 +15,7 @@ import 'queue_page.dart';
 import 'segment_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'visual_bars.dart';
 import 'util.dart';
 import 'widgets.dart';
 
@@ -349,7 +350,16 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
               ],
             ),
-            child: CoverArt(id: song.id, size: side, radius: 32),
+            child: Stack(
+              alignment: Alignment.bottomCenter,
+              children: <Widget>[
+                CoverArt(id: song.id, size: side, radius: 32),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: PlayingBars(width: side * 0.8),
+                ),
+              ],
+            ),
           ),
         );
       },
