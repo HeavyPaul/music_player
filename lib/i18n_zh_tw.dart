@@ -217,6 +217,8 @@ const Map<String, String> kStringsZhTw = <String, String>{
   'vip_unavailable': '這個安裝版本無法購買。請從 Google Play 安裝 App 才能訂閱。',
   'vip_restored': '已確認你在 Google Play 的購買。',
   'vip_then': '新訂閱者優惠價，之後續訂為 {price}。',
+  'clip_save_song': '另存成新歌曲',
+  'clip_song_saved': '已存成新歌曲，在歌曲清單裡',
   'nav_playlist': '歌單',
   'pl_add_songs': '加入歌曲',
   'pl_add_n': '加入 {n} 首',

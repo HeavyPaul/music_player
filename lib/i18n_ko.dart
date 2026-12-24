@@ -217,6 +217,8 @@ const Map<String, String> kStringsKo = <String, String>{
   'vip_unavailable': '이 설치본에서는 구매할 수 없습니다. 구독하려면 Google Play에서 앱을 설치하세요.',
   'vip_restored': 'Google Play 구매를 확인했습니다.',
   'vip_then': '신규 구독자 특별 가격, 이후 갱신 시 {price}.',
+  'clip_save_song': '새 곡으로 저장',
+  'clip_song_saved': '새 곡으로 라이브러리에 저장했습니다',
   'nav_playlist': '플레이리스트',
   'pl_add_songs': '곡 추가',
   'pl_add_n': '{n}곡 추가',

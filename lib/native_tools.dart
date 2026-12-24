@@ -438,10 +438,12 @@ class NativeTools {
     required int endMs,
     required String title,
     String? clipId,
+    bool asSong = false,
   }) async {
     if (!kNativeEnabled) return false;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>('exportClip', <String, Object?>{
+        'asSong': asSong,
         'songId': songId,
         'startMs': startMs,
         'endMs': endMs,

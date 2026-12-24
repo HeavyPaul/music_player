@@ -257,6 +257,8 @@ const Map<String, String> kStringsEn = <String, String>{
   'vip_unavailable': "Purchases aren't available in this installation. Install the app from Google Play to subscribe.",
   'vip_restored': 'Checked your Google Play purchases.',
   'vip_then': 'New-subscriber price, then {price} when it renews.',
+  'clip_save_song': 'Save as a new song',
+  'clip_song_saved': 'Saved as a new song in your library',
   'nav_playlist': 'Playlist',
   'pl_add_songs': 'Add songs',
   'pl_add_n': 'Add {n}',

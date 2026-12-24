@@ -225,30 +225,16 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 給原生的資料：放自己音樂的鬧鐘，連歌曲編號一起交給它（響的時候原生自己播，不用打開 App）。
-  /// 片段編號 → 轉好的音檔名稱（給原生）。
-  final Map<String, String> _clipFiles = <String, String>{};
-
-  Future<void> _prepClips() async {
-    for (final AlarmItem a in items) {
-      if (!a.isClip) continue;
-      final String id = a.source.substring(5);
-      SavedClip? c;
-      for (final SavedClip e in app.clips) {
-        if (e.id == id) c = e;
-      }
-      if (c == null) continue;
-      final String? path = await app.prepareClip(c);
-      if (path != null) {
-        _clipFiles[id] = path.split('/').last;
-      }
-    }
-  }
-
   Map<String, Object?> _nativeOf(AlarmItem a) {
     final Map<String, Object?> m = a.toNative();
     if (a.isClip) {
-      final String? f = _clipFiles[a.source.substring(5)];
-      m['songs'] = f == null ? <String>[] : <String>[f];
+      // 不用先轉檔：原生直接播原本那首歌的這一段，播到尾巴就跳回頭重複。
+      final String id = a.source.substring(5);
+      final List<String> ref = <String>[];
+      for (final SavedClip c in app.clips) {
+        if (c.id == id) ref.add('c_${c.songId}_${c.startMs}_${c.endMs}');
+      }
+      m['songs'] = ref;
     } else if (a.isMusic) {
       final List<SongModel> list = songsFor(a);
       m['songs'] = list.take(500).map((SongModel e) => e.id).toList();
@@ -289,7 +275,6 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
         // 問不到權限就算了，鬧鐘還是會排程。
       }
     }
-    await _prepClips();
     lastSync = await nativeTools.alarmSync(
       items.map(_nativeOf).toList(),
       trNow('alarm_notif_title'),

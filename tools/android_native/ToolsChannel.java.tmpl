@@ -275,8 +275,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Number een = call.argument("endMs");
                 String etitle = call.argument("title");
                 String eclip = call.argument("clipId");
+                Boolean esong = call.argument("asSong");
                 exportClip(esid == null ? -1L : esid.longValue(), est == null ? 0L : est.longValue(),
-                        een == null ? 0L : een.longValue(), etitle, eclip, result);
+                        een == null ? 0L : een.longValue(), etitle, eclip, Boolean.TRUE.equals(esong), result);
             } else if ("renderClip".equals(method)) {
                 Number rsid = call.argument("songId");
                 Number rst = call.argument("startMs");
@@ -763,7 +764,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                                 sb.append(((Number) so).longValue());
                             } else if (so instanceof String) {
                                 String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
-                                if (cn.startsWith("clip_") && cn.endsWith(".m4a")) {
+                                if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")) {
                                     if (sb.length() > 0) {
                                         sb.append(',');
                                     }
@@ -906,6 +907,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     return false;
                 }
                 mp.setDataSource(appContext, Uri.parse("android.resource://" + appContext.getPackageName() + "/raw/" + name));
+            } else if ("seg".equals(kind)) {
+                String[] sp = value.split("_");
+                if (sp.length != 3) {
+                    mp.release();
+                    return false;
+                }
+                segSongId = Long.parseLong(sp[0]);
+                segStartMs = Integer.parseInt(sp[1]);
+                segEndMs = Integer.parseInt(sp[2]);
+                mp.setDataSource(appContext, Uri.parse("content://media/external/audio/media/" + segSongId));
             } else if ("clip".equals(kind)) {
                 File cf = new File(clipDir(), value.replaceAll("[^0-9A-Za-z_.]", ""));
                 if (!cf.exists()) {
@@ -927,6 +938,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 }
             });
             mp.prepare();
+            if ("seg".equals(kind)) {
+                mp.seekTo(segStartMs);
+                previewHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        previewStop();
+                    }
+                }, Math.max(500, segEndMs - segStartMs));
+            }
             mp.start();
             preview = mp;
             return true;
@@ -937,7 +957,13 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    private long segSongId;
+    private int segStartMs;
+    private int segEndMs;
+    private final Handler previewHandler = new Handler(Looper.getMainLooper());
+
     private void previewStop() {
+        previewHandler.removeCallbacksAndMessages(null);
         MediaPlayer mp = preview;
         preview = null;
         if (mp != null) {
@@ -1758,7 +1784,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     private void exportClip(final long songId, final long startMs, final long endMs, final String title,
-            final String clipId, final MethodChannel.Result result) {
+            final String clipId, final boolean asSong, final MethodChannel.Result result) {
         if (appContext == null || songId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
             result.success(Boolean.FALSE);
             return;
@@ -1770,7 +1796,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Uri shown = null;
                 try {
                     File made = renderClip(songId, startMs, endMs, clipId, title);
-                    shown = publishClip(made, title);
+                    shown = publishClip(made, title, asSong);
                     if (clipId == null) {
                         made.delete();
                     }
@@ -1782,7 +1808,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     @Override
                     public void run() {
                         boolean ok = false;
-                        if (outUri != null) {
+                        if (outUri != null && asSong) {
+                            ok = true;
+                        } else if (outUri != null) {
                             try {
                                 shareAudioUri(outUri, "audio/mp4", title);
                                 ok = true;
@@ -1820,7 +1848,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** Copies the finished clip into Music/Soundlight Clips (not counted as music) and returns its uri. */
-    private Uri publishClip(File f, String title) throws IOException {
+    private Uri publishClip(File f, String title, boolean asSong) throws IOException {
         ContentResolver cr = appContext.getContentResolver();
         String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
         if (base.isEmpty()) {
@@ -1836,7 +1864,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
         v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Soundlight Clips/");
         v.put(MediaStore.Audio.Media.TITLE, base);
-        v.put(MediaStore.Audio.Media.IS_MUSIC, Integer.valueOf(0));
+        v.put(MediaStore.Audio.Media.IS_MUSIC, Integer.valueOf(asSong ? 1 : 0));
         v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
         Uri created = cr.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
         if (created == null) {

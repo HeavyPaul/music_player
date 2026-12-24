@@ -53,6 +53,7 @@ Future<void> exportClipFlow(
   required int endMs,
   required String title,
   String? clipId,
+  bool asSong = false,
 }) async {
   if (!kNativeEnabled) return;
   if (!requireVip(context, Feature.clipExport)) return;
@@ -89,10 +90,18 @@ Future<void> exportClipFlow(
     endMs: endMs,
     title: title,
     clipId: clipId,
+    asSong: asSong,
   );
+  if (asSong && ok) {
+    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首。
+    await app.loadLibrary(silent: true);
+  }
   if (context.mounted) {
     Navigator.of(context, rootNavigator: true).pop();
-    showToast(context, context.tr(ok ? 'clip_exported' : 'clip_export_failed'));
+    showToast(
+      context,
+      context.tr(ok ? (asSong ? 'clip_song_saved' : 'clip_exported') : 'clip_export_failed'),
+    );
   }
 }
 
@@ -521,6 +530,25 @@ class _SegmentSheetState extends State<_SegmentSheet> {
                 );
               },
             ),
+            const SizedBox(height: 10),
+            GradientButton(
+              label: context.tr('clip_save_song'),
+              icon: Icons.library_music_rounded,
+              filled: false,
+              onTap: () {
+                if (!_lengthOk()) return;
+                final SongModel? cur = app.current;
+                if (cur == null) return;
+                exportClipFlow(
+                  widget.parent,
+                  songId: cur.id,
+                  startMs: _start,
+                  endMs: _end,
+                  title: '${cur.title} (cut)',
+                  asSong: true,
+                );
+              },
+            ),
           ],
           if (active)
             Center(
@@ -745,6 +773,16 @@ class _ClipRow extends StatelessWidget {
               title: clip.name,
               clipId: clip.id,
             );
+          } else if (v == 'song') {
+            await exportClipFlow(
+              context,
+              songId: clip.songId,
+              startMs: clip.startMs,
+              endMs: clip.endMs,
+              title: '${clip.name} (cut)',
+              clipId: clip.id,
+              asSong: true,
+            );
           } else if (v == 'ringtone') {
             final String? path = await app.prepareClip(clip);
             if (!context.mounted) return;
@@ -772,6 +810,11 @@ class _ClipRow extends StatelessWidget {
             PopupMenuItem<String>(
               value: 'export',
               child: Text(c.tr('clip_export')),
+            ),
+          if (kNativeEnabled)
+            PopupMenuItem<String>(
+              value: 'song',
+              child: Text(c.tr('clip_save_song')),
             ),
           if (kNativeEnabled)
             PopupMenuItem<String>(

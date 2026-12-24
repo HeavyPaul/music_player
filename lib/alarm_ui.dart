@@ -388,20 +388,39 @@ class _AlarmEditorState extends State<_AlarmEditor> {
                   ),
                 ),
                 for (final SavedClip k in app.clips)
-                  ListTile(
-                    leading: const Icon(Icons.content_cut_rounded, color: AppColors.violetSoft),
-                    title: Text(k.name, style: const TextStyle(color: AppColors.textHi)),
-                    subtitle: Text(
-                      fmtMs(k.lengthMs),
-                      style: const TextStyle(color: AppColors.textLow),
-                    ),
-                    onTap: () => Navigator.of(c).pop('clip:${k.id}'),
+                  ListenableBuilder(
+                    listenable: _preview,
+                    builder: (BuildContext c2, Widget? child) {
+                      final String segKey = '${k.songId}_${k.startMs}_${k.endMs}';
+                      final bool on = _preview.key == 'seg:$segKey';
+                      return ListTile(
+                        leading: IconButton(
+                          icon: Icon(
+                            on ? Icons.stop_circle_rounded : Icons.play_circle_fill_rounded,
+                            color: AppColors.violetSoft,
+                            size: 32,
+                          ),
+                          onPressed: () => _preview.toggle('seg', segKey),
+                        ),
+                        title: Text(k.name, style: const TextStyle(color: AppColors.textHi)),
+                        subtitle: Text(
+                          fmtMs(k.lengthMs),
+                          style: const TextStyle(color: AppColors.textLow),
+                        ),
+                        trailing: TextButton(
+                          onPressed: () => Navigator.of(c).pop('clip:${k.id}'),
+                          child: Text(c.tr('alarm_select')),
+                        ),
+                        onTap: () => _preview.toggle('seg', segKey),
+                      );
+                    },
                   ),
               ],
             ),
           ),
         ),
       );
+      unawaited(_preview.stop());
       if (clip != null && mounted) setState(() => a.source = clip);
       return;
     }

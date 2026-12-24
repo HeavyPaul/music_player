@@ -177,6 +177,28 @@ public final class AlarmService extends Service {
                 .build();
     }
 
+    private int clipStartMs = -1;
+    private int clipEndMs = -1;
+
+    /** A clip of a song: when the player reaches the end of the clip, jump back to its start (loops until stopped). */
+    private final Runnable clipLoop = new Runnable() {
+        @Override
+        public void run() {
+            MediaPlayer mp = player;
+            if (mp == null || clipStartMs < 0) {
+                return;
+            }
+            try {
+                if (mp.getCurrentPosition() >= clipEndMs) {
+                    mp.seekTo(clipStartMs);
+                }
+            } catch (Throwable ignore) {
+                // the player may be changing songs
+            }
+            handler.postDelayed(this, 200L);
+        }
+    };
+
     private AudioFocusRequest focusRequest;
     private boolean focusTaken;
 
@@ -231,6 +253,7 @@ public final class AlarmService extends Service {
     }
 
     private void releasePlayer() {
+        handler.removeCallbacks(clipLoop);
         MediaPlayer mp = player;
         player = null;
         if (mp != null) {
@@ -257,7 +280,17 @@ public final class AlarmService extends Service {
             MediaPlayer mp = new MediaPlayer();
             mp.setAudioAttributes(alarmAttrs());
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            if (songRef.startsWith("clip_")) {
+            clipStartMs = -1;
+            clipEndMs = -1;
+            if (songRef.startsWith("c_")) {
+                String[] sp = songRef.split("_");
+                if (sp.length != 4) {
+                    throw new java.io.IOException("bad clip reference");
+                }
+                clipStartMs = Integer.parseInt(sp[2]);
+                clipEndMs = Integer.parseInt(sp[3]);
+                mp.setDataSource(this, Uri.parse("content://media/external/audio/media/" + sp[1]));
+            } else if (songRef.startsWith("clip_")) {
                 java.io.File cf = new java.io.File(new java.io.File(getFilesDir(), "clips"), songRef);
                 if (!cf.exists()) {
                     throw new java.io.IOException("clip file is missing");
@@ -291,10 +324,17 @@ public final class AlarmService extends Service {
                 }
             });
             mp.prepare();
+            if (clipStartMs >= 0) {
+                mp.seekTo(clipStartMs);
+            }
             mp.setVolume(volume, volume);
             mp.start();
             player = mp;
             failures = 0;
+            if (clipStartMs >= 0) {
+                handler.removeCallbacks(clipLoop);
+                handler.postDelayed(clipLoop, 200L);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "song failed, trying the next one", t);
             failures++;
