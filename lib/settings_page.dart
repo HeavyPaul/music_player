@@ -331,21 +331,6 @@ class SettingsPage extends StatelessWidget {
                             showToast(context, context.tr('settings_rescanning'));
                           },
                         ),
-                        _section(context.tr('settings_backup')),
-                        _tile(
-                          icon: Icons.cloud_upload_outlined,
-                          title: context.tr('backup_save'),
-                          subtitle: context.tr(
-                            kNativeEnabled ? 'backup_save_sub' : 'backup_lite_note',
-                          ),
-                          onTap: () => backupSave(context),
-                        ),
-                        _tile(
-                          icon: Icons.settings_backup_restore_rounded,
-                          title: context.tr('backup_restore'),
-                          subtitle: context.tr('backup_restore_sub'),
-                          onTap: () => backupRestore(context),
-                        ),
                         _section(context.tr('settings_about')),
                         _tile(
                           icon: Icons.info_outline_rounded,

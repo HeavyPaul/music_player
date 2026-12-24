@@ -8,7 +8,6 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'account_page.dart';
-import 'alarm.dart';
 import 'alarm_ui.dart';
 import 'artwork.dart';
 import 'config.dart';
@@ -48,7 +47,7 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 3, vsync: this);
+    _tab = TabController(length: 2, vsync: this);
     // 等第一個畫面出來之後才開始讀歌、跳權限視窗。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       lyricsCtl.attach();
@@ -171,7 +170,6 @@ class _HomePageState extends State<HomePage>
       tabs: <Widget>[
         Tab(text: context.tr('tab_songs')),
         Tab(text: context.tr('tab_playlists')),
-        Tab(text: context.tr('tab_albums')),
       ],
     );
   }
@@ -183,7 +181,6 @@ class _HomePageState extends State<HomePage>
       children: <Widget>[
         SongsTab(selection: _sel),
         const PlaylistsTab(),
-        const AlbumsTab(),
       ],
     );
     if (!kVideoEnabled) return music;
@@ -203,7 +200,7 @@ class _HomePageState extends State<HomePage>
         SelectionActionBar(selection: _sel, shown: () => app.sorted),
       ];
     }
-    if (!kVideoEnabled) {
+    if (!kVideoEnabled && !kNativeEnabled) {
       return const <Widget>[MiniPlayer()];
     }
     return <Widget>[
@@ -278,31 +275,47 @@ class _SectionNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double bottom = MediaQuery.of(context).padding.bottom;
+    final List<Widget> items = <Widget>[
+      _NavItem(
+        icon: Icons.music_note_rounded,
+        label: context.tr('nav_music'),
+        selected: index == 0,
+        onTap: () => onChanged(0),
+      ),
+      if (kVideoEnabled)
+        _NavItem(
+          icon: Icons.video_library_rounded,
+          label: context.tr('nav_videos'),
+          selected: index == 1,
+          onTap: () => onChanged(1),
+        ),
+      if (kNativeEnabled) ...<Widget>[
+        _NavItem(
+          icon: Icons.mic_rounded,
+          label: context.tr('nav_record'),
+          selected: false,
+          onTap: () => openRecorder(context),
+        ),
+        _NavItem(
+          icon: Icons.alarm_rounded,
+          label: context.tr('nav_alarm'),
+          selected: false,
+          onTap: () => openAlarms(context),
+        ),
+      ],
+    ];
     return Container(
-      padding: EdgeInsets.fromLTRB(20, 6, 20, 6 + bottom),
+      padding: EdgeInsets.fromLTRB(10, 6, 10, 6 + bottom),
       decoration: const BoxDecoration(
         color: Color(0xF2121428),
         border: Border(top: BorderSide(color: AppColors.line)),
       ),
       child: Row(
         children: <Widget>[
-          Expanded(
-            child: _NavItem(
-              icon: Icons.music_note_rounded,
-              label: context.tr('nav_music'),
-              selected: index == 0,
-              onTap: () => onChanged(0),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _NavItem(
-              icon: Icons.video_library_rounded,
-              label: context.tr('nav_videos'),
-              selected: index == 1,
-              onTap: () => onChanged(1),
-            ),
-          ),
+          for (int i = 0; i < items.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(child: items[i]),
+          ],
         ],
       ),
     );
@@ -337,26 +350,24 @@ class _NavItem extends StatelessWidget {
           borderRadius: br,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Icon(
                   icon,
                   size: 22,
                   color: selected ? Colors.white : AppColors.textMid,
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected ? Colors.white : AppColors.textMid,
-                      fontSize: 14.5,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                    ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? Colors.white : AppColors.textMid,
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
                   ),
                 ),
               ],
@@ -689,7 +700,7 @@ class PlaylistsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[app, alarms]),
+      listenable: app,
       builder: (BuildContext context, Widget? child) {
         final Widget? gate = libraryGate(context);
         if (gate != null) return gate;
@@ -756,30 +767,6 @@ class PlaylistsTab extends StatelessWidget {
               subtitle: context.trn('n_clips', app.clips.length),
               onTap: () => openClips(context),
             ),
-            if (kNativeEnabled) ...<Widget>[
-              PlaylistRow(
-                cover: const IconCover(
-                  size: 62,
-                  icon: Icons.alarm_rounded,
-                  colors: <Color>[AppColors.amber, AppColors.orange],
-                  radius: 18,
-                ),
-                title: context.tr('alarm_title'),
-                subtitle: context.trn('alarm_count', alarms.items.length),
-                onTap: () => openAlarms(context),
-              ),
-              PlaylistRow(
-                cover: const IconCover(
-                  size: 62,
-                  icon: Icons.mic_rounded,
-                  colors: <Color>[AppColors.rose, AppColors.pink],
-                  radius: 18,
-                ),
-                title: context.tr('rec_title'),
-                subtitle: context.tr('rec_row_sub'),
-                onTap: () => openRecorder(context),
-              ),
-            ],
             if (kNativeEnabled)
               PlaylistRow(
                 cover: const IconCover(

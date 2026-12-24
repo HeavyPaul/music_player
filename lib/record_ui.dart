@@ -1,4 +1,5 @@
-// 錄音頁：按一下開始錄，再按一下停止並存進音樂庫（Music/Soundlight 資料夾）。
+// 錄音頁：錄音、暫停／繼續／儲存，還有已經錄好的檔案清單（可以播放、刪除）。
+// 錄音檔放在 App 自己的資料夾，不會出現在「歌曲」裡。
 
 import 'dart:async';
 
@@ -29,6 +30,20 @@ class _RecorderPageState extends State<RecorderPage> {
   bool _busy = false;
   int _seconds = 0;
   Timer? _timer;
+  Timer? _poll;
+  List<RecordingFile> _files = <RecordingFile>[];
+  String? _playingPath;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_reload());
+  }
+
+  Future<void> _reload() async {
+    final List<RecordingFile> list = await nativeTools.recList();
+    if (mounted) setState(() => _files = list);
+  }
 
   String _stamp() {
     final DateTime n = DateTime.now();
@@ -40,6 +55,26 @@ class _RecorderPageState extends State<RecorderPage> {
     final String m = (s ~/ 60).toString().padLeft(2, '0');
     final String r = (s % 60).toString().padLeft(2, '0');
     return '$m:$r';
+  }
+
+  String _dateOf(int ms) {
+    final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  String _sizeOf(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024).round()} KB';
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
+      if (mounted) setState(() => _seconds += 1);
+    });
   }
 
   Future<void> _start() async {
@@ -54,6 +89,7 @@ class _RecorderPageState extends State<RecorderPage> {
         if (mounted) showToast(context, context.tr('rec_denied'));
         return;
       }
+      await _stopPlayback();
       try {
         await app.player.pause(); // 錄音時先暫停音樂，不然會錄進去
       } catch (_) {
@@ -68,25 +104,67 @@ class _RecorderPageState extends State<RecorderPage> {
           _recording = true;
           _seconds = 0;
         });
-        _timer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
-          if (mounted) setState(() => _seconds += 1);
-        });
+        _startTimer();
       } else {
-        showToast(
-          context,
-          context.tr(r == 'unsupported' ? 'rec_unsupported' : 'rec_error'),
-        );
+        showToast(context, context.tr('rec_error'));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _stop() async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  /// 按下紅色按鈕：先暫停，再問要繼續、儲存還是丟掉。
+  Future<void> _tapStop() async {
+    if (_busy || !_recording) return;
     _timer?.cancel();
-    final String r = await nativeTools.recStop();
+    await nativeTools.recPause();
+    if (!mounted) return;
+    final String? choice = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(
+          context.tr('rec_paused_title'),
+          style: const TextStyle(color: AppColors.textHi),
+        ),
+        content: Text(
+          _fmt(_seconds),
+          style: const TextStyle(color: AppColors.textMid, fontSize: 22),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: Text(
+              context.tr('rec_discard'),
+              style: const TextStyle(color: AppColors.rose),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('continue'),
+            child: Text(context.tr('rec_continue')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: Text(context.tr('save')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'continue') {
+      await nativeTools.recResume();
+      _startTimer();
+      return;
+    }
+    setState(() => _busy = true);
+    String r;
+    if (choice == 'discard') {
+      await nativeTools.recDiscard();
+      r = 'discard';
+    } else {
+      r = await nativeTools.recStop();
+    }
     if (!mounted) return;
     setState(() {
       _recording = false;
@@ -94,32 +172,71 @@ class _RecorderPageState extends State<RecorderPage> {
     });
     if (r == 'ok') {
       showToast(context, context.tr('rec_saved'));
-      unawaited(
-        Future<void>.delayed(
-          const Duration(seconds: 1),
-          () => app.loadLibrary(silent: true),
-        ),
-      );
-    } else {
-      showToast(context, context.tr(r == 'short' ? 'rec_short' : 'rec_error'));
+    } else if (r == 'short') {
+      showToast(context, context.tr('rec_short'));
+    } else if (r == 'error') {
+      showToast(context, context.tr('rec_error'));
     }
+    await _reload();
+  }
+
+  Future<void> _togglePlay(RecordingFile f) async {
+    if (_playingPath == f.path) {
+      await _stopPlayback();
+      return;
+    }
+    await _stopPlayback();
+    try {
+      await app.player.pause();
+    } catch (_) {
+      // 暫停失敗就算了。
+    }
+    final bool ok = await nativeTools.recPlay(f.path);
+    if (!mounted) return;
+    if (!ok) {
+      showToast(context, context.tr('rec_error'));
+      return;
+    }
+    setState(() => _playingPath = f.path);
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(milliseconds: 600), (Timer t) async {
+      final bool still = await nativeTools.recPlaying();
+      if (!still) {
+        t.cancel();
+        if (mounted) setState(() => _playingPath = null);
+      }
+    });
+  }
+
+  Future<void> _stopPlayback() async {
+    _poll?.cancel();
+    if (_playingPath != null) {
+      await nativeTools.recPlayStop();
+      if (mounted) setState(() => _playingPath = null);
+    }
+  }
+
+  Future<void> _delete(RecordingFile f) async {
+    final bool yes = await askConfirm(
+      context,
+      title: context.tr('rec_delete_title'),
+      message: f.name,
+      okLabel: context.tr('delete'),
+    );
+    if (!yes) return;
+    if (_playingPath == f.path) await _stopPlayback();
+    await nativeTools.recDelete(f.path);
+    await _reload();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _poll?.cancel();
+    unawaited(nativeTools.recPlayStop());
     if (_recording) {
       // 離開這一頁時還在錄：停下來並存好，不要白白錄了。
-      unawaited(
-        nativeTools.recStop().then(
-              (String r) => r == 'ok'
-                  ? Future<void>.delayed(
-                      const Duration(seconds: 1),
-                      () => app.loadLibrary(silent: true),
-                    )
-                  : null,
-            ),
-      );
+      unawaited(nativeTools.recStop());
     }
     super.dispose();
   }
@@ -155,60 +272,99 @@ class _RecorderPageState extends State<RecorderPage> {
                   ],
                 ),
               ),
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        _fmt(_seconds),
-                        style: TextStyle(
-                          color: _recording ? AppColors.rose : AppColors.textHi,
-                          fontSize: 56,
-                          fontWeight: FontWeight.w200,
-                        ),
-                      ),
-                      const SizedBox(height: 36),
-                      GestureDetector(
-                        onTap: _recording ? _stop : _start,
-                        child: Container(
-                          width: 104,
-                          height: 104,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _recording ? AppColors.rose : AppColors.violet,
-                          ),
-                          child: Icon(
-                            _recording ? Icons.stop_rounded : Icons.mic_rounded,
-                            color: Colors.white,
-                            size: 52,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      Text(
-                        context.tr(_recording ? 'rec_stop' : 'rec_start'),
-                        style: const TextStyle(
-                          color: AppColors.textHi,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 36),
-                        child: Text(
-                          context.tr('rec_hint'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.textLow,
-                            fontSize: 12.5,
-                            height: 1.45,
-                          ),
-                        ),
-                      ),
-                    ],
+              const SizedBox(height: 10),
+              Text(
+                _fmt(_seconds),
+                style: TextStyle(
+                  color: _recording ? AppColors.rose : AppColors.textHi,
+                  fontSize: 52,
+                  fontWeight: FontWeight.w200,
+                ),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: _recording ? _tapStop : _start,
+                child: Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _recording ? AppColors.rose : AppColors.violet,
+                  ),
+                  child: Icon(
+                    _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                    color: Colors.white,
+                    size: 44,
                   ),
                 ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                context.tr(_recording ? 'rec_stop' : 'rec_start'),
+                style: const TextStyle(color: AppColors.textHi, fontSize: 15),
+              ),
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 30),
+                child: Text(
+                  context.tr('rec_hint'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.textLow,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Divider(color: AppColors.line, height: 1),
+              Expanded(
+                child: _files.isEmpty
+                    ? Center(
+                        child: Text(
+                          context.tr('rec_empty'),
+                          style: const TextStyle(color: AppColors.textLow),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: _files.length,
+                        itemBuilder: (BuildContext c, int i) {
+                          final RecordingFile f = _files[i];
+                          final bool playing = _playingPath == f.path;
+                          return ListTile(
+                            title: Text(
+                              f.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppColors.textHi),
+                            ),
+                            subtitle: Text(
+                              '${_dateOf(f.modified)} · ${_sizeOf(f.size)}',
+                              style: const TextStyle(
+                                color: AppColors.textLow,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            leading: IconButton(
+                              icon: Icon(
+                                playing
+                                    ? Icons.stop_circle_rounded
+                                    : Icons.play_circle_fill_rounded,
+                                color: AppColors.violetSoft,
+                                size: 34,
+                              ),
+                              onPressed: () => _togglePlay(f),
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: AppColors.textLow,
+                              ),
+                              onPressed: () => _delete(f),
+                            ),
+                          );
+                        },
+                      ),
               ),
             ],
           ),

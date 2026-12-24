@@ -4,10 +4,10 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
-import android.content.ContentValues;
 import android.content.SharedPreferences;
 import android.media.MediaRecorder;
-import android.os.ParcelFileDescriptor;
+import android.media.MediaPlayer;
+import java.io.File;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
@@ -75,8 +75,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private byte[] pendingBytes;
 
     private MediaRecorder recorder;
-    private ParcelFileDescriptor recPfd;
-    private Uri recUri;
+    private File recFile;
+    private MediaPlayer player;
 
     private Equalizer eq;
     private BassBoost bass;
@@ -104,6 +104,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         channel = null;
         finishPending("cancel");
+        recPlayStop();
         releaseEffects();
     }
 
@@ -193,13 +194,33 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 result.success(Boolean.TRUE);
             } else if ("alarmSettings".equals(method)) {
                 result.success(Boolean.valueOf(alarmSettings()));
+            } else if ("alarmRingNow".equals(method)) {
+                alarmRingNow();
+                result.success(Boolean.TRUE);
             } else if ("recStart".equals(method)) {
                 String name = call.argument("name");
                 result.success(recStart(name));
+            } else if ("recPause".equals(method)) {
+                result.success(Boolean.valueOf(recPauseResume(true)));
+            } else if ("recResume".equals(method)) {
+                result.success(Boolean.valueOf(recPauseResume(false)));
             } else if ("recStop".equals(method)) {
-                result.success(recStop());
-            } else if ("recActive".equals(method)) {
-                result.success(Boolean.valueOf(recorder != null));
+                result.success(recStop(false));
+            } else if ("recDiscard".equals(method)) {
+                result.success(recStop(true));
+            } else if ("recList".equals(method)) {
+                result.success(recList());
+            } else if ("recDelete".equals(method)) {
+                String path = call.argument("path");
+                result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("recPlay".equals(method)) {
+                String path = call.argument("path");
+                result.success(Boolean.valueOf(recPlay(path)));
+            } else if ("recPlayStop".equals(method)) {
+                recPlayStop();
+                result.success(Boolean.TRUE);
+            } else if ("recPlaying".equals(method)) {
+                result.success(Boolean.valueOf(player != null && isPlayerPlaying()));
             } else if ("saveFile".equals(method)) {
                 String name = call.argument("name");
                 String text = call.argument("text");
@@ -662,6 +683,18 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    /** Rings the phone's own alarm sound now (used when the chosen music cannot be played). */
+    private void alarmRingNow() {
+        if (appContext == null) {
+            return;
+        }
+        try {
+            AlarmReceiver.showNotification(appContext, alarmPrefs(), "");
+        } catch (Throwable t) {
+            Log.w(TAG, "alarmRingNow failed", t);
+        }
+    }
+
     /** Opens the system page where the user allows exact alarms (Android 12+). */
     private boolean alarmSettings() {
         Context ctx = activity != null ? activity : appContext;
@@ -683,40 +716,52 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     // ---------------------------------------------------------------
-    // recording (Android 10+: saved straight into Music/Soundlight)
+    // recording: files live in the app's own folder, so they never show up in the music library
     // ---------------------------------------------------------------
 
-    /** Returns "ok", "unsupported", "busy" or "error". The microphone permission is asked on the Dart side. */
-    private String recStart(String name) {
-        if (Build.VERSION.SDK_INT < 29) {
-            return "unsupported";
+    private File recDir() {
+        File base = appContext.getExternalFilesDir("recordings");
+        if (base == null) {
+            base = new File(appContext.getFilesDir(), "recordings");
         }
+        if (!base.exists()) {
+            base.mkdirs();
+        }
+        return base;
+    }
+
+    private boolean insideRecDir(String path) {
+        if (path == null || appContext == null) {
+            return false;
+        }
+        try {
+            String dir = recDir().getCanonicalPath() + File.separator;
+            return new File(path).getCanonicalPath().startsWith(dir);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Returns "ok", "busy" or "error". The microphone permission is asked on the Dart side. */
+    private String recStart(String name) {
         if (recorder != null) {
             return "busy";
         }
         if (appContext == null) {
             return "error";
         }
-        Uri uri = null;
-        ParcelFileDescriptor pfd = null;
+        recPlayStop();
         MediaRecorder r = null;
+        File f = null;
         try {
-            String base = (name == null || name.length() == 0) ? "Recording" : name;
-            ContentResolver cr = appContext.getContentResolver();
-            ContentValues v = new ContentValues();
-            v.put(MediaStore.MediaColumns.DISPLAY_NAME, base + ".m4a");
-            v.put(MediaStore.MediaColumns.TITLE, base);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Soundlight");
-            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
-            uri = cr.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
-            if (uri == null) {
-                return "error";
-            }
-            pfd = cr.openFileDescriptor(uri, "w");
-            if (pfd == null) {
-                cr.delete(uri, null, null);
-                return "error";
+            String base = (name == null || name.trim().length() == 0) ? "Recording" : name.trim();
+            base = base.replaceAll("[\\\\/:*?\"<>|]", "_");
+            File dir = recDir();
+            f = new File(dir, base + ".m4a");
+            int n = 2;
+            while (f.exists()) {
+                f = new File(dir, base + " (" + n + ").m4a");
+                n++;
             }
             r = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(appContext) : new MediaRecorder();
             r.setAudioSource(MediaRecorder.AudioSource.MIC);
@@ -724,12 +769,11 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
             r.setAudioSamplingRate(44100);
             r.setAudioEncodingBitRate(128000);
-            r.setOutputFile(pfd.getFileDescriptor());
+            r.setOutputFile(f.getAbsolutePath());
             r.prepare();
             r.start();
             recorder = r;
-            recPfd = pfd;
-            recUri = uri;
+            recFile = f;
             return "ok";
         } catch (Throwable t) {
             Log.w(TAG, "recStart failed", t);
@@ -740,26 +784,37 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } catch (Throwable ignore) {
                 // already released
             }
-            closeQuietly(pfd);
-            try {
-                if (uri != null) {
-                    appContext.getContentResolver().delete(uri, null, null);
-                }
-            } catch (Throwable ignore) {
-                // nothing more to do
+            if (f != null) {
+                f.delete();
             }
             return "error";
         }
     }
 
-    /** Stops the recording and makes it visible in the music library. Returns "ok", "short" or "error". */
-    private String recStop() {
+    private boolean recPauseResume(boolean pause) {
         MediaRecorder r = recorder;
-        ParcelFileDescriptor pfd = recPfd;
-        Uri uri = recUri;
+        if (r == null) {
+            return false;
+        }
+        try {
+            if (pause) {
+                r.pause();
+            } else {
+                r.resume();
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "recPauseResume failed", t);
+            return false;
+        }
+    }
+
+    /** Stops the recording. discard = throw it away. Returns "ok", "short" or "error". */
+    private String recStop(boolean discard) {
+        MediaRecorder r = recorder;
+        File f = recFile;
         recorder = null;
-        recPfd = null;
-        recUri = null;
+        recFile = null;
         if (r == null) {
             return "error";
         }
@@ -775,23 +830,98 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         } catch (Throwable ignore) {
             // already released
         }
-        closeQuietly(pfd);
-        try {
-            ContentResolver cr = appContext.getContentResolver();
-            if ("ok".equals(outcome)) {
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                cr.update(uri, v, null, null);
-            } else if (uri != null) {
-                cr.delete(uri, null, null);
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "recStop finish failed", t);
-            return "error";
+        if (f != null && (discard || !"ok".equals(outcome))) {
+            f.delete();
         }
-        return outcome;
+        return discard ? "ok" : outcome;
     }
 
+    private List<Object> recList() {
+        List<Object> out = new ArrayList<Object>();
+        if (appContext == null) {
+            return out;
+        }
+        try {
+            File[] files = recDir().listFiles();
+            if (files == null) {
+                return out;
+            }
+            java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return Long.compare(b.lastModified(), a.lastModified());
+                }
+            });
+            for (File f : files) {
+                String n = f.getName();
+                if (!f.isFile() || !n.endsWith(".m4a")) {
+                    continue;
+                }
+                Map<String, Object> m = new HashMap<String, Object>();
+                m.put("name", n.substring(0, n.length() - 4));
+                m.put("path", f.getAbsolutePath());
+                m.put("size", Long.valueOf(f.length()));
+                m.put("modified", Long.valueOf(f.lastModified()));
+                out.add(m);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "recList failed", t);
+        }
+        return out;
+    }
+
+    private boolean recDelete(String path) {
+        if (!insideRecDir(path)) {
+            return false;
+        }
+        recPlayStop();
+        return new File(path).delete();
+    }
+
+    private boolean recPlay(String path) {
+        if (!insideRecDir(path)) {
+            return false;
+        }
+        recPlayStop();
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setDataSource(path);
+            mp.prepare();
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer m) {
+                    recPlayStop();
+                }
+            });
+            mp.start();
+            player = mp;
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "recPlay failed", t);
+            recPlayStop();
+            return false;
+        }
+    }
+
+    private void recPlayStop() {
+        MediaPlayer mp = player;
+        player = null;
+        if (mp != null) {
+            try {
+                mp.release();
+            } catch (Throwable ignore) {
+                // already released
+            }
+        }
+    }
+
+    private boolean isPlayerPlaying() {
+        try {
+            return player != null && player.isPlaying();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     // ---------------------------------------------------------------
     // trash / restore / delete forever (Android 11+: the system asks the user)

@@ -29,7 +29,7 @@ void showToast(
   final String linkLabel = context.tr('queue_title');
   // 首頁最下面多了一列「音樂／影片」切換，提示要再往上移一點，才不會蓋住迷你播放器。
   final bool onHome =
-      kVideoEnabled && (ModalRoute.of(context)?.isFirst ?? false);
+      (kVideoEnabled || kNativeEnabled) && (ModalRoute.of(context)?.isFirst ?? false);
   final double nav =
       onHome ? 52.0 + MediaQuery.of(context).padding.bottom : 0.0;
   messenger.hideCurrentSnackBar();

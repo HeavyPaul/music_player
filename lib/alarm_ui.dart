@@ -263,17 +263,21 @@ class _AlarmEditorState extends State<_AlarmEditor> {
       context,
       (BuildContext c) => const _SourceSheet(),
     );
-    if (v == null) return;
-    if (v == 'song:pick') {
-      if (!mounted) return;
-      final int? id = await showAppSheet<int>(
-        context,
-        (BuildContext c) => const _SongPickSheet(),
-      );
-      if (id != null) setState(() => a.source = 'song:$id');
+    if (v == null || !mounted) return;
+    if (v == 'sys' || v.startsWith('tune:')) {
+      setState(() => a.source = v);
       return;
     }
-    setState(() => a.source = v);
+    // 點到「全部歌曲／我的最愛／歌單」：打開裡面的歌，可以選單獨一首，或整份歌單。
+    final bool one = v == 'song:pick';
+    final String source = one ? 'all' : v;
+    final List<SongModel> songs =
+        alarms.songsFor(AlarmItem(id: 0, hour: 0, minute: 0, source: source));
+    final String? picked = await showAppSheet<String>(
+      context,
+      (BuildContext c) => _SongPickSheet(songs: songs, whole: one ? null : v),
+    );
+    if (picked != null) setState(() => a.source = picked);
   }
 
   @override
@@ -461,7 +465,12 @@ class _SourceSheet extends StatelessWidget {
 }
 
 class _SongPickSheet extends StatefulWidget {
-  const _SongPickSheet();
+  const _SongPickSheet({required this.songs, this.whole});
+
+  final List<SongModel> songs;
+
+  /// 不是 null 的話，最上面多一列「用整份歌單（隨機播）」，按了就回傳這個來源。
+  final String? whole;
 
   @override
   State<_SongPickSheet> createState() => _SongPickSheetState();
@@ -474,14 +483,15 @@ class _SongPickSheetState extends State<_SongPickSheet> {
   Widget build(BuildContext context) {
     final String q = _q.trim().toLowerCase();
     final List<SongModel> list = q.isEmpty
-        ? app.songs
-        : app.songs
+        ? widget.songs
+        : widget.songs
             .where(
               (SongModel s) =>
                   s.title.toLowerCase().contains(q) ||
                   (s.artist ?? '').toLowerCase().contains(q),
             )
             .toList();
+    final bool hasWhole = widget.whole != null;
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -501,28 +511,58 @@ class _SongPickSheetState extends State<_SongPickSheet> {
                   onChanged: (String v) => setState(() => _q = v),
                 ),
               ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: list.length,
-                  itemBuilder: (BuildContext c, int i) {
-                    final SongModel s = list[i];
-                    return ListTile(
-                      title: Text(
-                        s.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: AppColors.textHi),
-                      ),
-                      subtitle: Text(
-                        s.artist ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: AppColors.textLow),
-                      ),
-                      onTap: () => Navigator.of(context).pop(s.id),
-                    );
-                  },
+              if (hasWhole)
+                ListTile(
+                  leading: const Icon(Icons.shuffle_rounded, color: AppColors.violetSoft),
+                  title: Text(
+                    context.tr('alarm_pick_whole'),
+                    style: const TextStyle(
+                      color: AppColors.violetSoft,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(context).pop(widget.whole),
                 ),
+              if (hasWhole)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 2),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      context.tr('alarm_pick_song'),
+                      style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: list.isEmpty
+                    ? Center(
+                        child: Text(
+                          context.tr('list_empty'),
+                          style: const TextStyle(color: AppColors.textLow),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: list.length,
+                        itemBuilder: (BuildContext c, int i) {
+                          final SongModel s = list[i];
+                          return ListTile(
+                            title: Text(
+                              s.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppColors.textHi),
+                            ),
+                            subtitle: Text(
+                              s.artist ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: AppColors.textLow),
+                            ),
+                            onTap: () => Navigator.of(context).pop('song:${s.id}'),
+                          );
+                        },
+                      ),
               ),
             ],
           ),

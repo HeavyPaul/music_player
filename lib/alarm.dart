@@ -77,7 +77,8 @@ class AlarmItem {
         'minute': minute,
         'days': days,
         'on': on,
-        'tune': tune,
+        // 放自己的音樂時，通知本身不出聲（音樂由 App 播）；App 沒接手時，原生會在幾十秒後補響手機鬧鈴。
+        'tune': isMusic ? 'silent' : tune,
       };
 
   static AlarmItem? fromJson(Object? raw) {
@@ -246,6 +247,12 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   /// 開始放音樂。成功回傳 true；找不到歌就回傳 false（通知的鈴聲會繼續響，不會沒聲音）。
   Future<bool> startMusic(AlarmItem a) async {
     if (!a.isMusic) return false;
+    final bool ok = await _startMusic(a);
+    if (!ok) await nativeTools.alarmRingNow(); // 找不到歌：馬上改響手機鬧鈴，不會沒聲音
+    return ok;
+  }
+
+  Future<bool> _startMusic(AlarmItem a) async {
     for (int i = 0; i < 16 && app.songs.isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }

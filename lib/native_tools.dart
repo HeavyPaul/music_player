@@ -131,6 +131,21 @@ MediaOutcome _parseOutcome(Object? raw) {
   }
 }
 
+/// 一個錄好的檔案。
+class RecordingFile {
+  const RecordingFile({
+    required this.name,
+    required this.path,
+    required this.size,
+    required this.modified,
+  });
+
+  final String name;
+  final String path;
+  final int size;
+  final int modified;
+}
+
 class NativeTools {
   const NativeTools();
 
@@ -296,34 +311,95 @@ class NativeTools {
     }
   }
 
-  // ---------------------------------------------------------------
-  // 錄音
-  // ---------------------------------------------------------------
-
-  /// 開始錄音。回傳 'ok'、'unsupported'（Android 10 以下）、'busy' 或 'error'。
-  Future<String> recStart(String name) async {
-    if (!kNativeEnabled) return 'unsupported';
+  /// 現在就響手機原本的鬧鈴聲（選的音樂放不出來時用）。
+  Future<void> alarmRingNow() async {
+    if (!kNativeEnabled) return;
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>(
-        'recStart',
-        <String, Object?>{'name': name},
-      );
-      return raw is String ? raw : 'error';
+      await _channel.invokeMethod<Object?>('alarmRingNow');
     } catch (_) {
-      return 'error';
+      // 響不了就算了。
     }
   }
 
-  /// 停止錄音並存進音樂庫。回傳 'ok'、'short'（太短，沒有存）或 'error'。
-  Future<String> recStop() async {
+  // ---------------------------------------------------------------
+  // 錄音（檔案放在 App 自己的資料夾，不會出現在音樂庫）
+  // ---------------------------------------------------------------
+
+  Future<bool> _bool(String method, [Map<String, Object?>? args]) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(method, args);
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String> _str(String method, [Map<String, Object?>? args]) async {
     if (!kNativeEnabled) return 'error';
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>('recStop');
+      final Object? raw = await _channel.invokeMethod<Object?>(method, args);
       return raw is String ? raw : 'error';
     } catch (_) {
       return 'error';
     }
   }
+
+  /// 開始錄音。回傳 'ok'、'busy' 或 'error'。
+  Future<String> recStart(String name) =>
+      _str('recStart', <String, Object?>{'name': name});
+
+  Future<bool> recPause() => _bool('recPause');
+
+  Future<bool> recResume() => _bool('recResume');
+
+  /// 停止並儲存。回傳 'ok'、'short'（太短，沒有存）或 'error'。
+  Future<String> recStop() => _str('recStop');
+
+  /// 停止並丟掉這次錄音。
+  Future<String> recDiscard() => _str('recDiscard');
+
+  /// 已經錄好的檔案（新的在前面）：name、path、size、modified。
+  Future<List<RecordingFile>> recList() async {
+    if (!kNativeEnabled) return <RecordingFile>[];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('recList');
+      final List<RecordingFile> out = <RecordingFile>[];
+      if (raw is List) {
+        for (final Object? e in raw) {
+          if (e is Map) {
+            final Object? name = e['name'];
+            final Object? path = e['path'];
+            final Object? size = e['size'];
+            final Object? modified = e['modified'];
+            if (name is String && path is String) {
+              out.add(
+                RecordingFile(
+                  name: name,
+                  path: path,
+                  size: size is num ? size.toInt() : 0,
+                  modified: modified is num ? modified.toInt() : 0,
+                ),
+              );
+            }
+          }
+        }
+      }
+      return out;
+    } catch (_) {
+      return <RecordingFile>[];
+    }
+  }
+
+  Future<bool> recDelete(String path) =>
+      _bool('recDelete', <String, Object?>{'path': path});
+
+  Future<bool> recPlay(String path) =>
+      _bool('recPlay', <String, Object?>{'path': path});
+
+  Future<void> recPlayStop() => _bool('recPlayStop');
+
+  Future<bool> recPlaying() => _bool('recPlaying');
 
   Future<MediaOutcome> trash(List<int> ids) => _media('trash', ids);
 
