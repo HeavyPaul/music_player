@@ -7,7 +7,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'config.dart';
 import 'i18n.dart';
+import 'native_tools.dart';
+import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
 import 'video_library.dart';
@@ -101,8 +104,38 @@ class _VideosSectionState extends State<VideosSection> {
     );
   }
 
+  Future<void> _record() async {
+    final String r = await nativeTools.recordVideo();
+    if (!mounted) return;
+    if (r == 'ok') {
+      await videos.load(silent: true);
+    } else if (r == 'error') {
+      showToast(context, context.tr('video_rec_failed'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: _content(context)),
+        if (kNativeEnabled)
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton.extended(
+              onPressed: _record,
+              backgroundColor: AppColors.pink,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.videocam_rounded),
+              label: Text(context.tr('video_record')),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context) {
     return ListenableBuilder(
       listenable: videos,
       builder: (BuildContext context, Widget? child) {

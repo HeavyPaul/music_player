@@ -256,6 +256,7 @@ class NativeTools {
     String snoozeLabel,
     String nextTitle,
     bool countdown,
+    int snoozeMin,
   ) async {
     if (!kNativeEnabled) return 'unsupported';
     try {
@@ -269,6 +270,7 @@ class NativeTools {
           'snoozeLabel': snoozeLabel,
           'nextTitle': nextTitle,
           'countdown': countdown,
+          'snoozeMin': snoozeMin,
         },
       );
       return raw is String ? raw : 'error';
@@ -415,6 +417,40 @@ class NativeTools {
 
   Future<bool> recDelete(String path) =>
       _bool('recDelete', <String, Object?>{'path': path});
+
+  /// 打開手機的相機錄影。回傳 'ok'（錄好了）、'cancel'（取消）或 'error'。
+  Future<String> recordVideo() async {
+    if (!kNativeEnabled) return 'error';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('recordVideo');
+      return raw is String ? raw : 'error';
+    } catch (_) {
+      return 'error';
+    }
+  }
+
+  /// 能不能改系統設定（要用來換鈴聲，要使用者到設定裡打開）。
+  Future<bool> canWriteSettings() async {
+    if (!kNativeEnabled) return false;
+    return _bool('canWriteSettings');
+  }
+
+  /// 打開「允許修改系統設定」的頁面。
+  Future<bool> openWriteSettings() => _bool('openWriteSettings');
+
+  /// 把歌（[songId]）或錄音（[path]）設成鈴聲。[kind]：'ringtone'、'notification'、'alarm'。
+  Future<bool> setRingtone({
+    int? songId,
+    String? path,
+    required String kind,
+    required String title,
+  }) =>
+      _bool('setRingtone', <String, Object?>{
+        'songId': songId,
+        'path': path,
+        'kind': kind,
+        'title': title,
+      });
 
   Future<bool> recRename(String path, String name) =>
       _bool('recRename', <String, Object?>{'path': path, 'name': name});

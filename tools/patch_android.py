@@ -47,7 +47,7 @@ if TOOLS:
     WANTED_PERMISSIONS.append(("MODIFY_AUDIO_SETTINGS", ""))
     # 鬧鐘（準時響、開機後重排、鎖定畫面時顯示）和錄音。
     for _p in ("RECORD_AUDIO", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM",
-               "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED", "VIBRATE"):
+               "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WRITE_SETTINGS"):
         WANTED_PERMISSIONS.append((_p, ""))
 
 permissions = ""

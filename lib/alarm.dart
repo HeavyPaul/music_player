@@ -125,6 +125,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 在通知列顯示「下一個鬧鐘還有多久」。
   bool countdown = true;
+
+  /// 貪睡幾分鐘（預設 10）。
+  int snoozeMin = 10;
   String _lastSig = '';
   Timer? _resync;
   Timer? _poll;
@@ -133,6 +136,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       countdown = p.getBool('alarm_countdown') ?? true;
+      snoozeMin = (p.getInt('alarm_snooze_min') ?? 10).clamp(1, 60);
       final String? raw = p.getString('alarms');
       if (raw != null && raw.isNotEmpty) {
         final Object? decoded = jsonDecode(raw);
@@ -165,6 +169,18 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(checkFired());
     }
+  }
+
+  Future<void> setSnoozeMin(int v) async {
+    snoozeMin = v;
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setInt('alarm_snooze_min', v);
+    } catch (_) {
+      // 存不到就算了。
+    }
+    await _sync();
   }
 
   Future<void> setCountdown(bool v) async {
@@ -250,9 +266,10 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       trNow('alarm_notif_title'),
       trNow('alarm_notif_text'),
       trNow('alarm_ring_stop'),
-      trNow('alarm_ring_snooze'),
+      trNow('alarm_ring_snooze', <String, String>{'n': '$snoozeMin'}),
       trNow('alarm_next_title'),
       countdown,
+      snoozeMin,
     );
     notifyListeners();
   }
@@ -327,7 +344,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> stopRinging(AlarmItem a, {bool snooze = false}) async {
     if (snooze) {
       _snoozed.add(a.id);
-      await nativeTools.alarmSnooze(a.id, 10);
+      await nativeTools.alarmSnooze(a.id, snoozeMin);
     }
     await nativeTools.alarmClear();
   }

@@ -13,6 +13,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'queue_page.dart';
 import 'segment_ui.dart';
+import 'ringtone_ui.dart';
 import 'theme.dart';
 
 void showToast(
@@ -567,6 +568,15 @@ Future<void> showSongMenu(
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 shareSongFlow(context, song);
+              },
+            ),
+          if (kNativeEnabled)
+            MenuRow(
+              icon: Icons.ring_volume_rounded,
+              label: sheetContext.tr('menu_ringtone'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                ringtoneFlow(context, songId: song.id, title: song.title);
               },
             ),
           MenuRow(

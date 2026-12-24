@@ -156,6 +156,38 @@ class AlarmPage extends StatelessWidget {
                     value: alarms.countdown,
                     onChanged: alarms.setCountdown,
                   ),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    title: Text(
+                      context.tr('alarm_snooze_len'),
+                      style: const TextStyle(color: AppColors.textHi, fontSize: 14.5),
+                    ),
+                    trailing: Text(
+                      context.tr('alarm_min', <String, String>{'n': '${alarms.snoozeMin}'}),
+                      style: const TextStyle(color: AppColors.violetSoft, fontSize: 14.5),
+                    ),
+                    onTap: () async {
+                      final int? v = await showAppSheet<int>(
+                        context,
+                        (BuildContext c) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const SizedBox(height: 8),
+                            for (final int m in <int>[1, 3, 5, 10, 15, 20, 30])
+                              MenuRow(
+                                icon: alarms.snoozeMin == m
+                                    ? Icons.radio_button_checked_rounded
+                                    : Icons.radio_button_off_rounded,
+                                label: c.tr('alarm_min', <String, String>{'n': '$m'}),
+                                onTap: () => Navigator.of(c).pop(m),
+                              ),
+                            const SizedBox(height: 12),
+                          ],
+                        ),
+                      );
+                      if (v != null) await alarms.setSnoozeMin(v);
+                    },
+                  ),
                   if (alarms.lastSync == 'inexact')
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
@@ -833,7 +865,9 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
                         foregroundColor: AppColors.textHi,
                         backgroundColor: const Color(0x66000000),
                       ),
-                      child: Text(context.tr('alarm_ring_snooze')),
+                      child: Text(
+                        context.tr('alarm_ring_snooze', <String, String>{'n': '${alarms.snoozeMin}'}),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),

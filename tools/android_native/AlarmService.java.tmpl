@@ -36,7 +36,6 @@ public final class AlarmService extends Service {
     static final String CHANNEL_MUSIC = "soundlight_alarm_music";
     /** An alarm nobody stopped is stopped by itself after this long. */
     private static final long MAX_RING_MS = 20L * 60L * 1000L;
-    private static final long SNOOZE_MS = 10L * 60L * 1000L;
 
     private static AlarmService instance;
 
@@ -332,7 +331,8 @@ public final class AlarmService extends Service {
         int id = alarmId;
         stopAlarm();
         if (id >= 0) {
-            AlarmReceiver.setSnooze(this, id, System.currentTimeMillis() + SNOOZE_MS);
+            int mins = getSharedPreferences(AlarmReceiver.PREFS, MODE_PRIVATE).getInt(AlarmReceiver.KEY_SNOOZE_MIN, 10);
+            AlarmReceiver.setSnooze(this, id, System.currentTimeMillis() + Math.max(1, mins) * 60000L);
         }
     }
 

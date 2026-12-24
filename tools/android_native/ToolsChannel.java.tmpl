@@ -42,6 +42,8 @@ import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.PluginRegistry;
 import android.provider.MediaStore;
+import android.content.ContentValues;
+import android.database.Cursor;
 
 /**
  * Soundlight: equalizer + bass boost, moving songs to the system trash
@@ -58,6 +60,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private static final int REQ_MEDIA = 7401;
     private static final int REQ_SAVE = 7402;
     private static final int REQ_OPEN = 7403;
+    private static final int REQ_VIDEO = 7404;
+    private Uri videoUri;
     /** A backup file bigger than this is refused. */
     private static final long FILE_MAX_BYTES = 16L * 1024L * 1024L;
     /** A system dialog nobody answered for this long is forgotten. */
@@ -210,8 +214,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String snoozeLabel = call.argument("snoozeLabel");
                 String nextTitle = call.argument("nextTitle");
                 Boolean countdown = call.argument("countdown");
+                Integer snoozeMin = call.argument("snoozeMin");
                 result.success(alarmSync(items, title, text, stopLabel, snoozeLabel, nextTitle,
-                        countdown == null || countdown.booleanValue()));
+                        countdown == null || countdown.booleanValue(),
+                        snoozeMin == null ? 10 : snoozeMin.intValue()));
             } else if ("alarmSnooze".equals(method)) {
                 Integer aid = call.argument("id");
                 Integer mins = call.argument("minutes");
@@ -256,6 +262,19 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("recordVideo".equals(method)) {
+                videoRequest(result);
+            } else if ("canWriteSettings".equals(method)) {
+                result.success(Boolean.valueOf(canWriteSettings()));
+            } else if ("openWriteSettings".equals(method)) {
+                result.success(Boolean.valueOf(openWriteSettings()));
+            } else if ("setRingtone".equals(method)) {
+                Number sid = call.argument("songId");
+                String rpath = call.argument("path");
+                String kind = call.argument("kind");
+                String rtitle = call.argument("title");
+                result.success(Boolean.valueOf(setRingtone(sid == null ? -1L : sid.longValue(),
+                        rpath, kind, rtitle)));
             } else if ("recRename".equals(method)) {
                 String path = call.argument("path");
                 String name = call.argument("name");
@@ -644,7 +663,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
 
     /** Stores the whole alarm list and sets the Android alarms. Returns "exact", "inexact" or "error". */
     private String alarmSync(List<?> items, String title, String text, String stopLabel, String snoozeLabel,
-            String nextTitle, boolean countdown) {
+            String nextTitle, boolean countdown, int snoozeMin) {
         if (appContext == null) {
             return "error";
         }
@@ -685,8 +704,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             }
             // an alarm that is no longer in the list must not ring any more
             for (AlarmReceiver.Item o : old) {
-                AlarmReceiver.cancel(appContext, o.id);
-                AlarmReceiver.cancel(appContext, o.id + AlarmReceiver.SNOOZE_BASE);
+                boolean kept = false;
+                for (AlarmReceiver.Item f : fresh) {
+                    if (f.id == o.id) {
+                        kept = true;
+                    }
+                }
+                if (!kept) {
+                    AlarmReceiver.cancel(appContext, o.id);
+                    AlarmReceiver.cancel(appContext, o.id + AlarmReceiver.SNOOZE_BASE);
+                }
             }
             AlarmReceiver.writeList(sp, fresh);
             sp.edit()
@@ -694,6 +721,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     .putString(AlarmReceiver.KEY_TEXT, text == null ? "" : text)
                     .putString(AlarmReceiver.KEY_NEXT_TITLE, nextTitle == null ? "Next alarm" : nextTitle)
                     .putInt(AlarmReceiver.KEY_COUNTDOWN, countdown ? 1 : 0)
+                    .putInt(AlarmReceiver.KEY_SNOOZE_MIN, Math.max(1, Math.min(60, snoozeMin)))
                     .putString(AlarmReceiver.KEY_STOP, stopLabel == null ? "Stop" : stopLabel)
                     .putString(AlarmReceiver.KEY_SNOOZE, snoozeLabel == null ? "Snooze" : snoozeLabel)
                     .apply();
@@ -1011,6 +1039,181 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         return new File(path).delete();
     }
 
+    // ---------------------------------------------------------------
+    // ringtone / notification sound / alarm sound
+    // ---------------------------------------------------------------
+
+    private boolean canWriteSettings() {
+        if (appContext == null) {
+            return false;
+        }
+        try {
+            return Build.VERSION.SDK_INT < 23 || android.provider.Settings.System.canWrite(appContext);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean openWriteSettings() {
+        if (appContext == null) {
+            return false;
+        }
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS);
+            i.setData(Uri.parse("package:" + appContext.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            appContext.startActivity(i);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "openWriteSettings failed", t);
+            return false;
+        }
+    }
+
+    /**
+     * Makes a copy of a song (or a recording) in the phone's Ringtones / Notifications / Alarms folder
+     * and uses it as the default sound. The copy is not music, so it never shows up in the song list.
+     */
+    private boolean setRingtone(long songId, String path, String kind, String title) {
+        if (appContext == null || !canWriteSettings()) {
+            return false;
+        }
+        int type = android.media.RingtoneManager.TYPE_RINGTONE;
+        String folder = "Ringtones";
+        String flag = MediaStore.Audio.Media.IS_RINGTONE;
+        if ("notification".equals(kind)) {
+            type = android.media.RingtoneManager.TYPE_NOTIFICATION;
+            folder = "Notifications";
+            flag = MediaStore.Audio.Media.IS_NOTIFICATION;
+        } else if ("alarm".equals(kind)) {
+            type = android.media.RingtoneManager.TYPE_ALARM;
+            folder = "Alarms";
+            flag = MediaStore.Audio.Media.IS_ALARM;
+        }
+        Uri source;
+        String name = null;
+        String mime = null;
+        ContentResolver cr = appContext.getContentResolver();
+        if (songId >= 0) {
+            source = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
+            Cursor c = null;
+            try {
+                c = cr.query(source, new String[] {MediaStore.MediaColumns.DISPLAY_NAME,
+                        MediaStore.MediaColumns.MIME_TYPE}, null, null, null);
+                if (c != null && c.moveToNext()) {
+                    name = c.getString(0);
+                    mime = c.getString(1);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "setRingtone: could not read the song", t);
+            } finally {
+                if (c != null) {
+                    c.close();
+                }
+            }
+        } else if (insideRecDir(path)) {
+            File f = new File(path);
+            source = Uri.fromFile(f);
+            name = f.getName();
+            mime = "audio/mp4";
+        } else {
+            return false;
+        }
+        String ext = "";
+        if (name != null && name.lastIndexOf('.') > 0) {
+            ext = name.substring(name.lastIndexOf('.'));
+        }
+        if (mime == null || mime.isEmpty()) {
+            mime = "audio/mpeg";
+        }
+        String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+        if (base.isEmpty()) {
+            base = "Soundlight";
+        }
+        if (base.length() > 60) {
+            base = base.substring(0, 60).trim();
+        }
+        Uri use = source;
+        if (Build.VERSION.SDK_INT >= 29) {
+            String display = base + ext;
+            Uri collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            Uri found = null;
+            Cursor q = null;
+            try {
+                q = cr.query(collection, new String[] {MediaStore.MediaColumns._ID}, 
+                        MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                        new String[] {display, folder + "/"}, null);
+                if (q != null && q.moveToNext()) {
+                    found = ContentUris.withAppendedId(collection, q.getLong(0));
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "setRingtone: lookup failed", t);
+            } finally {
+                if (q != null) {
+                    q.close();
+                }
+            }
+            if (found != null) {
+                use = found;
+            } else {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, display);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, folder + "/");
+                v.put(MediaStore.Audio.Media.TITLE, base);
+                v.put(MediaStore.Audio.Media.IS_MUSIC, Integer.valueOf(0));
+                v.put(flag, Integer.valueOf(1));
+                v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
+                Uri created = null;
+                InputStream in = null;
+                OutputStream out = null;
+                try {
+                    created = cr.insert(collection, v);
+                    if (created == null) {
+                        return false;
+                    }
+                    in = cr.openInputStream(source);
+                    out = cr.openOutputStream(created, "w");
+                    if (in == null || out == null) {
+                        throw new IOException("no stream");
+                    }
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    out.flush();
+                    closeQuietly(out);
+                    out = null;
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
+                    cr.update(created, done, null, null);
+                    use = created;
+                } catch (Throwable t) {
+                    Log.w(TAG, "setRingtone: copy failed", t);
+                    if (created != null) {
+                        try {
+                            cr.delete(created, null, null);
+                        } catch (Throwable ignore) {
+                            // nothing more to do
+                        }
+                    }
+                    return false;
+                } finally {
+                    closeQuietly(in);
+                    closeQuietly(out);
+                }
+            }
+        }
+        try {
+            android.media.RingtoneManager.setActualDefaultRingtoneUri(appContext, type, use);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "setRingtone failed", t);
+            return false;
+        }
+    }
+
     private boolean recRename(String path, String name) {
         if (!insideRecDir(path) || name == null) {
             return false;
@@ -1293,11 +1496,83 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             handleOpen(resultCode, data);
             return true;
         }
+        if (requestCode == REQ_VIDEO) {
+            handleVideo(resultCode);
+            return true;
+        }
         if (requestCode != REQ_MEDIA) {
             return false;
         }
         finishPending(resultCode == Activity.RESULT_OK ? "ok" : "cancel");
         return true;
+    }
+
+    /** Opens the phone's camera to record a video. The video lands in Movies/Soundlight. */
+    private void videoRequest(MethodChannel.Result result) {
+        if (pending != null && System.currentTimeMillis() - pendingAt > PENDING_MAX_MS) {
+            finishPending("cancel");
+        }
+        Activity a = activity;
+        if (a == null || appContext == null || pending != null) {
+            result.success("error");
+            return;
+        }
+        Uri created = null;
+        try {
+            Intent it = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+            if (Build.VERSION.SDK_INT >= 29) {
+                String name = "Soundlight_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
+                        java.util.Locale.US).format(new java.util.Date());
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".mp4");
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Soundlight");
+                v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
+                created = appContext.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                if (created == null) {
+                    result.success("error");
+                    return;
+                }
+                it.putExtra(MediaStore.EXTRA_OUTPUT, created);
+                it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                it.setClipData(ClipData.newRawUri("video", created));
+            }
+            videoUri = created;
+            a.startActivityForResult(it, REQ_VIDEO);
+            pending = result;
+            pendingAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            Log.w(TAG, "video request failed", t);
+            videoUri = null;
+            if (created != null) {
+                try {
+                    appContext.getContentResolver().delete(created, null, null);
+                } catch (Throwable ignore) {
+                    // nothing more to do
+                }
+            }
+            result.success("error");
+        }
+    }
+
+    private void handleVideo(int resultCode) {
+        Uri u = videoUri;
+        videoUri = null;
+        try {
+            if (u != null) {
+                ContentResolver cr = appContext.getContentResolver();
+                if (resultCode == Activity.RESULT_OK) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
+                    cr.update(u, done, null, null);
+                } else {
+                    cr.delete(u, null, null);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "handleVideo failed", t);
+        }
+        finishPending(resultCode == Activity.RESULT_OK ? "ok" : "cancel");
     }
 
     private void finishPending(Object outcome) {

@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
@@ -418,6 +419,20 @@ class _RecorderPageState extends State<RecorderPage> {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.ring_volume_rounded,
+                                    color: AppColors.textLow,
+                                  ),
+                                  onPressed: () {
+                                    final int dot = f.name.lastIndexOf('.');
+                                    ringtoneFlow(
+                                      context,
+                                      path: f.path,
+                                      title: dot > 0 ? f.name.substring(0, dot) : f.name,
+                                    );
+                                  },
+                                ),
                                 IconButton(
                                   icon: const Icon(
                                     Icons.edit_outlined,
