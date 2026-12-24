@@ -217,6 +217,8 @@ const Map<String, String> kStringsEs = <String, String>{
   'vip_unavailable': 'Las compras no están disponibles en esta instalación. Instala la app desde Google Play para suscribirte.',
   'vip_restored': 'Compras de Google Play comprobadas.',
   'vip_then': 'Precio para nuevos suscriptores; después, {price} en cada renovación.',
+  'alarm_select': 'Elegir',
+  'rec_pause': 'Pausar',
   'nav_record': 'Grabar',
   'nav_alarm': 'Alarma',
   'rec_paused_title': 'Grabación en pausa',

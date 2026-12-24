@@ -28,21 +28,18 @@ import java.util.List;
 public final class AlarmReceiver extends BroadcastReceiver {
     private static final String TAG = "SoundlightAlarm";
     static final String PREFS = "soundlight_alarms";
-    /** One alarm per line: id|hour|minute|daysMask|on|tune  (daysMask: bit0 = Monday ... bit6 = Sunday, 0 = once; tune = name of a built-in sound, or empty). */
+    /** One alarm per line: id|hour|minute|daysMask|on|tune|gradual|songs  (daysMask: bit0 = Monday ... bit6 = Sunday, 0 = once; tune = name of a built-in sound, or empty). */
     static final String KEY_LIST = "list";
     static final String KEY_TITLE = "title";
     static final String KEY_TEXT = "text";
+    static final String KEY_STOP = "stop_label";
+    static final String KEY_SNOOZE = "snooze_label";
     static final String KEY_FIRED = "fired_id";
     static final String KEY_FIRED_AT = "fired_at";
     static final String CHANNEL = "soundlight_alarm";
-    /** tune value for alarms that play the user's own music: the notification itself stays quiet. */
-    static final String SILENT = "silent";
     static final int NOTIF_ID = 7777;
     /** Snooze alarms use id + SNOOZE_BASE so they never touch the real alarm. */
     static final int SNOOZE_BASE = 100000;
-    /** If the app did not take over a silent (music) alarm in time, this backup alarm rings the phone's sound. */
-    static final int FALLBACK_BASE = 200000;
-    static final long FALLBACK_DELAY_MS = 25000L;
     /** A ring nobody opened for this long is forgotten. */
     static final long FIRED_MAX_MS = 30L * 60L * 1000L;
 
@@ -54,26 +51,32 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 return;
             }
             SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            if (id >= FALLBACK_BASE) {
-                // backup alarm: ring only if the app has not taken over yet
-                int orig = id - FALLBACK_BASE;
-                long at = sp.getLong(KEY_FIRED_AT, 0L);
-                if (sp.getInt(KEY_FIRED, -1) == orig && System.currentTimeMillis() - at < FIRED_MAX_MS) {
-                    showNotification(ctx, sp, "");
-                }
-                return;
-            }
             int real = id >= SNOOZE_BASE ? id - SNOOZE_BASE : id;
             sp.edit().putInt(KEY_FIRED, real).putLong(KEY_FIRED_AT, System.currentTimeMillis()).apply();
-            String tune = "";
+            Item hit = null;
             for (Item it : readList(sp)) {
                 if (it.id == real) {
-                    tune = it.tune;
+                    hit = it;
                 }
             }
-            showNotification(ctx, sp, tune);
-            if (SILENT.equals(tune)) {
-                setInexact(ctx, real + FALLBACK_BASE, System.currentTimeMillis() + FALLBACK_DELAY_MS);
+            boolean handled = false;
+            if (hit != null && hit.songs.length() > 0) {
+                // the user's own music: a service plays it right away, no need to open the app
+                try {
+                    Intent svc = new Intent(ctx, AlarmService.class);
+                    svc.putExtra("id", real);
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        ctx.startForegroundService(svc);
+                    } else {
+                        ctx.startService(svc);
+                    }
+                    handled = true;
+                } catch (Throwable t) {
+                    Log.w(TAG, "could not start the music service", t);
+                }
+            }
+            if (!handled) {
+                showNotification(ctx, sp, hit == null ? "" : hit.tune);
             }
             if (id < SNOOZE_BASE) {
                 afterFire(ctx, id);
@@ -94,6 +97,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
         int days;
         boolean on;
         String tune = "";
+        boolean gradual = true;
+        /** Song ids (comma separated) for an alarm that plays the user's music; empty otherwise. */
+        String songs = "";
     }
 
     static List<Item> readList(SharedPreferences sp) {
@@ -117,6 +123,12 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 if (p.length > 5) {
                     it.tune = p[5].replaceAll("[^a-z0-9_]", "");
                 }
+                if (p.length > 6) {
+                    it.gradual = !"0".equals(p[6]);
+                }
+                if (p.length > 7) {
+                    it.songs = p[7].replaceAll("[^0-9,]", "");
+                }
                 out.add(it);
             } catch (NumberFormatException ignore) {
                 // skip a broken line
@@ -133,7 +145,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
             sb.append(it.id).append('|').append(it.hour).append('|').append(it.minute)
                     .append('|').append(it.days).append('|').append(it.on ? "1" : "0")
-                    .append('|').append(it.tune);
+                    .append('|').append(it.tune)
+                    .append('|').append(it.gradual ? "1" : "0")
+                    .append('|').append(it.songs);
         }
         sp.edit().putString(KEY_LIST, sb.toString()).apply();
     }
@@ -175,7 +189,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static PendingIntent openIntent(Context ctx, boolean fromAlarm) {
+    static PendingIntent openIntent(Context ctx, boolean fromAlarm) {
         Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
         if (launch == null) {
             return null;
@@ -220,18 +234,6 @@ public final class AlarmReceiver extends BroadcastReceiver {
             Log.w(TAG, "setAndAllowWhileIdle failed", t);
         }
         return false;
-    }
-
-    static void setInexact(Context ctx, int id, long when) {
-        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-        if (am == null) {
-            return;
-        }
-        try {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, ringIntent(ctx, id));
-        } catch (Throwable t) {
-            Log.w(TAG, "backup alarm failed", t);
-        }
     }
 
     static void cancel(Context ctx, int id) {
@@ -286,10 +288,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
         }
         String title = sp.getString(KEY_TITLE, "Alarm");
         String text = sp.getString(KEY_TEXT, "");
-        boolean silent = SILENT.equals(tune);
         Uri sound = null;
-        String channelId = silent ? CHANNEL + "_silent" : CHANNEL;
-        if (!silent && tune != null && tune.length() > 0
+        String channelId = CHANNEL;
+        if (tune != null && tune.length() > 0
                 && ctx.getResources().getIdentifier(tune, "raw", ctx.getPackageName()) != 0) {
             sound = Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/" + tune);
             channelId = CHANNEL + "_" + tune;
@@ -303,23 +304,16 @@ public final class AlarmReceiver extends BroadcastReceiver {
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(channelId, title, NotificationManager.IMPORTANCE_HIGH);
-            if (silent) {
-                ch.setSound(null, null);
-                ch.enableVibration(false);
-            } else {
-                ch.setSound(sound, new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build());
-                ch.enableVibration(true);
-            }
+            ch.setSound(sound, new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build());
+            ch.enableVibration(true);
             nm.createNotificationChannel(ch);
             b = new Notification.Builder(ctx, channelId);
         } else {
             b = new Notification.Builder(ctx);
-            if (!silent) {
-                b.setSound(sound);
-            }
+            b.setSound(sound);
             b.setPriority(Notification.PRIORITY_MAX);
         }
         PendingIntent open = openIntent(ctx, true);
@@ -333,9 +327,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
             b.setFullScreenIntent(open, true);
         }
         Notification n = b.build();
-        if (!silent) {
-            n.flags |= Notification.FLAG_INSISTENT;
-        }
+        n.flags |= Notification.FLAG_INSISTENT;
         nm.notify(NOTIF_ID, n);
     }
 

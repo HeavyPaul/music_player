@@ -252,12 +252,20 @@ class NativeTools {
     List<Map<String, Object?>> items,
     String title,
     String text,
+    String stopLabel,
+    String snoozeLabel,
   ) async {
     if (!kNativeEnabled) return 'unsupported';
     try {
       final Object? raw = await _channel.invokeMethod<Object?>(
         'alarmSync',
-        <String, Object?>{'items': items, 'title': title, 'text': text},
+        <String, Object?>{
+          'items': items,
+          'title': title,
+          'text': text,
+          'stopLabel': stopLabel,
+          'snoozeLabel': snoozeLabel,
+        },
       );
       return raw is String ? raw : 'error';
     } catch (_) {
@@ -400,6 +408,18 @@ class NativeTools {
   Future<void> recPlayStop() => _bool('recPlayStop');
 
   Future<bool> recPlaying() => _bool('recPlaying');
+
+  // ---------------------------------------------------------------
+  // 試聽（選鬧鐘聲音時）
+  // ---------------------------------------------------------------
+
+  /// 試聽一首：kind 是 'song'（歌曲編號）或 'tune'（內建音樂名稱）。
+  Future<bool> previewPlay(String kind, String value) =>
+      _bool('previewPlay', <String, Object?>{'kind': kind, 'value': value});
+
+  Future<void> previewStop() => _bool('previewStop');
+
+  Future<bool> previewPlaying() => _bool('previewPlaying');
 
   Future<MediaOutcome> trash(List<int> ids) => _media('trash', ids);
 

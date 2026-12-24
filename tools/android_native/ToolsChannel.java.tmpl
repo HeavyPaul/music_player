@@ -77,6 +77,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private MediaRecorder recorder;
     private File recFile;
     private MediaPlayer player;
+    private MediaPlayer preview;
 
     private Equalizer eq;
     private BassBoost bass;
@@ -105,6 +106,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         channel = null;
         finishPending("cancel");
         recPlayStop();
+        previewStop();
         releaseEffects();
     }
 
@@ -181,7 +183,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 List<?> items = call.argument("items");
                 String title = call.argument("title");
                 String text = call.argument("text");
-                result.success(alarmSync(items, title, text));
+                String stopLabel = call.argument("stopLabel");
+                String snoozeLabel = call.argument("snoozeLabel");
+                result.success(alarmSync(items, title, text, stopLabel, snoozeLabel));
             } else if ("alarmSnooze".equals(method)) {
                 Integer aid = call.argument("id");
                 Integer mins = call.argument("minutes");
@@ -197,6 +201,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("alarmRingNow".equals(method)) {
                 alarmRingNow();
                 result.success(Boolean.TRUE);
+            } else if ("previewPlay".equals(method)) {
+                String kind = call.argument("kind");
+                String value = call.argument("value");
+                result.success(Boolean.valueOf(previewPlay(kind, value)));
+            } else if ("previewStop".equals(method)) {
+                previewStop();
+                result.success(Boolean.TRUE);
+            } else if ("previewPlaying".equals(method)) {
+                result.success(Boolean.valueOf(preview != null && isPreviewPlaying()));
             } else if ("recStart".equals(method)) {
                 String name = call.argument("name");
                 result.success(recStart(name));
@@ -596,7 +609,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** Stores the whole alarm list and sets the Android alarms. Returns "exact", "inexact" or "error". */
-    private String alarmSync(List<?> items, String title, String text) {
+    private String alarmSync(List<?> items, String title, String text, String stopLabel, String snoozeLabel) {
         if (appContext == null) {
             return "error";
         }
@@ -618,6 +631,20 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     it.on = Boolean.TRUE.equals(m.get("on"));
                     Object tune = m.get("tune");
                     it.tune = tune == null ? "" : String.valueOf(tune).replaceAll("[^a-z0-9_]", "");
+                    it.gradual = !Boolean.FALSE.equals(m.get("gradual"));
+                    Object songs = m.get("songs");
+                    if (songs instanceof List) {
+                        StringBuilder sb = new StringBuilder();
+                        for (Object so : (List<?>) songs) {
+                            if (so instanceof Number) {
+                                if (sb.length() > 0) {
+                                    sb.append(',');
+                                }
+                                sb.append(((Number) so).longValue());
+                            }
+                        }
+                        it.songs = sb.toString();
+                    }
                     fresh.add(it);
                 }
             }
@@ -630,6 +657,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             sp.edit()
                     .putString(AlarmReceiver.KEY_TITLE, title == null ? "Alarm" : title)
                     .putString(AlarmReceiver.KEY_TEXT, text == null ? "" : text)
+                    .putString(AlarmReceiver.KEY_STOP, stopLabel == null ? "Stop" : stopLabel)
+                    .putString(AlarmReceiver.KEY_SNOOZE, snoozeLabel == null ? "Snooze" : snoozeLabel)
                     .apply();
             return AlarmReceiver.scheduleAll(appContext) ? "exact" : "inexact";
         } catch (Throwable t) {
@@ -643,6 +672,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             return false;
         }
         try {
+            if (AlarmService.snoozeRunning()) {
+                return true;
+            }
             long when = System.currentTimeMillis() + Math.max(1, minutes) * 60000L;
             AlarmReceiver.clearNotification(appContext);
             AlarmReceiver.setAt(appContext, id + AlarmReceiver.SNOOZE_BASE, when);
@@ -676,6 +708,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             return;
         }
         try {
+            AlarmService.stopRunning();
             alarmPrefs().edit().remove(AlarmReceiver.KEY_FIRED).remove(AlarmReceiver.KEY_FIRED_AT).apply();
             AlarmReceiver.clearNotification(appContext);
         } catch (Throwable t) {
@@ -711,6 +744,69 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "alarmSettings failed", t);
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // preview: listen to an alarm sound before choosing it
+    // ---------------------------------------------------------------
+
+    /** kind = "song" (value is the MediaStore id) or "tune" (value is a built-in sound name). */
+    private boolean previewPlay(String kind, String value) {
+        previewStop();
+        if (appContext == null || kind == null || value == null) {
+            return false;
+        }
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            if ("tune".equals(kind)) {
+                String name = value.replaceAll("[^a-z0-9_]", "");
+                if (appContext.getResources().getIdentifier(name, "raw", appContext.getPackageName()) == 0) {
+                    mp.release();
+                    return false;
+                }
+                mp.setDataSource(appContext, Uri.parse("android.resource://" + appContext.getPackageName() + "/raw/" + name));
+            } else if ("song".equals(kind)) {
+                long id = Long.parseLong(value);
+                mp.setDataSource(appContext, Uri.parse("content://media/external/audio/media/" + id));
+            } else {
+                mp.release();
+                return false;
+            }
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer m) {
+                    previewStop();
+                }
+            });
+            mp.prepare();
+            mp.start();
+            preview = mp;
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "previewPlay failed", t);
+            previewStop();
+            return false;
+        }
+    }
+
+    private void previewStop() {
+        MediaPlayer mp = preview;
+        preview = null;
+        if (mp != null) {
+            try {
+                mp.release();
+            } catch (Throwable ignore) {
+                // already released
+            }
+        }
+    }
+
+    private boolean isPreviewPlaying() {
+        try {
+            return preview != null && preview.isPlaying();
+        } catch (Throwable t) {
             return false;
         }
     }

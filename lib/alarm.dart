@@ -3,7 +3,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -77,8 +76,8 @@ class AlarmItem {
         'minute': minute,
         'days': days,
         'on': on,
-        // 放自己的音樂時，通知本身不出聲（音樂由 App 播）；App 沒接手時，原生會在幾十秒後補響手機鬧鈴。
-        'tune': isMusic ? 'silent' : tune,
+        'tune': tune,
+        'gradual': gradual,
       };
 
   static AlarmItem? fromJson(Object? raw) {
@@ -111,8 +110,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   String lastSync = 'exact';
 
   bool _ringing = false;
+  String _lastSig = '';
+  Timer? _resync;
   Timer? _poll;
-  Timer? _ramp;
 
   Future<void> load() async {
     try {
@@ -132,11 +132,12 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// 開始留意「鬧鐘響了」：App 回到前景時看一次，之後每 15 秒看一次。
+  /// 開始留意「鬧鐘響了」：App 回到前景時看一次，之後每 5 秒看一次。
   void startWatching() {
     WidgetsBinding.instance.addObserver(this);
+    app.addListener(_onApp);
     _poll ??= Timer.periodic(
-      const Duration(seconds: 15),
+      const Duration(seconds: 5),
       (Timer t) => unawaited(checkFired()),
     );
     unawaited(checkFired());
@@ -173,7 +174,42 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     await _sync();
   }
 
+  /// 給原生的資料：放自己音樂的鬧鐘，連歌曲編號一起交給它（響的時候原生自己播，不用打開 App）。
+  Map<String, Object?> _nativeOf(AlarmItem a) {
+    final Map<String, Object?> m = a.toNative();
+    if (a.isMusic) {
+      final List<SongModel> list = songsFor(a);
+      m['songs'] = list.take(500).map((SongModel e) => e.id).toList();
+    } else {
+      m['songs'] = <int>[];
+    }
+    return m;
+  }
+
+  /// 放自己音樂的鬧鐘用到的歌曲編號（給原生）。歌庫載入完、或最愛／歌單改變時要重新交給原生。
+  String _signature() {
+    final StringBuffer b = StringBuffer();
+    for (final AlarmItem a in items) {
+      if (a.on && a.isMusic) {
+        b.write('${a.id}:');
+        for (final SongModel e in songsFor(a).take(500)) {
+          b.write('${e.id},');
+        }
+        b.write('|');
+      }
+    }
+    return b.toString();
+  }
+
+  void _onApp() {
+    if (!items.any((AlarmItem a) => a.on && a.isMusic)) return;
+    if (_signature() == _lastSig) return;
+    _resync?.cancel();
+    _resync = Timer(const Duration(seconds: 3), () => unawaited(_sync()));
+  }
+
   Future<void> _sync() async {
+    _lastSig = _signature();
     if (items.any((AlarmItem e) => e.on)) {
       try {
         await Permission.notification.request();
@@ -182,9 +218,11 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     lastSync = await nativeTools.alarmSync(
-      items.map((AlarmItem e) => e.toNative()).toList(),
+      items.map(_nativeOf).toList(),
       trNow('alarm_notif_title'),
       trNow('alarm_notif_text'),
+      trNow('alarm_ring_stop'),
+      trNow('alarm_ring_snooze'),
     );
     notifyListeners();
   }
@@ -244,60 +282,8 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     return <SongModel>[];
   }
 
-  /// 開始放音樂。成功回傳 true；找不到歌就回傳 false（通知的鈴聲會繼續響，不會沒聲音）。
-  Future<bool> startMusic(AlarmItem a) async {
-    if (!a.isMusic) return false;
-    final bool ok = await _startMusic(a);
-    if (!ok) await nativeTools.alarmRingNow(); // 找不到歌：馬上改響手機鬧鈴，不會沒聲音
-    return ok;
-  }
-
-  Future<bool> _startMusic(AlarmItem a) async {
-    for (int i = 0; i < 16 && app.songs.isEmpty; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
-    final List<SongModel> list = songsFor(a);
-    if (list.isEmpty) return false;
-    try {
-      await app.player.setVolume(a.gradual ? 0.05 : 1.0);
-      final int start = list.length > 1 ? math.Random().nextInt(list.length) : 0;
-      final bool ok = await app.playQueue(list, start, shuffle: list.length > 1);
-      if (!ok) {
-        await app.player.setVolume(1.0);
-        return false;
-      }
-      await nativeTools.alarmClear(); // 音樂接手了，通知的鈴聲就可以停
-      if (a.gradual) {
-        int step = 0;
-        _ramp?.cancel();
-        _ramp = Timer.periodic(const Duration(seconds: 1), (Timer t) {
-          step += 1;
-          final double v = math.min(1.0, 0.05 + step / 30.0);
-          unawaited(app.player.setVolume(v));
-          if (v >= 1.0) t.cancel();
-        });
-      }
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
+  /// 停止（或貪睡）正在響的鬧鐘。音樂是原生那邊在播，這裡只要通知它。
   Future<void> stopRinging(AlarmItem a, {bool snooze = false}) async {
-    _ramp?.cancel();
-    _ramp = null;
-    if (a.isMusic) {
-      try {
-        await app.player.pause();
-      } catch (_) {
-        // 暫停失敗就算了。
-      }
-    }
-    try {
-      await app.player.setVolume(1.0);
-    } catch (_) {
-      // 還原音量失敗就算了。
-    }
     if (snooze) {
       await nativeTools.alarmSnooze(a.id, 10);
     }

@@ -217,6 +217,8 @@ const Map<String, String> kStringsJa = <String, String>{
   'vip_unavailable': 'このインストールでは購入できません。Google Playからアプリをインストールして登録してください。',
   'vip_restored': 'Google Playの購入を確認しました。',
   'vip_then': '新規登録者向けの特別価格。更新時は{price}になります。',
+  'alarm_select': '選ぶ',
+  'rec_pause': '一時停止',
   'nav_record': '録音',
   'nav_alarm': 'アラーム',
   'rec_paused_title': '録音を一時停止中',

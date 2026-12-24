@@ -207,7 +207,8 @@ if VIDEO or TOOLS:
     java_dir = root / "app/src/main/java" / main_pkg.replace(".", "/")
     java_dir.mkdir(parents=True, exist_ok=True)
     for _flag, _name in ((VIDEO, "MediaChannel"), (TOOLS, "ToolsChannel"),
-                         (TOOLS, "AlarmReceiver"), (TOOLS, "BootReceiver")):
+                         (TOOLS, "AlarmReceiver"), (TOOLS, "BootReceiver"),
+                         (TOOLS, "AlarmService")):
         if not _flag:
             continue
         tmpl = HERE / "android_native" / f"{_name}.java.tmpl"
@@ -223,6 +224,8 @@ if TOOLS and main_pkg:
     if "AlarmReceiver" not in _m:
         _recv = (
             f'        <receiver android:name="{main_pkg}.AlarmReceiver" android:exported="false"/>\n'
+            f'        <service android:name="{main_pkg}.AlarmService" android:exported="false"\n'
+            '                 android:foregroundServiceType="mediaPlayback"/>\n'
             f'        <receiver android:name="{main_pkg}.BootReceiver" android:exported="true">\n'
             '            <intent-filter>\n'
             '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'

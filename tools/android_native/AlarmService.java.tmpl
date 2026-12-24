@@ -1,0 +1,348 @@
+package __PACKAGE__;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Plays the user's own music when an alarm rings, without needing the app screen to open.
+ * Started by AlarmReceiver; the notification has Stop and Snooze buttons.
+ * Everything catches Throwable: a problem in here must never crash the app.
+ */
+public final class AlarmService extends Service {
+    private static final String TAG = "SoundlightAlarm";
+    static final String ACTION_STOP = "soundlight.alarm.STOP";
+    static final String ACTION_SNOOZE = "soundlight.alarm.SNOOZE";
+    static final String CHANNEL_MUSIC = "soundlight_alarm_music";
+    /** An alarm nobody stopped is stopped by itself after this long. */
+    private static final long MAX_RING_MS = 20L * 60L * 1000L;
+    private static final long SNOOZE_MS = 10L * 60L * 1000L;
+
+    private static AlarmService instance;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private MediaPlayer player;
+    private List<Long> queue = new ArrayList<Long>();
+    private int pos = 0;
+    private int alarmId = -1;
+    private int failures = 0;
+    private boolean gradual = true;
+    private float volume = 1.0f;
+    private boolean fallbackPlaying = false;
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    /** Stops the ringing music if it is playing. Returns true when there was something to stop. */
+    static boolean stopRunning() {
+        AlarmService s = instance;
+        if (s == null) {
+            return false;
+        }
+        s.stopAlarm();
+        return true;
+    }
+
+    /** Snoozes the ringing music if it is playing. Returns true when it was handled. */
+    static boolean snoozeRunning() {
+        AlarmService s = instance;
+        if (s == null) {
+            return false;
+        }
+        s.snooze();
+        return true;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        try {
+            String action = intent == null ? null : intent.getAction();
+            if (ACTION_STOP.equals(action)) {
+                stopAlarm();
+                return START_NOT_STICKY;
+            }
+            if (ACTION_SNOOZE.equals(action)) {
+                snooze();
+                return START_NOT_STICKY;
+            }
+            int id = intent == null ? -1 : intent.getIntExtra("id", -1);
+            beginRing(id);
+        } catch (Throwable t) {
+            Log.w(TAG, "service start failed", t);
+            try {
+                stopSelf();
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void beginRing(int id) {
+        instance = this;
+        alarmId = id;
+        SharedPreferences sp = getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
+        // Android demands a notification right away for a foreground service.
+        Notification n = buildNotification(sp);
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(AlarmReceiver.NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(AlarmReceiver.NOTIF_ID, n);
+        }
+        AlarmReceiver.Item item = null;
+        for (AlarmReceiver.Item it : AlarmReceiver.readList(sp)) {
+            if (it.id == id) {
+                item = it;
+            }
+        }
+        gradual = item == null || item.gradual;
+        volume = gradual ? 0.05f : 1.0f;
+        queue = new ArrayList<Long>();
+        if (item != null) {
+            for (String part : item.songs.split(",")) {
+                try {
+                    if (part.length() > 0) {
+                        queue.add(Long.valueOf(part));
+                    }
+                } catch (NumberFormatException ignore) {
+                    // skip a broken id
+                }
+            }
+        }
+        Collections.shuffle(queue);
+        pos = 0;
+        failures = 0;
+        if (queue.isEmpty()) {
+            playFallback();
+        } else {
+            playNext();
+        }
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                stopAlarm();
+            }
+        }, MAX_RING_MS);
+        if (gradual) {
+            handler.postDelayed(rampStep, 1000L);
+        }
+    }
+
+    private final Runnable rampStep = new Runnable() {
+        @Override
+        public void run() {
+            volume = Math.min(1.0f, volume + 1.0f / 30.0f);
+            applyVolume();
+            if (volume < 1.0f) {
+                handler.postDelayed(this, 1000L);
+            }
+        }
+    };
+
+    private void applyVolume() {
+        MediaPlayer mp = player;
+        if (mp != null) {
+            try {
+                mp.setVolume(volume, volume);
+            } catch (Throwable ignore) {
+                // the player may be changing songs
+            }
+        }
+    }
+
+    private AudioAttributes alarmAttrs() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+    }
+
+    private void releasePlayer() {
+        MediaPlayer mp = player;
+        player = null;
+        if (mp != null) {
+            try {
+                mp.release();
+            } catch (Throwable ignore) {
+                // already released
+            }
+        }
+    }
+
+    private void playNext() {
+        if (instance != this) {
+            return;
+        }
+        releasePlayer();
+        if (queue.isEmpty() || failures >= queue.size()) {
+            playFallback();
+            return;
+        }
+        long songId = queue.get(pos % queue.size()).longValue();
+        pos++;
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(alarmAttrs());
+            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setDataSource(this, Uri.parse("content://media/external/audio/media/" + songId));
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override
+                public void onCompletion(MediaPlayer m) {
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            playNext();
+                        }
+                    });
+                }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override
+                public boolean onError(MediaPlayer m, int what, int extra) {
+                    failures++;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            playNext();
+                        }
+                    });
+                    return true;
+                }
+            });
+            mp.prepare();
+            mp.setVolume(volume, volume);
+            mp.start();
+            player = mp;
+            failures = 0;
+        } catch (Throwable t) {
+            Log.w(TAG, "song failed, trying the next one", t);
+            failures++;
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    playNext();
+                }
+            });
+        }
+    }
+
+    /** No usable song: ring the phone's own alarm sound so there is never silence. */
+    private void playFallback() {
+        if (fallbackPlaying) {
+            return;
+        }
+        fallbackPlaying = true;
+        releasePlayer();
+        try {
+            Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (u == null) {
+                u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            }
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(alarmAttrs());
+            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setDataSource(this, u);
+            mp.setLooping(true);
+            mp.prepare();
+            mp.setVolume(volume, volume);
+            mp.start();
+            player = mp;
+        } catch (Throwable t) {
+            Log.w(TAG, "fallback sound failed", t);
+        }
+    }
+
+    private Notification buildNotification(SharedPreferences sp) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        String title = sp.getString(AlarmReceiver.KEY_TITLE, "Alarm");
+        String text = sp.getString(AlarmReceiver.KEY_TEXT, "");
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            if (nm != null) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL_MUSIC, title, NotificationManager.IMPORTANCE_HIGH);
+                ch.setSound(null, null);
+                ch.enableVibration(false);
+                nm.createNotificationChannel(ch);
+            }
+            b = new Notification.Builder(this, CHANNEL_MUSIC);
+        } else {
+            b = new Notification.Builder(this);
+            b.setPriority(Notification.PRIORITY_MAX);
+        }
+        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm);
+        b.setContentTitle(title);
+        b.setContentText(text);
+        b.setCategory(Notification.CATEGORY_ALARM);
+        b.setOngoing(true);
+        PendingIntent open = AlarmReceiver.openIntent(this, true);
+        if (open != null) {
+            b.setContentIntent(open);
+            b.setFullScreenIntent(open, true);
+        }
+        b.addAction(android.R.drawable.ic_media_pause, sp.getString(AlarmReceiver.KEY_SNOOZE, "Snooze"), actionIntent(ACTION_SNOOZE, 11));
+        b.addAction(android.R.drawable.ic_delete, sp.getString(AlarmReceiver.KEY_STOP, "Stop"), actionIntent(ACTION_STOP, 12));
+        return b.build();
+    }
+
+    private PendingIntent actionIntent(String action, int request) {
+        Intent i = new Intent(this, AlarmService.class);
+        i.setAction(action);
+        return PendingIntent.getService(this, request, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    void stopAlarm() {
+        handler.removeCallbacksAndMessages(null);
+        releasePlayer();
+        instance = null;
+        try {
+            SharedPreferences sp = getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
+            sp.edit().remove(AlarmReceiver.KEY_FIRED).remove(AlarmReceiver.KEY_FIRED_AT).apply();
+            stopForeground(true);
+            AlarmReceiver.clearNotification(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "stop cleanup failed", t);
+        }
+        stopSelf();
+    }
+
+    void snooze() {
+        int id = alarmId;
+        stopAlarm();
+        if (id >= 0) {
+            AlarmReceiver.setAt(this, id + AlarmReceiver.SNOOZE_BASE, System.currentTimeMillis() + SNOOZE_MS);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        releasePlayer();
+        if (instance == this) {
+            instance = null;
+        }
+        super.onDestroy();
+    }
+}

@@ -27,6 +27,7 @@ class RecorderPage extends StatefulWidget {
 
 class _RecorderPageState extends State<RecorderPage> {
   bool _recording = false;
+  bool _paused = false;
   bool _busy = false;
   int _seconds = 0;
   Timer? _timer;
@@ -113,62 +114,40 @@ class _RecorderPageState extends State<RecorderPage> {
     }
   }
 
-  /// 按下紅色按鈕：先暫停，再問要繼續、儲存還是丟掉。
-  Future<void> _tapStop() async {
+  /// 暫停／繼續。
+  Future<void> _togglePause() async {
     if (_busy || !_recording) return;
-    _timer?.cancel();
-    await nativeTools.recPause();
-    if (!mounted) return;
-    final String? choice = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(
-          context.tr('rec_paused_title'),
-          style: const TextStyle(color: AppColors.textHi),
-        ),
-        content: Text(
-          _fmt(_seconds),
-          style: const TextStyle(color: AppColors.textMid, fontSize: 22),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop('discard'),
-            child: Text(
-              context.tr('rec_discard'),
-              style: const TextStyle(color: AppColors.rose),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop('continue'),
-            child: Text(context.tr('rec_continue')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop('save'),
-            child: Text(context.tr('save')),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (choice == 'continue') {
-      await nativeTools.recResume();
-      _startTimer();
-      return;
+    if (_paused) {
+      if (await nativeTools.recResume()) {
+        _startTimer();
+        if (mounted) setState(() => _paused = false);
+      }
+    } else {
+      if (await nativeTools.recPause()) {
+        _timer?.cancel();
+        if (mounted) setState(() => _paused = true);
+      }
     }
+  }
+
+  /// 儲存（save = true）或捨棄（save = false）這次錄音。
+  Future<void> _finish(bool save) async {
+    if (_busy || !_recording) return;
     setState(() => _busy = true);
+    _timer?.cancel();
     String r;
-    if (choice == 'discard') {
+    if (save) {
+      r = await nativeTools.recStop();
+    } else {
       await nativeTools.recDiscard();
       r = 'discard';
-    } else {
-      r = await nativeTools.recStop();
     }
     if (!mounted) return;
     setState(() {
       _recording = false;
+      _paused = false;
       _busy = false;
+      _seconds = 0;
     });
     if (r == 'ok') {
       showToast(context, context.tr('rec_saved'));
@@ -241,6 +220,35 @@ class _RecorderPageState extends State<RecorderPage> {
     super.dispose();
   }
 
+  Widget _roundButton({
+    required IconData icon,
+    required Color color,
+    required Color iconColor,
+    required String label,
+    required VoidCallback onTap,
+    double size = 58,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+            child: Icon(icon, color: iconColor, size: size * 0.5),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          style: const TextStyle(color: AppColors.textMid, fontSize: 12.5),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -282,27 +290,60 @@ class _RecorderPageState extends State<RecorderPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              GestureDetector(
-                onTap: _recording ? _tapStop : _start,
-                child: Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _recording ? AppColors.rose : AppColors.violet,
+              if (!_recording)
+                GestureDetector(
+                  onTap: _start,
+                  child: Container(
+                    width: 88,
+                    height: 88,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.violet,
+                    ),
+                    child: const Icon(
+                      Icons.mic_rounded,
+                      color: Colors.white,
+                      size: 44,
+                    ),
                   ),
-                  child: Icon(
-                    _recording ? Icons.stop_rounded : Icons.mic_rounded,
-                    color: Colors.white,
-                    size: 44,
-                  ),
+                )
+              else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    _roundButton(
+                      icon: Icons.delete_outline_rounded,
+                      color: AppColors.glass,
+                      iconColor: AppColors.rose,
+                      label: context.tr('rec_discard'),
+                      onTap: () => _finish(false),
+                    ),
+                    const SizedBox(width: 22),
+                    _roundButton(
+                      icon: _paused ? Icons.mic_rounded : Icons.pause_rounded,
+                      color: AppColors.rose,
+                      iconColor: Colors.white,
+                      size: 88,
+                      label: context.tr(_paused ? 'rec_continue' : 'rec_pause'),
+                      onTap: _togglePause,
+                    ),
+                    const SizedBox(width: 22),
+                    _roundButton(
+                      icon: Icons.check_rounded,
+                      color: AppColors.violet,
+                      iconColor: Colors.white,
+                      label: context.tr('save'),
+                      onTap: () => _finish(true),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                context.tr(_recording ? 'rec_stop' : 'rec_start'),
-                style: const TextStyle(color: AppColors.textHi, fontSize: 15),
-              ),
+              if (!_recording) ...<Widget>[
+                const SizedBox(height: 10),
+                Text(
+                  context.tr('rec_start'),
+                  style: const TextStyle(color: AppColors.textHi, fontSize: 15),
+                ),
+              ],
               const SizedBox(height: 6),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 30),

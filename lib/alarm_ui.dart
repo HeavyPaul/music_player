@@ -23,6 +23,59 @@ String _time(BuildContext context, int hour, int minute) =>
     TimeOfDay(hour: hour, minute: minute).format(context);
 
 // =====================================================================
+// 試聽：選聲音的時候，先點一下聽聽看，再按「選擇」
+// =====================================================================
+
+class _Preview extends ChangeNotifier {
+  /// 正在試聽的是哪一個：'tune:名稱' 或 'song:編號'。
+  String? key;
+  Timer? _timer;
+
+  Future<void> toggle(String kind, String value) async {
+    final String k = '$kind:$value';
+    if (key == k) {
+      await stop();
+      return;
+    }
+    try {
+      await app.player.pause(); // 先暫停正在聽的音樂
+    } catch (_) {
+      // 暫停失敗就算了。
+    }
+    final bool ok = await nativeTools.previewPlay(kind, value);
+    key = ok ? k : null;
+    notifyListeners();
+    _timer?.cancel();
+    if (ok) {
+      _timer = Timer.periodic(const Duration(milliseconds: 700), (Timer t) async {
+        if (!await nativeTools.previewPlaying()) {
+          t.cancel();
+          key = null;
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  Future<void> stop() async {
+    _timer?.cancel();
+    final bool was = key != null;
+    key = null;
+    if (was) notifyListeners();
+    await nativeTools.previewStop();
+  }
+
+  /// 畫面關掉時用：停止試聽，但不通知畫面（畫面已經不在了）。
+  void reset() {
+    _timer?.cancel();
+    key = null;
+    unawaited(nativeTools.previewStop());
+  }
+}
+
+final _Preview _preview = _Preview();
+
+// =====================================================================
 // 鬧鐘清單
 // =====================================================================
 
@@ -406,8 +459,19 @@ class _AlarmEditorState extends State<_AlarmEditor> {
   }
 }
 
-class _SourceSheet extends StatelessWidget {
+class _SourceSheet extends StatefulWidget {
   const _SourceSheet();
+
+  @override
+  State<_SourceSheet> createState() => _SourceSheetState();
+}
+
+class _SourceSheetState extends State<_SourceSheet> {
+  @override
+  void dispose() {
+    _preview.reset();
+    super.dispose();
+  }
 
   Widget _group(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(22, 14, 22, 4),
@@ -430,6 +494,31 @@ class _SourceSheet extends StatelessWidget {
     );
   }
 
+  Widget _tuneRow(BuildContext context, String t) {
+    return ListenableBuilder(
+      listenable: _preview,
+      builder: (BuildContext c, Widget? child) {
+        final bool on = _preview.key == 'tune:$t';
+        return ListTile(
+          leading: Icon(
+            on ? Icons.stop_circle_rounded : Icons.play_circle_fill_rounded,
+            color: AppColors.violetSoft,
+            size: 32,
+          ),
+          title: Text(
+            c.tr('tune_${t.substring(11)}'),
+            style: const TextStyle(color: AppColors.textHi),
+          ),
+          trailing: TextButton(
+            onPressed: () => Navigator.of(c).pop('tune:$t'),
+            child: Text(c.tr('alarm_select')),
+          ),
+          onTap: () => _preview.toggle('tune', t),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -441,13 +530,7 @@ class _SourceSheet extends StatelessWidget {
           shrinkWrap: true,
           children: <Widget>[
             _group(context.tr('alarm_grp_tunes')),
-            for (final String t in kAlarmTunes)
-              _row(
-                context,
-                Icons.wb_twilight_rounded,
-                context.tr('tune_${t.substring(11)}'),
-                'tune:$t',
-              ),
+            for (final String t in kAlarmTunes) _tuneRow(context, t),
             _row(context, Icons.alarm_rounded, context.tr('alarm_sys'), 'sys'),
             _group(context.tr('alarm_grp_music')),
             _row(context, Icons.shuffle_rounded, context.tr('alarm_all'), 'all'),
@@ -478,6 +561,12 @@ class _SongPickSheet extends StatefulWidget {
 
 class _SongPickSheetState extends State<_SongPickSheet> {
   String _q = '';
+
+  @override
+  void dispose() {
+    _preview.reset();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -546,20 +635,38 @@ class _SongPickSheetState extends State<_SongPickSheet> {
                         itemCount: list.length,
                         itemBuilder: (BuildContext c, int i) {
                           final SongModel s = list[i];
-                          return ListTile(
-                            title: Text(
-                              s.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: AppColors.textHi),
-                            ),
-                            subtitle: Text(
-                              s.artist ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: AppColors.textLow),
-                            ),
-                            onTap: () => Navigator.of(context).pop('song:${s.id}'),
+                          return ListenableBuilder(
+                            listenable: _preview,
+                            builder: (BuildContext c2, Widget? child) {
+                              final bool on = _preview.key == 'song:${s.id}';
+                              return ListTile(
+                                leading: Icon(
+                                  on
+                                      ? Icons.stop_circle_rounded
+                                      : Icons.play_circle_fill_rounded,
+                                  color: AppColors.violetSoft,
+                                  size: 32,
+                                ),
+                                title: Text(
+                                  s.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: AppColors.textHi),
+                                ),
+                                subtitle: Text(
+                                  s.artist ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: AppColors.textLow),
+                                ),
+                                trailing: TextButton(
+                                  onPressed: () =>
+                                      Navigator.of(context).pop('song:${s.id}'),
+                                  child: Text(context.tr('alarm_select')),
+                                ),
+                                onTap: () => _preview.toggle('song', '${s.id}'),
+                              );
+                            },
                           );
                         },
                       ),
@@ -586,23 +693,29 @@ class AlarmRingPage extends StatefulWidget {
 }
 
 class _AlarmRingPageState extends State<AlarmRingPage> {
-  bool _missing = false;
+  Timer? _watch;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_start());
+    // 音樂是原生那邊播的。如果它已經停了（例如在通知上按了「停止」），這個畫面就自己關掉。
+    _watch = Timer.periodic(const Duration(seconds: 2), (Timer t) async {
+      if (await nativeTools.alarmFired() < 0 && mounted) {
+        t.cancel();
+        Navigator.of(context).pop();
+      }
+    });
   }
 
-  Future<void> _start() async {
-    final AlarmItem a = widget.alarm;
-    if (!a.isMusic) return; // 內建音樂或手機鬧鈴：由通知負責發聲
-    final bool ok = await alarms.startMusic(a);
-    if (!ok && mounted) setState(() => _missing = true);
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
   }
 
   Future<void> _end(bool snooze) async {
     await alarms.stopRinging(widget.alarm, snooze: snooze);
+    _watch?.cancel();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -635,15 +748,6 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
                     alarms.sourceLabel(context, a.source),
                     style: const TextStyle(color: AppColors.textMid, fontSize: 16),
                   ),
-                  if (_missing)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 14),
-                      child: Text(
-                        context.tr('alarm_missing'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: AppColors.amber, fontSize: 13),
-                      ),
-                    ),
                   const Spacer(),
                   SizedBox(
                     width: double.infinity,
