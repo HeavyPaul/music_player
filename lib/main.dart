@@ -31,6 +31,9 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.yourname.musicplayer.channel.audio',
       androidNotificationChannelName: 'Music playback',
       androidNotificationOngoing: true,
+      notificationColor: const Color(0xFF8B5CF6),
+      artDownscaleWidth: 512,
+      artDownscaleHeight: 512,
     );
   } catch (e) {
     // 就算這一步失敗，App 還是可以正常播放，只是沒有通知列的控制鍵。

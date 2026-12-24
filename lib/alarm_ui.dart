@@ -2,6 +2,8 @@
 
 import 'dart:async';
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
@@ -534,6 +536,46 @@ class _AlarmEditorState extends State<_AlarmEditor> {
                     ],
                   ),
                 ),
+              GestureDetector(
+                onTap: () async {
+                  final String path = await nativeTools.pickImage();
+                  if (path.isNotEmpty && mounted) {
+                    setState(() => a.bg = 'photo:$path');
+                  }
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Container(
+                      width: 58,
+                      height: 58,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.glass,
+                        border: Border.all(
+                          color: a.bg.startsWith('photo:') ? AppColors.textHi : AppColors.line,
+                          width: a.bg.startsWith('photo:') ? 3 : 1,
+                        ),
+                      ),
+                      child: a.bg.startsWith('photo:')
+                          ? Image.file(
+                              File(a.bg.substring(6)),
+                              fit: BoxFit.cover,
+                              cacheWidth: 120,
+                              errorBuilder: (BuildContext c, Object e, StackTrace? st) =>
+                                  const Icon(Icons.add_photo_alternate_outlined, color: AppColors.textHi),
+                            )
+                          : const Icon(Icons.add_photo_alternate_outlined, color: AppColors.textHi),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      context.tr('bg_photo'),
+                      style: const TextStyle(color: AppColors.textMid, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -918,6 +960,26 @@ class _RingBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (bg.startsWith('photo:')) {
+      final File f = File(bg.substring(6));
+      if (f.existsSync()) {
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            Image.file(
+              f,
+              fit: BoxFit.cover,
+              cacheWidth: 1080,
+              errorBuilder: (BuildContext c, Object e, StackTrace? st) =>
+                  const ColoredBox(color: Color(0xFF1B1B3A)),
+            ),
+            const ColoredBox(color: Color(0x73000000)),
+            child,
+          ],
+        );
+      }
+      return _RingBackground(bg: 'sunrise', child: child);
+    }
     if (bg == 'night') return AuroraBackground(child: child);
     final List<Color> colors = alarmBgColors(bg);
     return Container(

@@ -61,6 +61,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private static final int REQ_SAVE = 7402;
     private static final int REQ_OPEN = 7403;
     private static final int REQ_VIDEO = 7404;
+    private static final int REQ_IMAGE = 7405;
     private Uri videoUri;
     /** A backup file bigger than this is refused. */
     private static final long FILE_MAX_BYTES = 16L * 1024L * 1024L;
@@ -262,6 +263,12 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("pickImage".equals(method)) {
+                imageRequest(result);
+            } else if ("recShare".equals(method)) {
+                String spath = call.argument("path");
+                String stitle = call.argument("title");
+                result.success(Boolean.valueOf(recShare(spath, stitle)));
             } else if ("recordVideo".equals(method)) {
                 videoRequest(result);
             } else if ("canWriteSettings".equals(method)) {
@@ -1500,6 +1507,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             handleVideo(resultCode);
             return true;
         }
+        if (requestCode == REQ_IMAGE) {
+            handleImage(resultCode, data);
+            return true;
+        }
         if (requestCode != REQ_MEDIA) {
             return false;
         }
@@ -1526,6 +1537,160 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         } catch (Throwable t) {
             Log.w(TAG, "video request failed", t);
             result.success("error");
+        }
+    }
+
+    /** Lets the user pick a picture; it is copied into the app's own folder and the path is returned. */
+    private void imageRequest(MethodChannel.Result result) {
+        if (pending != null && System.currentTimeMillis() - pendingAt > PENDING_MAX_MS) {
+            finishPending("cancel");
+        }
+        Activity a = activity;
+        if (a == null || appContext == null || pending != null) {
+            result.success("");
+            return;
+        }
+        try {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("image/*");
+            a.startActivityForResult(it, REQ_IMAGE);
+            pending = result;
+            pendingAt = System.currentTimeMillis();
+        } catch (Throwable t) {
+            Log.w(TAG, "image request failed", t);
+            result.success("");
+        }
+    }
+
+    private void handleImage(int resultCode, Intent data) {
+        String out = "";
+        InputStream in = null;
+        OutputStream os = null;
+        try {
+            Uri u = data == null ? null : data.getData();
+            if (resultCode == Activity.RESULT_OK && u != null && appContext != null) {
+                File f = new File(appContext.getFilesDir(), "alarm_bg_" + System.currentTimeMillis() + ".jpg");
+                in = appContext.getContentResolver().openInputStream(u);
+                os = new java.io.FileOutputStream(f);
+                if (in != null) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    long total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        os.write(buf, 0, n);
+                        total += n;
+                        if (total > 40L * 1024L * 1024L) {
+                            throw new IOException("picture too large");
+                        }
+                    }
+                    os.flush();
+                    out = f.getAbsolutePath();
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "handleImage failed", t);
+            out = "";
+        } finally {
+            closeQuietly(in);
+            closeQuietly(os);
+        }
+        finishPending(out);
+    }
+
+    /** Shares a recording: a copy goes to the phone's shared storage (not music), then the share sheet opens. */
+    private boolean recShare(String path, String title) {
+        if (appContext == null || !insideRecDir(path) || Build.VERSION.SDK_INT < 29) {
+            return false;
+        }
+        File f = new File(path);
+        String name = f.getName();
+        ContentResolver cr = appContext.getContentResolver();
+        Uri collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        String folder = "Music/Soundlight Recordings/";
+        Uri use = null;
+        Cursor q = null;
+        try {
+            q = cr.query(collection, new String[] {MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                    new String[] {name, folder}, null);
+            if (q != null && q.moveToNext()) {
+                use = ContentUris.withAppendedId(collection, q.getLong(0));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "recShare lookup failed", t);
+        } finally {
+            if (q != null) {
+                q.close();
+            }
+        }
+        if (use == null) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
+            v.put(MediaStore.Audio.Media.IS_MUSIC, Integer.valueOf(0));
+            v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
+            Uri created = null;
+            InputStream in = null;
+            OutputStream out = null;
+            try {
+                created = cr.insert(collection, v);
+                if (created == null) {
+                    return false;
+                }
+                in = new java.io.FileInputStream(f);
+                out = cr.openOutputStream(created, "w");
+                if (out == null) {
+                    throw new IOException("no stream");
+                }
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                out.flush();
+                closeQuietly(out);
+                out = null;
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
+                cr.update(created, done, null, null);
+                use = created;
+            } catch (Throwable t) {
+                Log.w(TAG, "recShare copy failed", t);
+                if (created != null) {
+                    try {
+                        cr.delete(created, null, null);
+                    } catch (Throwable ignore) {
+                        // nothing more to do
+                    }
+                }
+                return false;
+            } finally {
+                closeQuietly(in);
+                closeQuietly(out);
+            }
+        }
+        Context ctx = activity != null ? activity : appContext;
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("audio/mp4");
+            send.putExtra(Intent.EXTRA_STREAM, use);
+            if (title != null && title.length() > 0) {
+                send.putExtra(Intent.EXTRA_SUBJECT, title);
+            }
+            send.setClipData(ClipData.newRawUri("audio", use));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!(ctx instanceof Activity)) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(chooser);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "recShare failed", t);
+            return false;
         }
     }
 

@@ -418,6 +418,21 @@ class NativeTools {
   Future<bool> recDelete(String path) =>
       _bool('recDelete', <String, Object?>{'path': path});
 
+  /// 讓使用者挑一張照片，複製到 App 自己的資料夾。回傳檔案路徑；取消或失敗回傳空字串。
+  Future<String> pickImage() async {
+    if (!kNativeEnabled) return '';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('pickImage');
+      return raw is String ? raw : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 分享一個錄音檔。
+  Future<bool> recShare(String path, String title) =>
+      _bool('recShare', <String, Object?>{'path': path, 'title': title});
+
   /// 打開手機的相機錄影。回傳 'ok'（錄好了）、'cancel'（取消）或 'error'。
   Future<String> recordVideo() async {
     if (!kNativeEnabled) return 'error';

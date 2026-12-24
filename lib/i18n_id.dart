@@ -217,6 +217,8 @@ const Map<String, String> kStringsId = <String, String>{
   'vip_unavailable': 'Pembelian tidak tersedia pada instalasi ini. Instal aplikasi dari Google Play untuk berlangganan.',
   'vip_restored': 'Pembelian Google Play sudah diperiksa.',
   'vip_then': 'Harga khusus pelanggan baru, lalu {price} saat diperpanjang.',
+  'bg_photo': 'Foto',
+  'rec_share_failed': 'Tidak dapat membagikan rekaman ini',
   'video_record': 'Rekam video',
   'video_rec_failed': 'Tidak dapat membuka kamera',
   'alarm_snooze_len': 'Durasi tunda',

@@ -107,7 +107,10 @@ class AlarmItem {
       on: raw['on'] != false,
       source: src is String && src.isNotEmpty ? src : 'sys',
       gradual: raw['gradual'] != false,
-      bg: raw['bg'] is String && kAlarmBgs.contains(raw['bg']) ? raw['bg'] as String : 'sunrise',
+      bg: raw['bg'] is String &&
+              (kAlarmBgs.contains(raw['bg']) || (raw['bg'] as String).startsWith('photo:'))
+          ? raw['bg'] as String
+          : 'sunrise',
     );
   }
 }
@@ -316,8 +319,8 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
               hit.on = false;
               unawaited(save());
             }
-            if (_snoozed.contains(hit.id)) {
-              // 按了貪睡：回到鬧鐘頁，讓使用者看到下一次什麼時候會響。
+            {
+              // 貪睡或停止之後，都回到鬧鐘頁。
               final NavigatorState? n = rootNavKey.currentState;
               if (n != null) {
                 n.popUntil((Route<dynamic> r) => r.isFirst);

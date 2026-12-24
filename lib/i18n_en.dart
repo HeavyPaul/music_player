@@ -257,6 +257,8 @@ const Map<String, String> kStringsEn = <String, String>{
   'vip_unavailable': "Purchases aren't available in this installation. Install the app from Google Play to subscribe.",
   'vip_restored': 'Checked your Google Play purchases.',
   'vip_then': 'New-subscriber price, then {price} when it renews.',
+  'bg_photo': 'Photo',
+  'rec_share_failed': 'Could not share this recording',
   'video_record': 'Record video',
   'video_rec_failed': 'Could not open the camera',
   'alarm_snooze_len': 'Snooze length',

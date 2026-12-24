@@ -217,6 +217,8 @@ const Map<String, String> kStringsZhCn = <String, String>{
   'vip_unavailable': '这个安装版本无法购买。请从 Google Play 安装应用后再订阅。',
   'vip_restored': '已确认你在 Google Play 的购买。',
   'vip_then': '新订阅者优惠价，之后续订为 {price}。',
+  'bg_photo': '照片',
+  'rec_share_failed': '无法分享这个录音',
   'video_record': '录像',
   'video_rec_failed': '无法打开相机',
   'alarm_snooze_len': '贪睡时间',

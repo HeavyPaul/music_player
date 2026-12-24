@@ -217,6 +217,8 @@ const Map<String, String> kStringsRu = <String, String>{
   'vip_unavailable': 'Покупки недоступны в этой установке. Установите приложение из Google Play, чтобы оформить подписку.',
   'vip_restored': 'Покупки в Google Play проверены.',
   'vip_then': 'Цена для новых подписчиков, затем {price} при каждом продлении.',
+  'bg_photo': 'Фото',
+  'rec_share_failed': 'Не удалось поделиться записью',
   'video_record': 'Снять видео',
   'video_rec_failed': 'Не удалось открыть камеру',
   'alarm_snooze_len': 'Длительность паузы',

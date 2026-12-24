@@ -217,6 +217,8 @@ const Map<String, String> kStringsKo = <String, String>{
   'vip_unavailable': '이 설치본에서는 구매할 수 없습니다. 구독하려면 Google Play에서 앱을 설치하세요.',
   'vip_restored': 'Google Play 구매를 확인했습니다.',
   'vip_then': '신규 구독자 특별 가격, 이후 갱신 시 {price}.',
+  'bg_photo': '사진',
+  'rec_share_failed': '이 녹음을 공유할 수 없습니다',
   'video_record': '동영상 촬영',
   'video_rec_failed': '카메라를 열 수 없습니다',
   'alarm_snooze_len': '다시 알림 시간',

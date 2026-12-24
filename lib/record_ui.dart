@@ -421,6 +421,22 @@ class _RecorderPageState extends State<RecorderPage> {
                               children: <Widget>[
                                 IconButton(
                                   icon: const Icon(
+                                    Icons.share_outlined,
+                                    color: AppColors.textLow,
+                                  ),
+                                  onPressed: () async {
+                                    final int dot = f.name.lastIndexOf('.');
+                                    final bool ok = await nativeTools.recShare(
+                                      f.path,
+                                      dot > 0 ? f.name.substring(0, dot) : f.name,
+                                    );
+                                    if (!ok && context.mounted) {
+                                      showToast(context, context.tr('rec_share_failed'));
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(
                                     Icons.ring_volume_rounded,
                                     color: AppColors.textLow,
                                   ),

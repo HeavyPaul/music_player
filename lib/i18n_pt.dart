@@ -217,6 +217,8 @@ const Map<String, String> kStringsPt = <String, String>{
   'vip_unavailable': 'As compras não estão disponíveis nesta instalação. Instale o app pelo Google Play para assinar.',
   'vip_restored': 'Compras do Google Play verificadas.',
   'vip_then': 'Preço para novos assinantes; depois, {price} a cada renovação.',
+  'bg_photo': 'Foto',
+  'rec_share_failed': 'Não foi possível compartilhar a gravação',
   'video_record': 'Gravar vídeo',
   'video_rec_failed': 'Não foi possível abrir a câmera',
   'alarm_snooze_len': 'Duração da soneca',
