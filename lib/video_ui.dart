@@ -41,6 +41,10 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
   bool _selecting = false;
   final Set<int> _picked = <int>{};
 
+  /// 多選時，和已選的影片格式不一樣（不能合併）的影片會變灰、點不了。
+  /// 想一次刪掉不同格式的影片時，可以按「全部顯示」先關掉。
+  bool _sameOnly = true;
+
   @override
   void initState() {
     super.initState();
@@ -70,13 +74,72 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
     setState(() {
       if (!_picked.remove(id)) _picked.add(id);
     });
+    _probeMerge();
+  }
+
+  void _startSelect(int id) {
+    setState(() {
+      _selecting = true;
+      _picked.add(id);
+    });
+    _probeMerge();
   }
 
   void _exitSelect() {
+    videoFormats.stop();
     setState(() {
       _selecting = false;
+      _sameOnly = true;
       _picked.clear();
     });
+  }
+
+  /// 已經選了影片：到背景讀所有影片的格式（已選的先讀），讀到的才知道誰要變灰。
+  void _probeMerge() {
+    if (!kNativeEnabled || !_selecting || !_sameOnly || _picked.isEmpty) return;
+    final List<VideoItem> picked = _pickedList();
+    final List<VideoItem> rest = <VideoItem>[
+      for (final VideoItem v in videos.items)
+        if (!_picked.contains(v.id)) v,
+    ];
+    unawaited(videoFormats.probe(<VideoItem>[...picked, ...rest]));
+  }
+
+  /// 第一支選的影片：其他影片要跟它的格式一樣才能一起合併。
+  VideoItem? _firstPicked() {
+    if (_picked.isEmpty) return null;
+    final int id = _picked.first;
+    for (final VideoItem v in videos.items) {
+      if (v.id == id) return v;
+    }
+    return null;
+  }
+
+  /// 這支影片要不要變灰（和已選的影片格式不同，合不起來，所以點不了）。
+  /// 還沒讀到格式的影片先讓它可以點；真的合併前，原生那邊還會再檢查一次。
+  bool _greyed(VideoItem v) {
+    if (!_selecting || !_sameOnly || _picked.isEmpty || _picked.contains(v.id)) return false;
+    final VideoItem? first = _firstPicked();
+    if (first == null) return false;
+    final String? want = videoFormats.keyOf(first);
+    final String? mine = videoFormats.keyOf(v);
+    if (want == null || want.isEmpty || mine == null) return false;
+    return mine != want;
+  }
+
+  /// 已選的影片裡，有沒有「確定」格式不同的（還沒讀到的不算）。
+  bool _pickedMixed() {
+    String? want;
+    for (final VideoItem v in _pickedList()) {
+      final String? k = videoFormats.keyOf(v);
+      if (k == null) continue;
+      if (want == null) {
+        want = k;
+      } else if (k != want) {
+        return true;
+      }
+    }
+    return false;
   }
 
   List<VideoItem> _pickedList() =>
@@ -112,6 +175,10 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
   }
 
   Future<void> _mergePicked() async {
+    if (_pickedMixed()) {
+      showToast(context, context.tr('vmerge_mixed'));
+      return;
+    }
     final bool started = await mergeVideosFlow(context, _pickedList());
     if (started && mounted) _exitSelect();
   }
@@ -128,6 +195,30 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
           Text(
             context.trn('n_selected', _picked.length),
             style: const TextStyle(color: AppColors.textHi, fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 選取的時候，標題下面的一行說明：不能合併的影片為什麼變灰，以及怎麼全部顯示。
+  Widget _sameBar(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              context.tr(_sameOnly ? 'vmerge_grey_hint' : 'vmerge_all_hint'),
+              style: const TextStyle(color: AppColors.textLow, fontSize: 12.5, height: 1.3),
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              setState(() => _sameOnly = !_sameOnly);
+              _probeMerge();
+            },
+            child: Text(context.tr(_sameOnly ? 'vmerge_show_all' : 'vmerge_grey_on')),
           ),
         ],
       ),
@@ -292,10 +383,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
             label: c.tr('select'),
             onTap: () {
               Navigator.of(c).pop();
-              setState(() {
-                _selecting = true;
-                _picked.add(v.id);
-              });
+              _startSelect(v.id);
             },
           ),
           MenuRow(
@@ -446,7 +534,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
 
   Widget _content(BuildContext context) {
     return ListenableBuilder(
-      listenable: videos,
+      listenable: Listenable.merge(<Listenable>[videos, videoFormats]),
       builder: (BuildContext context, Widget? child) {
         if (videos.items.isEmpty &&
             !videos.denied &&
@@ -490,6 +578,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
         return Column(
           children: <Widget>[
             if (_selecting) _selectHeader(context) else _header(context, list.length),
+            if (_selecting && kNativeEnabled) _sameBar(context),
             if (videos.limited && !_selecting) _limitedBanner(context),
             if (!_selecting) const BgJobBanner(kind: BgJobKind.video),
             Expanded(
@@ -509,13 +598,9 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
                       item: v,
                       selecting: _selecting,
                       selected: _picked.contains(v.id),
+                      greyed: _greyed(v),
                       onTap: _selecting ? () => _toggle(v.id) : () => openVideo(context, list, i),
-                      onLongPress: kNativeEnabled
-                          ? () => setState(() {
-                                _selecting = true;
-                                _picked.add(v.id);
-                              })
-                          : null,
+                      onLongPress: kNativeEnabled ? () => _startSelect(v.id) : null,
                       onMore: kNativeEnabled && !_selecting ? () => _videoMenu(context, v) : null,
                     );
                   },
@@ -548,6 +633,7 @@ class VideoRow extends StatelessWidget {
     this.onLongPress,
     this.selecting = false,
     this.selected = false,
+    this.greyed = false,
   });
 
   final VideoItem item;
@@ -556,6 +642,9 @@ class VideoRow extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selecting;
   final bool selected;
+
+  /// 不能和已選的影片合併：整列變淡，而且點不了。
+  final bool greyed;
 
   @override
   Widget build(BuildContext context) {
@@ -569,57 +658,60 @@ class VideoRow extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
-            child: Row(
-              children: <Widget>[
-                if (selecting)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 10),
-                    child: Icon(
-                      selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      color: selected ? AppColors.pink : AppColors.textLow,
+          onTap: greyed ? null : onTap,
+          onLongPress: greyed ? null : onLongPress,
+          child: Opacity(
+            opacity: greyed ? 0.32 : 1.0,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
+              child: Row(
+                children: <Widget>[
+                  if (selecting)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Icon(
+                        selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                        color: selected ? AppColors.pink : AppColors.textLow,
+                      ),
+                    ),
+                  VideoThumb(item: item),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textHi,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          bits.join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.textLow,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                VideoThumb(item: item),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.textHi,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          height: 1.25,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        bits.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.textLow,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (onMore != null)
-                  IconButton(
-                    icon: const Icon(Icons.more_vert_rounded, color: AppColors.textMid),
-                    onPressed: onMore,
-                  ),
-              ],
+                  if (onMore != null)
+                    IconButton(
+                      icon: const Icon(Icons.more_vert_rounded, color: AppColors.textMid),
+                      onPressed: onMore,
+                    ),
+                ],
+              ),
             ),
           ),
         ),

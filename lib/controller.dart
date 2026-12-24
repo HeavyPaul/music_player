@@ -965,15 +965,15 @@ class AppController extends ChangeNotifier {
   }
 
   /// 剪出來、合併出來的新歌自動放進的歌單。名字固定（不跟著語言變），換語言才不會多出新歌單。
-  static const String kCutsPlaylistName = 'New Clips';
+  static const String kCutsPlaylistName = 'Clip & Merge';
 
-  /// 舊版本用過的名字（「My Clips」、英文「My cuts」和各語言的翻譯）：認得它們，已經建好的歌單才會接回來並改成新名字。
+  /// 舊版本用過的名字（「New Clips」、「My Clips」、英文「My cuts」和各語言的翻譯）：認得它們，已經建好的歌單才會接回來並改成新名字。
   static const List<String> _oldCutsNames = <String>[
-    'My Clips', 'My cuts', 'Meine Schnitte', 'Mis recortes', 'Mes extraits', 'Potongan saya', 'マイカット',
+    'New Clips', 'New Clip', 'My Clips', 'My cuts', 'Meine Schnitte', 'Mis recortes', 'Mes extraits', 'Potongan saya', 'マイカット',
     '내 컷', 'Meus cortes', 'Мои нарезки', '我的剪辑', '我的剪輯',
   ];
 
-  /// 啟動時：如果還沒有「New Clips」，就把第一個舊名字的歌單改成它。不合併、不刪除任何歌單。
+  /// 啟動時：如果還沒有「Clip & Merge」，就把第一個舊名字的歌單改成它。不合併、不刪除任何歌單。
   void _renameLegacyCuts() {
     for (final UserPlaylist p in playlists) {
       if (p.name == kCutsPlaylistName) return;

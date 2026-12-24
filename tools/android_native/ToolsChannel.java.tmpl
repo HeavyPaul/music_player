@@ -234,6 +234,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Map<?, ?> item = call.argument("item");
                 Integer secs = call.argument("seconds");
                 result.success(Boolean.valueOf(alarmTest(item, secs == null ? 10 : secs.intValue())));
+            } else if ("timerStart".equals(method)) {
+                Integer tsecs = call.argument("seconds");
+                String ttitle = call.argument("title");
+                String ttext = call.argument("text");
+                result.success(Long.valueOf(timerStart(tsecs == null ? 0 : tsecs.intValue(), ttitle, ttext)));
+            } else if ("timerCancel".equals(method)) {
+                timerCancel();
+                result.success(Boolean.TRUE);
+            } else if ("timerState".equals(method)) {
+                result.success(timerState());
             } else if ("alarmLog".equals(method)) {
                 result.success(appContext == null ? "" : alarmPrefs().getString(AlarmReceiver.KEY_LOG, ""));
             } else if ("alarmLogAdd".equals(method)) {
@@ -333,6 +343,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 List<Object> vids = call.argument("videoIds");
                 String vmtitle = call.argument("title");
                 mergeVideos(vids, vmtitle, jobArgs(call), result);
+            } else if ("videoFormatKeys".equals(method)) {
+                List<Object> fids = call.argument("ids");
+                videoFormatKeys(fids, result);
             } else if ("renderClip".equals(method)) {
                 Number rsid = call.argument("songId");
                 Number rst = call.argument("startMs");
@@ -873,8 +886,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 }
                 if (prev != null && (prev.hour != f.hour || prev.minute != f.minute)) {
-                    // a new time was set: it is a new alarm again (the snooze of the old ring goes on)
+                    // a new time was set: it is a new alarm again, and the snooze of the old ring is over
                     AlarmReceiver.clearOnceOff(sp, f.id);
+                    AlarmReceiver.cancelSnoozeOf(appContext, f.id);
                 } else if (f.on) {
                     f.on = false; // the app has not heard yet that it rang
                 } else if (sp.contains("snooze_" + f.id)) {
@@ -898,6 +912,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     AlarmReceiver.clearOnceOff(sp, o.id);
                 } else if (kept.hour != o.hour || kept.minute != o.minute || kept.days != o.days || kept.on != o.on) {
                     AlarmReceiver.cancel(appContext, o.id);
+                    // the alarm was changed: it is a new alarm, the snooze of its old ring is over
+                    // (other alarms are not touched)
+                    AlarmReceiver.cancelSnoozeOf(appContext, o.id);
                 }
             }
             AlarmReceiver.writeList(sp, fresh);
@@ -937,6 +954,78 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             Log.w(TAG, "alarmTest failed", t);
             return false;
         }
+    }
+
+    /**
+     * Starts the countdown: when the time is up it rings through the real alarm path (AlarmManager, receiver, service), so it
+     * works with the phone locked and the app closed. The phone's own alarm sound, full volume at once.
+     * Returns the moment it will ring (ms since 1970), or 0 when it could not be set.
+     */
+    private long timerStart(int seconds, String title, String text) {
+        if (appContext == null || seconds < 1 || seconds > 24 * 3600) {
+            return 0L;
+        }
+        try {
+            AlarmReceiver.Item it = new AlarmReceiver.Item();
+            it.id = AlarmReceiver.TIMER_ID;
+            it.days = 0;
+            it.on = true;
+            it.gradual = false;
+            it.tune = "";
+            it.songs = "";
+            SharedPreferences sp = alarmPrefs();
+            AlarmReceiver.putTimer(sp, it);
+            long when = System.currentTimeMillis() + seconds * 1000L;
+            sp.edit()
+                    .putLong(AlarmReceiver.KEY_TIMER_END, when)
+                    .putInt(AlarmReceiver.KEY_TIMER_TOTAL, seconds)
+                    .putString(AlarmReceiver.KEY_TIMER_TITLE, title == null || title.length() == 0 ? "Timer" : title)
+                    .putString(AlarmReceiver.KEY_TIMER_TEXT, text == null ? "" : text)
+                    .apply();
+            AlarmReceiver.setAt(appContext, AlarmReceiver.TIMER_ID, when);
+            AlarmReceiver.alog(appContext, "countdown started: " + seconds + " s");
+            return when;
+        } catch (Throwable t) {
+            Log.w(TAG, "timerStart failed", t);
+            return 0L;
+        }
+    }
+
+    /** Stops a countdown that is still waiting (one that is already ringing is stopped with the normal Stop). */
+    private void timerCancel() {
+        if (appContext == null) {
+            return;
+        }
+        try {
+            AlarmReceiver.cancel(appContext, AlarmReceiver.TIMER_ID);
+            alarmPrefs().edit().remove(AlarmReceiver.KEY_TIMER_END).remove(AlarmReceiver.KEY_TIMER_TOTAL).apply();
+            AlarmReceiver.alog(appContext, "countdown cancelled");
+        } catch (Throwable t) {
+            Log.w(TAG, "timerCancel failed", t);
+        }
+    }
+
+    /** {end: when it rings (0 = no countdown is waiting), total: how many seconds it was set for}. */
+    private Map<String, Object> timerState() {
+        HashMap<String, Object> out = new HashMap<String, Object>();
+        long end = 0L;
+        int total = 0;
+        if (appContext != null) {
+            try {
+                SharedPreferences sp = alarmPrefs();
+                end = sp.getLong(AlarmReceiver.KEY_TIMER_END, 0L);
+                total = sp.getInt(AlarmReceiver.KEY_TIMER_TOTAL, 0);
+                if (end <= System.currentTimeMillis()) {
+                    end = 0L;
+                    total = 0;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "timerState failed", t);
+            }
+        }
+        out.put("end", Long.valueOf(end));
+        out.put("total", Integer.valueOf(total));
+        return out;
     }
 
     /** What could keep an alarm from working well on this phone (the app shows it with a "Fix" button). */
@@ -1035,9 +1124,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             if (AlarmService.snoozeRunning()) {
                 return true;
             }
-            if (id == AlarmReceiver.TEST_ID) {
+            if (AlarmReceiver.isSpecial(id)) {
                 AlarmReceiver.clearNotification(appContext);
-                return true; // a test alarm is only stopped, never snoozed
+                return true; // a test alarm and a countdown are only stopped, never snoozed
             }
             long when = System.currentTimeMillis() + Math.max(1, minutes) * 60000L;
             // "snooze" always means the alarm that is ringing now (a newer alarm may have taken over from the one on screen)
@@ -3202,6 +3291,132 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } catch (Throwable ignore) {
                 // ignore
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ which videos can be merged with each other
+
+    /**
+     * For the merge screen: one text per video id, and two videos get the SAME text exactly when concatVideos() accepts
+     * them together (same video format, same sound format, same turn). "" means the file cannot be read.
+     * It only reads the file headers, on a worker thread. Keep this in step with sameFormat() and concatVideos():
+     * test_vmerge.py checks that both look at the same fields.
+     */
+    private void videoFormatKeys(final List<Object> rawIds, final MethodChannel.Result result) {
+        if (appContext == null || rawIds == null || rawIds.size() > 40) {
+            result.success(new ArrayList<String>());
+            return;
+        }
+        final long[] ids = new long[rawIds.size()];
+        for (int i = 0; i < ids.length; i++) {
+            Object o = rawIds.get(i);
+            ids[i] = o instanceof Number ? ((Number) o).longValue() : -1L;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final ArrayList<String> keys = new ArrayList<String>();
+                for (int i = 0; i < ids.length; i++) {
+                    String k = "";
+                    try {
+                        if (ids[i] >= 0L) {
+                            k = videoFormatKey(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ids[i]));
+                        }
+                    } catch (Throwable t) {
+                        k = "";
+                    }
+                    keys.add(k);
+                }
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            result.success(keys);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "videoFormatKeys reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-video-format").start();
+    }
+
+    private String videoFormatKey(Uri src) {
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            ex.setDataSource(appContext, src, null);
+            MediaFormat v = null;
+            MediaFormat a = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m == null) {
+                    continue;
+                }
+                // the same pick as concatVideos(): the first video track and the first sound track
+                if (v == null && m.startsWith("video/")) {
+                    v = f;
+                } else if (a == null && m.startsWith("audio/")) {
+                    a = f;
+                }
+            }
+            if (v == null) {
+                return "";
+            }
+            StringBuilder sb = new StringBuilder("v:");
+            appendFormatKey(sb, v, true);
+            sb.append("|a:");
+            if (a == null) {
+                sb.append("none");
+            } else {
+                appendFormatKey(sb, a, false);
+            }
+            sb.append("|r:").append(videoRotation(src));
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
+        } finally {
+            try {
+                ex.release();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+    }
+
+    /** The fields sameFormat() compares: type, size (video) or sample rate + channels (sound), and the two codec set-up blocks. */
+    private static void appendFormatKey(StringBuilder sb, MediaFormat f, boolean video) {
+        sb.append(f.getString(MediaFormat.KEY_MIME));
+        if (video) {
+            sb.append(':').append(f.getInteger(MediaFormat.KEY_WIDTH)).append('x').append(f.getInteger(MediaFormat.KEY_HEIGHT));
+        } else {
+            sb.append(':').append(f.getInteger(MediaFormat.KEY_SAMPLE_RATE)).append('/')
+                    .append(f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+        }
+        sb.append(':').append(csdHash(f, "csd-0")).append(':').append(csdHash(f, "csd-1"));
+    }
+
+    private static String csdHash(MediaFormat f, String key) {
+        try {
+            if (!f.containsKey(key)) {
+                return "-";
+            }
+            ByteBuffer b = f.getByteBuffer(key);
+            if (b == null) {
+                return "-";
+            }
+            ByteBuffer d = b.duplicate(); // leave the position of the original alone
+            byte[] bytes = new byte[d.remaining()];
+            d.get(bytes);
+            byte[] h = java.security.MessageDigest.getInstance("MD5").digest(bytes);
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < h.length; i++) {
+                hex.append(Integer.toHexString((h[i] & 0xff) | 0x100).substring(1));
+            }
+            return hex.toString();
+        } catch (Throwable t) {
+            return "?";
         }
     }
 

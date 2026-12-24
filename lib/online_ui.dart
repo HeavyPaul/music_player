@@ -21,6 +21,11 @@ void openOnline(BuildContext context) {
   );
 }
 
+/// 首頁上面「Radio」「Podcasts」兩個標籤點開後直接顯示的內容（不用再進另一頁）。
+Widget onlineRadioTab() => const _RadioTab();
+
+Widget onlinePodcastTab() => const _PodcastTab();
+
 // =====================================================================
 // 小元件
 // =====================================================================

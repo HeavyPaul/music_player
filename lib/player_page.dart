@@ -564,6 +564,14 @@ class _PlayerPageState extends State<PlayerPage> {
                 label: context.tr('chip_up_next'),
                 onTap: () => openQueue(context),
               ),
+              // 跟歌曲選單裡的「Play next」是同一個功能：把現在這首排成下一首（連按會依序往後排）。
+              _ChipButton(
+                icon: Icons.playlist_play_rounded,
+                label: context.tr('chip_play_next'),
+                onTap: () {
+                  queueNextFlow(context, <SongModel>[song]);
+                },
+              ),
               if (song.id > -1000)
                 _ChipButton(
                   icon: Icons.playlist_add_rounded,
@@ -634,17 +642,20 @@ class _ChipButton extends StatelessWidget {
             children: <Widget>[
               Icon(icon, color: c, size: 24),
               const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: highlighted
-                      ? AppColors.pink
-                      : (dim ? AppColors.textLow : AppColors.textMid),
-                  fontSize: 11.5,
-                  fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
+              // 六顆按鈕擠在一排：字太長就整個縮小一點，不要被切掉。
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: highlighted
+                        ? AppColors.pink
+                        : (dim ? AppColors.textLow : AppColors.textMid),
+                    fontSize: 11.5,
+                    fontWeight: highlighted ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ),
             ],

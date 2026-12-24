@@ -59,6 +59,18 @@ public final class AlarmReceiver extends BroadcastReceiver {
     static final int SNOOZE_BASE = 100000;
     /** The test alarm (real alarms count up from 1). */
     static final int TEST_ID = 99000;
+    /** The countdown timer: one ring through the same path as an alarm. It is not in the list. */
+    static final int TIMER_ID = 99001;
+    static final String KEY_TIMER = "timer_item";
+    static final String KEY_TIMER_END = "timer_end";
+    static final String KEY_TIMER_TOTAL = "timer_total";
+    static final String KEY_TIMER_TITLE = "timer_title";
+    static final String KEY_TIMER_TEXT = "timer_text";
+
+    /** The test alarm and the countdown are not alarms of the list: they never change it, never snooze, never leave a "missed" note. */
+    static boolean isSpecial(int id) {
+        return id == TEST_ID || id == TIMER_ID;
+    }
     /** A ring nobody opened for this long is forgotten. */
     static final long FIRED_MAX_MS = 30L * 60L * 1000L;
     /** An alarm (or snooze) that was due while the phone was off still rings if it is at most this late. */
@@ -128,7 +140,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
             boolean snoozeRing = id >= SNOOZE_BASE;
             int real = snoozeRing ? id - SNOOZE_BASE : id;
             Item hit = findItem(sp, real);
-            if (!snoozeRing && real != TEST_ID && hit != null && !hit.on) {
+            if (!snoozeRing && !isSpecial(real) && hit != null && !hit.on) {
                 // switched off after this ring was set: stay quiet
                 cancel(ctx, real);
                 refreshNext(ctx);
@@ -140,11 +152,16 @@ public final class AlarmReceiver extends BroadcastReceiver {
                     + (planned > 0 ? String.valueOf(now - planned) + "ms" : "?") + " sdk=" + Build.VERSION.SDK_INT
                     + " found=" + (hit != null));
             SharedPreferences.Editor ed = sp.edit().putInt(KEY_FIRED, real).putLong(KEY_FIRED_AT, now);
-            if (!snoozeRing && real != TEST_ID) {
+            if (!snoozeRing && !isSpecial(real)) {
                 // this planned ring is done: a later "was it missed?" check must not ring it again
                 ed.putLong("done_" + real, sp.getLong("next_" + real, 0L));
             }
             ed.apply();
+            if (!snoozeRing && !isSpecial(real) && sp.getLong("snooze_" + real, 0L) > now + 2000L) {
+                // the alarm rings again by itself: a snooze that is still waiting from an earlier ring is over
+                // (one that is due this very moment is already on its way and rings too)
+                cancelSnoozeOf(ctx, real);
+            }
             boolean handled = false;
             if (hit != null) {
                 // every alarm rings through the service (music, built-in tune or the phone's own sound):
@@ -169,7 +186,11 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 alog(ctx, "notification-only ring (phone's own sound)");
                 showNotification(ctx, sp, hit == null ? "" : hit.tune);
             }
-            if (real == TEST_ID) {
+            if (isSpecial(real)) {
+                if (real == TIMER_ID) {
+                    // the countdown is over (the app asks for it when it comes back)
+                    sp.edit().remove(KEY_TIMER_END).remove(KEY_TIMER_TOTAL).apply();
+                }
                 return;
             }
             if (!snoozeRing) {
@@ -298,8 +319,8 @@ public final class AlarmReceiver extends BroadcastReceiver {
 
     /** The alarm with this id (the test alarm is kept apart from the list). */
     static Item findItem(SharedPreferences sp, int id) {
-        if (id == TEST_ID) {
-            String raw = sp.getString(KEY_TEST, "");
+        if (id == TEST_ID || id == TIMER_ID) {
+            String raw = sp.getString(id == TEST_ID ? KEY_TEST : KEY_TIMER, "");
             return raw == null || raw.length() == 0 ? null : parseLine(raw);
         }
         Item hit = null;
@@ -313,6 +334,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
 
     static void putTest(SharedPreferences sp, Item it) {
         sp.edit().putString(KEY_TEST, lineOf(it)).apply();
+    }
+
+    static void putTimer(SharedPreferences sp, Item it) {
+        sp.edit().putString(KEY_TIMER, lineOf(it)).apply();
     }
 
     // ---------------------------------------------------------------
@@ -389,7 +414,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
 
     /** Sets one Android alarm and remembers when (so a missed one can be found). Returns true when it is an exact one. */
     static boolean setAt(Context ctx, int id, long when) {
-        if (id < SNOOZE_BASE && id != TEST_ID) {
+        if (id < SNOOZE_BASE && !isSpecial(id)) {
             prefs(ctx).edit().putLong("next_" + id, when).apply();
         }
         return setRaw(ctx, id, when);
@@ -445,6 +470,23 @@ public final class AlarmReceiver extends BroadcastReceiver {
         if (am != null) {
             am.cancel(ringIntent(ctx, id));
         }
+    }
+
+    /**
+     * Forgets the pending snooze of ONE alarm (its Android alarm and its saved time). Other alarms keep their snoozes.
+     * A snooze belongs to the ring it was pressed on: when the same alarm is stopped, changed or switched off,
+     * or rings again by itself, the old snooze is over.
+     */
+    static void cancelSnoozeOf(Context ctx, int realId) {
+        if (realId < 0 || realId >= TEST_ID) {
+            return;
+        }
+        if (prefs(ctx).getLong("snooze_" + realId, 0L) <= 0L) {
+            return;
+        }
+        cancel(ctx, realId + SNOOZE_BASE);
+        alog(ctx, "old snooze of id=" + realId + " cancelled");
+        refreshNext(ctx);
     }
 
     static boolean isUsedUp(SharedPreferences sp, int id) {
@@ -556,6 +598,16 @@ public final class AlarmReceiver extends BroadcastReceiver {
             } else {
                 sp.edit().remove(k).apply();
             }
+        }
+        // a countdown that was running (the phone restarted, the app was updated) is set again if its time has not come yet;
+        // one that is over is forgotten (a countdown that rings late is no use to anybody)
+        long timerEnd = sp.getLong(KEY_TIMER_END, 0L);
+        if (timerEnd > now) {
+            if (!setRaw(ctx, TIMER_ID, timerEnd)) {
+                exact = false;
+            }
+        } else if (timerEnd > 0L) {
+            sp.edit().remove(KEY_TIMER_END).remove(KEY_TIMER_TOTAL).apply();
         }
         refreshNext(ctx);
         return exact;

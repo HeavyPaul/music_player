@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'alarm.dart' show rootNavKey;
+import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -16,7 +17,7 @@ void bgToast(String message) {
   if (c != null && c.mounted) showToast(c, message);
 }
 
-/// 工作的種類：做出新歌的在「New Clips」歌單裡看進度，做出新影片的在影片分頁看。
+/// 工作的種類：做出新歌的在「Clip & Merge」歌單裡看進度，做出新影片的在影片分頁看。
 enum BgJobKind { song, video }
 
 /// 一個正在背景進行的工作。
@@ -151,7 +152,17 @@ class _BgJobRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int p = job.percent;
-    final String right = p >= 0 ? '$p%  ·  ${fmtMs(job.elapsedMs)}' : fmtMs(job.elapsedMs);
+    final int elapsed = job.elapsedMs;
+    // 做了幾 % 之後，用「已經花的時間」推算還要多久（一開始跳動太大，所以過 3 秒、3% 才顯示）。
+    final String right;
+    if (p >= 3 && p < 100 && elapsed >= 3000) {
+      final int left = (elapsed * (100 - p) / p).round();
+      right = '$p%  ·  ${context.tr('job_left', <String, String>{'t': fmtMs(left)})}';
+    } else if (p >= 0) {
+      right = '$p%  ·  ${fmtMs(elapsed)}';
+    } else {
+      right = fmtMs(elapsed);
+    }
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),

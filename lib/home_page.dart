@@ -1,6 +1,7 @@
 // 這個檔案管「首頁」：上面的標題列和分頁、三個分頁的內容
 // （歌曲、播放清單、專輯），以及最下面的「音樂／影片」切換。
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -8,12 +9,14 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'account_page.dart';
+import 'alarm.dart';
 import 'alarm_ui.dart';
 import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'list_pages.dart';
+import 'online.dart';
 import 'online_ui.dart';
 import 'lyrics_service.dart';
 import 'player_page.dart';
@@ -41,17 +44,20 @@ class _HomePageState extends State<HomePage>
   late final TabController _tab;
   final SongSelection _sel = SongSelection();
 
-  /// 0 = 音樂，1 = 影片。
+  /// 0 = 音樂（歌曲／歌單／電台／Podcast，看 _tab），1 = 影片，2 = 錄音，3 = 鬧鐘。
+  /// 錄音和鬧鐘也放在這裡面：下面五個標籤一直都在，不用再開新的一頁。
   int _section = 0;
   bool _videosOpened = false;
 
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 2, vsync: this);
+    // 0 = 歌曲，1 = 歌單，2 = 電台，3 = Podcast
+    _tab = TabController(length: 4, vsync: this);
     _tab.addListener(() {
       if (mounted) setState(() {});
     });
+    alarms.showInShell = _showAlarmTab;
     // 等第一個畫面出來之後才開始讀歌、跳權限視窗。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       lyricsCtl.attach();
@@ -61,6 +67,7 @@ class _HomePageState extends State<HomePage>
 
   @override
   void dispose() {
+    alarms.showInShell = null;
     _tab.dispose();
     _sel.dispose();
     super.dispose();
@@ -72,6 +79,19 @@ class _HomePageState extends State<HomePage>
       _section = i;
       if (i == 1) _videosOpened = true;
     });
+  }
+
+  /// 鬧鐘響完、或點了鬧鐘的通知：切到鬧鐘那一頁（下面的標籤還在）。
+  void _showAlarmTab() {
+    if (!mounted) return;
+    _sel.exit();
+    _setSection(3);
+  }
+
+  /// 上面的「Songs／Radio／Podcasts」直接點就換。
+  void _pickTop(int index) {
+    if (index >= 2) unawaited(online.load());
+    if (_tab.index != index) _tab.animateTo(index);
   }
 
   Widget _note(String text) {
@@ -120,7 +140,7 @@ class _HomePageState extends State<HomePage>
               ),
             ),
           ),
-          if (_section == 0)
+          if (_section == 0 && _tab.index != 2 && _tab.index != 3)
             IconButton(
               tooltip: context.tr('search'),
               icon: const Icon(
@@ -137,15 +157,6 @@ class _HomePageState extends State<HomePage>
               },
             ),
           IconButton(
-            tooltip: context.tr('online_title'),
-            icon: const Icon(
-              Icons.radio_rounded,
-              color: AppColors.textHi,
-              size: 25,
-            ),
-            onPressed: () => openOnline(context),
-          ),
-          IconButton(
             tooltip: context.tr('settings_title'),
             icon: const Icon(
               Icons.settings_rounded,
@@ -159,28 +170,48 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  /// 上面只剩「Songs」一個標籤（歌單改由最下面的 Playlist 進去）。
+  /// 上面三個標籤：Songs｜Radio｜Podcasts（歌單由最下面的 Playlist 進去）。
   Widget _songsChip(BuildContext context) {
+    final List<String> names = <String>[
+      context.tr('tab_songs'),
+      context.tr('online_tab_radio'),
+      context.tr('online_tab_pod'),
+    ];
+    const List<int> pages = <int>[0, 2, 3];
     return Align(
       alignment: Alignment.centerLeft,
-      child: Padding(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: AppColors.accent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            child: Text(
-              context.tr('tab_songs'),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
+        child: Row(
+          children: <Widget>[
+            for (int i = 0; i < names.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(width: 8),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _pickTop(pages[i]),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: _tab.index == pages[i] ? AppColors.accent : null,
+                    color: _tab.index == pages[i] ? null : AppColors.glass,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    child: Text(
+                      names[i],
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: _tab.index == pages[i] ? Colors.white : AppColors.textMid,
+                        fontSize: 14.5,
+                        fontWeight: _tab.index == pages[i] ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
+            ],
+          ],
         ),
       ),
     );
@@ -222,20 +253,27 @@ class _HomePageState extends State<HomePage>
       children: <Widget>[
         SongsTab(selection: _sel),
         const PlaylistsTab(),
+        onlineRadioTab(),
+        onlinePodcastTab(),
       ],
     );
-    if (!kVideoEnabled) return music;
+    if (!kVideoEnabled && !kNativeEnabled) return music;
+    // 錄音、鬧鐘只在輪到它的時候才建出來（離開錄音頁時，還在錄的會自動停下來存好）。
     return IndexedStack(
       index: _section,
       sizing: StackFit.expand,
       children: <Widget>[
         music,
-        _videosOpened ? const VideosSection() : const SizedBox.shrink(),
+        kVideoEnabled && _videosOpened ? const VideosSection() : const SizedBox.shrink(),
+        _section == 2 ? const RecorderPage(embedded: true) : const SizedBox.shrink(),
+        _section == 3 ? const AlarmPage(embedded: true) : const SizedBox.shrink(),
       ],
     );
   }
 
   List<Widget> _bottom(BuildContext context, bool selecting) {
+    // 在電台／Podcast 打字搜尋的時候，把下面的列收起來，鍵盤上面才有地方看結果。
+    if (MediaQuery.of(context).viewInsets.bottom > 0) return const <Widget>[];
     if (selecting) {
       return <Widget>[
         SelectionActionBar(selection: _sel, shown: () => app.sorted),
@@ -272,10 +310,19 @@ class _HomePageState extends State<HomePage>
       listenable: _sel,
       builder: (BuildContext context, Widget? child) {
         final bool selecting = _sel.mode && _section == 0;
+        // 在錄音、鬧鐘、電台、Podcast 按返回：先回到音樂，不是直接離開 App。
+        final bool inTool = _section >= 2 || (_section == 0 && _tab.index >= 2);
         return PopScope(
-          canPop: !selecting,
+          canPop: !selecting && !inTool,
           onPopInvokedWithResult: (bool didPop, Object? result) {
-            if (!didPop) _sel.exit();
+            if (didPop) return;
+            if (selecting) {
+              _sel.exit();
+            } else if (_section >= 2) {
+              _setSection(0);
+            } else if (_tab.index >= 2) {
+              _tab.animateTo(0);
+            }
           },
           child: Scaffold(
             backgroundColor: AppColors.base,
@@ -295,9 +342,9 @@ class _HomePageState extends State<HomePage>
                           );
                         },
                       )
-                    else ...<Widget>[
+                    else if (_section <= 1) ...<Widget>[
                       _topBar(context),
-                      if (_section == 0 && _tab.index == 0) _songsChip(context),
+                      if (_section == 0 && _tab.index != 1) _songsChip(context),
                     ],
                     Expanded(
                       key: const ValueKey<String>('home-body'),
@@ -361,14 +408,14 @@ class _SectionNav extends StatelessWidget {
         _NavItem(
           icon: Icons.mic_rounded,
           label: context.tr('nav_record'),
-          selected: false,
-          onTap: () => openRecorder(context),
+          selected: index == 2,
+          onTap: () => onChanged(2),
         ),
         _NavItem(
           icon: Icons.alarm_rounded,
           label: context.tr('nav_alarm'),
-          selected: false,
-          onTap: () => openAlarms(context),
+          selected: index == 3,
+          onTap: () => onChanged(3),
         ),
       ],
     ];

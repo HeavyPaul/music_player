@@ -20,7 +20,10 @@ void openRecorder(BuildContext context) {
 }
 
 class RecorderPage extends StatefulWidget {
-  const RecorderPage({super.key});
+  const RecorderPage({super.key, this.embedded = false});
+
+  /// true：放在首頁裡面（下面五個標籤還在，沒有自己的返回鍵和背景）。
+  final bool embedded;
 
   @override
   State<RecorderPage> createState() => _RecorderPageState();
@@ -271,24 +274,23 @@ class _RecorderPageState extends State<RecorderPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.base,
-      body: AuroraBackground(
-        child: SafeArea(
-          child: Column(
+    final Widget content = Column(
             children: <Widget>[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
                 child: Row(
                   children: <Widget>[
-                    IconButton(
-                      icon: const Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: AppColors.textHi,
-                        size: 20,
+                    if (widget.embedded)
+                      const SizedBox(width: 16)
+                    else
+                      IconButton(
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: AppColors.textHi,
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.of(context).maybePop(),
                       ),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                    ),
                     Text(
                       context.tr('rec_title'),
                       style: const TextStyle(
@@ -470,9 +472,11 @@ class _RecorderPageState extends State<RecorderPage> {
                       ),
               ),
             ],
-          ),
-        ),
-      ),
+          );
+    if (widget.embedded) return content;
+    return Scaffold(
+      backgroundColor: AppColors.base,
+      body: AuroraBackground(child: SafeArea(child: content)),
     );
   }
 }

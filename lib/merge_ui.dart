@@ -72,7 +72,7 @@ Future<bool> mergeSongsFlow(BuildContext context, List<SongModel> list) async {
 }
 
 Future<void> _mergeInBackground(List<int> ids, String name, String running) async {
-  // 在「New Clips」歌單最上面顯示處理中的進度列，直到新歌放進歌單。
+  // 在「Clip & Merge」歌單最上面顯示處理中的進度列，直到新歌放進歌單。
   final BgJob job = BgJobs.instance.start(BgJobKind.song, running);
   app.cutsPlaylist(); // 歌單先建好，使用者才點得進去看進度
   bool ok = false;
@@ -88,7 +88,7 @@ Future<void> _mergeInBackground(List<int> ids, String name, String running) asyn
     ok = made > 0;
     if (ok) {
       try {
-        // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「New Clips」歌單。
+        // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「Clip & Merge」歌單。
         await app.loadLibrary(silent: true);
         final SongModel? fresh = app.songById(made);
         if (fresh != null) app.addToCutsPlaylist(fresh);

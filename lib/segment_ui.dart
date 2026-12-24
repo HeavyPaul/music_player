@@ -12,6 +12,7 @@ import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'player_page.dart';
+import 'queue_model.dart';
 import 'ringtone_ui.dart';
 import 'queue_page.dart';
 import 'sheets.dart';
@@ -47,7 +48,8 @@ Future<void> showSegmentSheet(BuildContext context) {
 }
 
 /// 把一段歌存成音檔並分享（VIP）。分享時畫面會先擋住，等轉好再跳出分享選單；存成新歌則在背景做。
-Future<void> exportClipFlow(
+/// 回傳 true：已經開始做（存成新歌）或已經做好（分享）；沒有 VIP、做不了就是 false。
+Future<bool> exportClipFlow(
   BuildContext context, {
   required int songId,
   required int startMs,
@@ -56,13 +58,13 @@ Future<void> exportClipFlow(
   String? clipId,
   bool asSong = false,
 }) async {
-  if (!kNativeEnabled) return;
-  if (!requireVip(context, Feature.clipExport)) return;
+  if (!kNativeEnabled) return false;
+  if (!requireVip(context, Feature.clipExport)) return false;
   if (asSong) {
     // 存成新歌：在背景做，不擋住畫面；做完原生端會發通知。
-    showToast(context, context.tr('job_started'));
+    showToast(context, context.tr('clip_started'));
     unawaited(_saveClipSong(songId: songId, startMs: startMs, endMs: endMs, title: title, clipId: clipId));
-    return;
+    return true;
   }
   showDialog<void>(
     context: context,
@@ -107,6 +109,7 @@ Future<void> exportClipFlow(
       context.tr(ok ? (asSong ? 'clip_song_saved' : 'clip_exported') : 'clip_export_failed'),
     );
   }
+  return ok;
 }
 
 Future<void> _saveClipSong({
@@ -116,8 +119,11 @@ Future<void> _saveClipSong({
   required String title,
   String? clipId,
 }) async {
-  // 在「New Clips」歌單最上面顯示處理中的進度列，直到新歌放進歌單。
-  final BgJob job = BgJobs.instance.start(BgJobKind.song, trNow('clip_exporting'));
+  // 在「Clip & Merge」歌單最上面顯示處理中的進度列，直到新歌放進歌單。
+  final BgJob job = BgJobs.instance.start(
+    BgJobKind.song,
+    trNow('clip_making', <String, String>{'name': title}),
+  );
   app.cutsPlaylist(); // 歌單先建好，使用者才點得進去看進度
   bool ok = false;
   try {
@@ -136,7 +142,7 @@ Future<void> _saveClipSong({
     ok = made > 0;
     if (ok) {
       try {
-        // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「New Clips」歌單。
+        // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「Clip & Merge」歌單。
         await app.loadLibrary(silent: true);
         final SongModel? fresh = app.songById(made);
         if (fresh != null) app.addToCutsPlaylist(fresh);
@@ -333,6 +339,38 @@ class _SegmentSheetState extends State<_SegmentSheet> {
     );
   }
 
+  /// 「剪成新歌」：這一段直接在背景做成一首真正的歌（放進 Clip & Merge 歌單），做好就能再剪、再合併。
+  Future<void> _clipToSong() async {
+    if (!_lengthOk()) return;
+    final SongModel? cur = app.current;
+    if (cur == null) return;
+    final bool started = await exportClipFlow(
+      widget.parent,
+      songId: cur.id,
+      startMs: _start,
+      endMs: _end,
+      title: '${cur.title} ${fmtMs(_start)}-${fmtMs(_end)}',
+      asSong: true,
+    );
+    if (started && mounted) Navigator.of(context).pop();
+  }
+
+  /// 以前存的片段（還不是歌）正在播：一鍵變成真正的歌，之後就能再剪。
+  Future<void> _oldClipToSong() async {
+    final QEntry? e = app.currentEntry;
+    if (e == null || !e.isClip) return;
+    final SongModel? cur = app.current;
+    final bool started = await exportClipFlow(
+      widget.parent,
+      songId: e.songId,
+      startMs: e.clipStartMs,
+      endMs: e.clipEndMs,
+      title: e.label.isNotEmpty ? e.label : (cur?.title ?? 'Clip'),
+      asSong: true,
+    );
+    if (started && mounted) Navigator.of(context).pop();
+  }
+
   Future<void> _save() async {
     final SongModel? s = app.current;
     if (s == null) return;
@@ -390,7 +428,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
             const SheetHandle(),
             SheetTitle(context.tr('seg_title')),
             if (app.currentIsClip)
-              _message(context.tr('seg_is_clip'))
+              _oldClip(context)
             else if (_total < 2000)
               _message(context.tr('seg_unavailable'))
             else
@@ -399,6 +437,25 @@ class _SegmentSheetState extends State<_SegmentSheet> {
           ],
         ),
       ),
+    );
+  }
+
+  /// 以前存的片段正在播：有原生功能的版本可以直接把它變成歌；精簡版維持原本的說明。
+  Widget _oldClip(BuildContext context) {
+    if (!kNativeEnabled) return _message(context.tr('seg_is_clip'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _message(context.tr('seg_old_clip')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: GradientButton(
+            label: context.tr('seg_old_make'),
+            icon: Icons.library_music_rounded,
+            onTap: _oldClipToSong,
+          ),
+        ),
+      ],
     );
   }
 
@@ -550,13 +607,24 @@ class _SegmentSheetState extends State<_SegmentSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          GradientButton(
-            label: context.tr('seg_save_clip'),
-            icon: Icons.content_cut_rounded,
-            filled: false,
-            onTap: _save,
-          ),
           if (kNativeEnabled) ...<Widget>[
+            GradientButton(
+              label: context.tr('seg_clip'),
+              icon: Icons.content_cut_rounded,
+              filled: false,
+              onTap: _clipToSong,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+              child: Text(
+                context.tr('seg_clip_hint'),
+                style: const TextStyle(
+                  color: AppColors.textLow,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+            ),
             const SizedBox(height: 10),
             GradientButton(
               label: context.tr('clip_export'),
@@ -575,26 +643,13 @@ class _SegmentSheetState extends State<_SegmentSheet> {
                 );
               },
             ),
-            const SizedBox(height: 10),
+          ] else
             GradientButton(
-              label: context.tr('clip_save_song'),
-              icon: Icons.library_music_rounded,
+              label: context.tr('seg_save_clip'),
+              icon: Icons.content_cut_rounded,
               filled: false,
-              onTap: () {
-                if (!_lengthOk()) return;
-                final SongModel? cur = app.current;
-                if (cur == null) return;
-                exportClipFlow(
-                  widget.parent,
-                  songId: cur.id,
-                  startMs: _start,
-                  endMs: _end,
-                  title: '${cur.title} (cut)',
-                  asSong: true,
-                );
-              },
+              onTap: _save,
             ),
-          ],
           if (active)
             Center(
               child: TextButton(

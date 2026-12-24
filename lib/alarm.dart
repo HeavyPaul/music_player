@@ -13,6 +13,7 @@ import 'alarm_ui.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'timer_tools.dart';
 
 /// 內建的早晨音樂（自己合成的原創音樂，檔案在 tools/alarm_tunes）。
 const List<String> kAlarmTunes = <String>[
@@ -26,6 +27,9 @@ const List<String> kAlarmBgs = <String>['sunrise', 'sky', 'meadow', 'night'];
 
 /// 「測試鬧鐘」用的編號（要和原生那邊的 TEST_ID 一樣）。它不在清單裡，響完也不會動到清單。
 const int kTestAlarmId = 99000;
+
+/// 「倒數」用的編號（要和原生那邊的 TIMER_ID 一樣）。它也不在清單裡，響完不會動到清單，也沒有貪睡。
+const int kTimerAlarmId = 99001;
 
 /// 整個 App 共用，讓鬧鐘響的時候可以打開鬧鐘畫面。
 final GlobalKey<NavigatorState> rootNavKey = GlobalKey<NavigatorState>();
@@ -135,6 +139,23 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   /// 按了貪睡、正在等再響的鬧鐘編號。
   final Set<int> _snoozed = <int>{};
 
+  /// 首頁在畫面上的時候，會把這個接到「切到鬧鐘那一頁」（下面的五個標籤還在）。
+  void Function()? showInShell;
+
+  /// 打開鬧鐘頁：首頁在的話就切過去；不在就自己開一整頁。
+  void openAlarmPage() {
+    final void Function()? go = showInShell;
+    if (go != null) {
+      // 先把蓋在首頁上面的頁面（設定、播放頁…）關掉，再切到鬧鐘那一頁。
+      rootNavKey.currentState?.popUntil((Route<dynamic> r) => r.isFirst);
+      go();
+      return;
+    }
+    rootNavKey.currentState?.push<void>(
+      MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
+    );
+  }
+
   /// 在通知列顯示「下一個鬧鐘還有多久」。
   bool countdown = true;
 
@@ -168,6 +189,11 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   void startWatching() {
     WidgetsBinding.instance.addObserver(this);
     app.addListener(_onApp);
+    // 倒數時間到：原生鬧鐘在響，這裡趕快去看（不用等 5 秒一次的輪詢）
+    countdownCtl.onEnd = () {
+      Timer(const Duration(milliseconds: 1500), () => unawaited(checkFired()));
+    };
+    unawaited(countdownCtl.refresh());
     _poll ??= Timer.periodic(
       const Duration(seconds: 5),
       (Timer t) => unawaited(checkFired()),
@@ -183,6 +209,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(checkFired());
+      unawaited(countdownCtl.refresh());
     }
   }
 
@@ -360,17 +387,15 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     final int id = await nativeTools.alarmFired();
     if (await _absorbOnceOff(id)) await save();
     if (id < 0) {
-      if (await nativeTools.takeOpenAlarms()) {
-        rootNavKey.currentState?.push<void>(
-          MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
-        );
-      }
+      if (await nativeTools.takeOpenAlarms()) openAlarmPage();
       return;
     }
     unawaited(nativeTools.alarmLogAdd('opened while ringing id=$id, alarms in list=${items.length}'));
     AlarmItem? hit;
     if (id == kTestAlarmId) {
       hit = _testItem ?? AlarmItem(id: kTestAlarmId, hour: 0, minute: 0, source: 'sys');
+    } else if (id == kTimerAlarmId) {
+      hit = AlarmItem(id: kTimerAlarmId, hour: 0, minute: 0, source: 'sys');
     } else {
       for (final AlarmItem a in items) {
         if (a.id == id) hit = a;
@@ -405,9 +430,18 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  /// 響鈴畫面關掉之後：貪睡（包含在通知上按的）就收起 App；停止就回到鬧鐘頁。
+  /// 響鈴畫面是因為「使用者自己把 App 點開（回到前景）」才關的。這時候絕對不能再把 App 收起來，
+  /// 不然使用者一點開程式它就自己退出去，要點第二次才開得起來。
+  bool ringClosedByResume = false;
+
+  /// 響鈴畫面關掉之後：這一次響鈴期間按了貪睡（包含在通知上按的）就收起 App；停止就回到鬧鐘頁。
+  /// 貪睡是不是「這一次」按的：同一個鬧鐘再響、按停止、改時間、關掉，舊的貪睡都會在原生那邊被取消，
+  /// 所以這裡看到還有貪睡，就一定是剛剛按的。
   Future<void> _afterRing(AlarmItem a) async {
-    if (a.id == kTestAlarmId) return; // 測試鬧鐘：回到原本的畫面就好，不動清單
+    final bool byUser = ringClosedByResume;
+    ringClosedByResume = false;
+    if (a.id == kTimerAlarmId) unawaited(countdownCtl.refresh()); // 倒數響完了：畫面上的倒數也要結束
+    if (a.id == kTestAlarmId || a.id == kTimerAlarmId) return; // 測試鬧鐘、倒數：回到原本的畫面就好，不動清單
     final bool snoozing = _snoozed.contains(a.id) || await nativeTools.snoozePending(a.id);
     if (snoozing) _snoozed.add(a.id);
     // 只響一次的鬧鐘：真的停掉了才關；按了貪睡就先開著，等貪睡響完再關。
@@ -418,12 +452,10 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     final NavigatorState? n = rootNavKey.currentState;
     if (n == null) return;
     n.popUntil((Route<dynamic> r) => r.isFirst);
-    if (snoozing) {
+    if (snoozing && !byUser) {
       unawaited(nativeTools.closeApp());
     } else {
-      n.push<void>(
-        MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
-      );
+      openAlarmPage();
     }
   }
 
@@ -449,7 +481,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 停止（或貪睡）正在響的鬧鐘。音樂是原生那邊在播，這裡只要通知它。
   Future<void> stopRinging(AlarmItem a, {bool snooze = false}) async {
-    if (snooze && a.id != kTestAlarmId) {
+    if (snooze && a.id != kTestAlarmId && a.id != kTimerAlarmId) {
       _snoozed.add(a.id);
       await nativeTools.alarmSnooze(a.id, snoozeMin);
     }

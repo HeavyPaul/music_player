@@ -297,6 +297,46 @@ class NativeTools {
     }
   }
 
+  /// 倒數計時：[seconds] 秒後由原生鬧鐘響（手機鎖著、App 關掉也會響）。回傳「幾點響」（毫秒），排不出來回傳 0。
+  Future<int> timerStart(int seconds, String title, String text) async {
+    if (!kNativeEnabled) return 0;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'timerStart',
+        <String, Object?>{'seconds': seconds, 'title': title, 'text': text},
+      );
+      return raw is num ? raw.toInt() : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 取消還在等的倒數。
+  Future<void> timerCancel() async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('timerCancel');
+    } catch (_) {
+      // 取消不了就算了。
+    }
+  }
+
+  /// 還在等的倒數：[幾點響（毫秒，沒有就是 0）, 設定幾秒]。
+  Future<List<int>> timerState() async {
+    if (!kNativeEnabled) return <int>[0, 0];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('timerState');
+      if (raw is Map) {
+        final Object? e = raw['end'];
+        final Object? t = raw['total'];
+        return <int>[e is num ? e.toInt() : 0, t is num ? t.toInt() : 0];
+      }
+    } catch (_) {
+      // 問不到就當作沒有倒數。
+    }
+    return <int>[0, 0];
+  }
+
   /// 這支手機上有哪些設定會讓鬧鐘不準：notif（通知）、full（全螢幕）、battery（電池）、vol／volMax（鬧鐘音量）、maker（廠牌）。
   /// 問不到的項目不會出現在結果裡。
   Future<Map<String, Object?>> alarmHealth() async {
@@ -632,6 +672,21 @@ class NativeTools {
     } catch (_) {
       return false;
     }
+  }
+
+  /// 每支影片一段「格式文字」：文字一樣，就代表可以直接接在一起；讀不到的影片是空字串。
+  /// 原生沒有回答（或回的數量不對）就回傳空清單，呼叫的人要當作「還不知道」。
+  Future<List<String>> videoFormatKeys(List<int> ids) async {
+    if (!kNativeEnabled || ids.isEmpty) return <String>[];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('videoFormatKeys', <String, Object?>{'ids': ids});
+      if (raw is List) {
+        return <String>[for (final Object? e in raw) e is String ? e : ''];
+      }
+    } catch (_) {
+      // 讀不到就當作不知道。
+    }
+    return <String>[];
   }
 
   /// 剪一段影片（不重新壓縮）存到 Movies/Soundlight Clips。成功回傳 true。

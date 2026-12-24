@@ -15,6 +15,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'timer_ui.dart';
 import 'util.dart';
 import 'widgets.dart';
 
@@ -84,8 +85,19 @@ final _Preview _preview = _Preview();
 // 鬧鐘清單
 // =====================================================================
 
-class AlarmPage extends StatelessWidget {
-  const AlarmPage({super.key});
+class AlarmPage extends StatefulWidget {
+  const AlarmPage({super.key, this.embedded = false});
+
+  /// true：放在首頁裡面（下面的五個標籤還在，沒有返回鈕）；false：自己一整頁。
+  final bool embedded;
+
+  @override
+  State<AlarmPage> createState() => _AlarmPageState();
+}
+
+class _AlarmPageState extends State<AlarmPage> {
+  /// 0 = 鬧鐘，1 = 倒數，2 = 碼錶。
+  int _mode = 0;
 
   Future<void> _edit(BuildContext context, AlarmItem? existing) async {
     final bool isNew = existing == null;
@@ -120,156 +132,208 @@ class AlarmPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.base,
-      body: AuroraBackground(
-        child: SafeArea(
-          child: ListenableBuilder(
-            listenable: alarms,
-            builder: (BuildContext context, Widget? child) {
-              return Column(
+    final Widget content = ListenableBuilder(
+      listenable: alarms,
+      builder: (BuildContext context, Widget? child) {
+        return Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+              child: Row(
                 children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-                    child: Row(
-                      children: <Widget>[
-                        IconButton(
-                          icon: const Icon(
-                            Icons.arrow_back_ios_new_rounded,
-                            color: AppColors.textHi,
-                            size: 20,
-                          ),
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                        Text(
-                          context.tr('alarm_title'),
-                          style: const TextStyle(
-                            color: AppColors.textHi,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SwitchListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                    title: Text(
-                      context.tr('alarm_countdown'),
-                      style: const TextStyle(color: AppColors.textHi, fontSize: 14.5),
-                    ),
-                    value: alarms.countdown,
-                    onChanged: alarms.setCountdown,
-                  ),
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                    title: Text(
-                      context.tr('alarm_snooze_len'),
-                      style: const TextStyle(color: AppColors.textHi, fontSize: 14.5),
-                    ),
-                    trailing: Text(
-                      context.tr('alarm_min', <String, String>{'n': '${alarms.snoozeMin}'}),
-                      style: const TextStyle(color: AppColors.violetSoft, fontSize: 14.5),
-                    ),
-                    onTap: () async {
-                      final int? v = await showAppSheet<int>(
-                        context,
-                        (BuildContext c) => Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const SizedBox(height: 8),
-                            for (final int m in <int>[1, 3, 5, 10, 15, 20, 30])
-                              MenuRow(
-                                icon: alarms.snoozeMin == m
-                                    ? Icons.radio_button_checked_rounded
-                                    : Icons.radio_button_off_rounded,
-                                label: c.tr('alarm_min', <String, String>{'n': '$m'}),
-                                onTap: () => Navigator.of(c).pop(m),
-                              ),
-                            const SizedBox(height: 12),
-                          ],
-                        ),
-                      );
-                      if (v != null) await alarms.setSnoozeMin(v);
-                    },
-                  ),
-                  if (alarms.lastSync == 'inexact')
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              context.tr('alarm_inexact'),
-                              style: const TextStyle(
-                                color: AppColors.amber,
-                                fontSize: 12.5,
-                                height: 1.4,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () async {
-                              await nativeTools.alarmSettings();
-                            },
-                            child: Text(context.tr('alarm_allow')),
-                          ),
-                        ],
+                  if (widget.embedded)
+                    const SizedBox(width: 16)
+                  else
+                    IconButton(
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: AppColors.textHi,
+                        size: 20,
                       ),
+                      onPressed: () => Navigator.of(context).maybePop(),
                     ),
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      children: <Widget>[
-                        if (alarms.items.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
-                            child: Text(
-                              context.tr('alarm_empty'),
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: AppColors.textLow,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                        for (final AlarmItem a in alarms.items) _card(context, a),
-                        if (alarms.items.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
-                            child: Text(
-                              context.tr('alarm_tip'),
-                              style: const TextStyle(
-                                color: AppColors.textLow,
-                                fontSize: 12.5,
-                                height: 1.45,
-                              ),
-                            ),
-                          ),
-                        const _AlarmHealthCard(key: ValueKey<String>('alarm-health')),
-                        _testRow(context),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () => _edit(context, null),
-                        icon: const Icon(Icons.add_alarm_rounded),
-                        label: Text(context.tr('alarm_add')),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                      ),
+                  Text(
+                    context.tr('alarm_title'),
+                    style: const TextStyle(
+                      color: AppColors.textHi,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
-              );
-            },
-          ),
-        ),
+              ),
+            ),
+            _modeBar(context),
+            if (_mode == 1)
+              const Expanded(child: CountdownView())
+            else if (_mode == 2)
+              const Expanded(child: StopwatchView())
+            else ...<Widget>[
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              title: Text(
+                context.tr('alarm_countdown'),
+                style: const TextStyle(color: AppColors.textHi, fontSize: 14.5),
+              ),
+              value: alarms.countdown,
+              onChanged: alarms.setCountdown,
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              title: Text(
+                context.tr('alarm_snooze_len'),
+                style: const TextStyle(color: AppColors.textHi, fontSize: 14.5),
+              ),
+              trailing: Text(
+                context.tr('alarm_min', <String, String>{'n': '${alarms.snoozeMin}'}),
+                style: const TextStyle(color: AppColors.violetSoft, fontSize: 14.5),
+              ),
+              onTap: () async {
+                final int? v = await showAppSheet<int>(
+                  context,
+                  (BuildContext c) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const SizedBox(height: 8),
+                      for (final int m in <int>[1, 3, 5, 10, 15, 20, 30])
+                        MenuRow(
+                          icon: alarms.snoozeMin == m
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          label: c.tr('alarm_min', <String, String>{'n': '$m'}),
+                          onTap: () => Navigator.of(c).pop(m),
+                        ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                );
+                if (v != null) await alarms.setSnoozeMin(v);
+              },
+            ),
+            if (alarms.lastSync == 'inexact')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        context.tr('alarm_inexact'),
+                        style: const TextStyle(
+                          color: AppColors.amber,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await nativeTools.alarmSettings();
+                      },
+                      child: Text(context.tr('alarm_allow')),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                children: <Widget>[
+                  if (alarms.items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
+                      child: Text(
+                        context.tr('alarm_empty'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.textLow,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  for (final AlarmItem a in alarms.items) _card(context, a),
+                  if (alarms.items.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
+                      child: Text(
+                        context.tr('alarm_tip'),
+                        style: const TextStyle(
+                          color: AppColors.textLow,
+                          fontSize: 12.5,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  const _AlarmHealthCard(key: ValueKey<String>('alarm-health')),
+                  _testRow(context),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _edit(context, null),
+                  icon: const Icon(Icons.add_alarm_rounded),
+                  label: Text(context.tr('alarm_add')),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            ),
+            ],
+          ],
+        );
+      },
+    );
+    if (widget.embedded) return content;
+    return Scaffold(
+      backgroundColor: AppColors.base,
+      body: AuroraBackground(child: SafeArea(child: content)),
+    );
+  }
+
+  /// 標題下面的三個小標籤：鬧鐘／倒數／碼錶。
+  Widget _modeBar(BuildContext context) {
+    final List<String> names = <String>[
+      context.tr('alm_tab_alarm'),
+      context.tr('alm_tab_countdown'),
+      context.tr('alm_tab_stopwatch'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+      child: Row(
+        children: <Widget>[
+          for (int i = 0; i < names.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _mode = i),
+                child: Container(
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    gradient: _mode == i ? AppColors.accent : null,
+                    color: _mode == i ? null : AppColors.glass,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    names[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _mode == i ? Colors.white : AppColors.textMid,
+                      fontSize: 14,
+                      fontWeight: _mode == i ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1163,6 +1227,8 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
     unawaited(() async {
       if (await nativeTools.alarmFired() < 0 && mounted && !_closed) {
         unawaited(nativeTools.alarmLogAdd('ring page closed itself: alarm already stopped'));
+        // 使用者自己把 App 點開了：之後不要再把 App 收起來
+        alarms.ringClosedByResume = true;
         _close();
       }
     }());
@@ -1194,6 +1260,7 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final AlarmItem a = widget.alarm;
     final bool test = a.id == kTestAlarmId;
+    final bool timer = a.id == kTimerAlarmId;
     final DateTime clock = DateTime.now();
     return PopScope(
       canPop: false,
@@ -1207,23 +1274,28 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
               child: Column(
                 children: <Widget>[
                   const Spacer(),
-                  const Icon(Icons.alarm_rounded, color: AppColors.amber, size: 56),
+                  Icon(timer ? Icons.timer_rounded : Icons.alarm_rounded, color: AppColors.amber, size: 56),
                   const SizedBox(height: 14),
                   Text(
-                    test ? _time(context, clock.hour, clock.minute) : _time(context, a.hour, a.minute),
-                    style: const TextStyle(
+                    timer
+                        ? context.tr('cd_time_up')
+                        : (test ? _time(context, clock.hour, clock.minute) : _time(context, a.hour, a.minute)),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
                       color: AppColors.textHi,
-                      fontSize: 64,
+                      fontSize: timer ? 46 : 64,
                       fontWeight: FontWeight.w200,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    test ? context.tr('alarm_test') : alarms.sourceLabel(context, a.source),
+                    timer
+                        ? context.tr('cd_note_title')
+                        : (test ? context.tr('alarm_test') : alarms.sourceLabel(context, a.source)),
                     style: const TextStyle(color: AppColors.textMid, fontSize: 16),
                   ),
                   const Spacer(),
-                  if (!test) ...<Widget>[
+                  if (!test && !timer) ...<Widget>[
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton(

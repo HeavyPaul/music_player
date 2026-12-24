@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'native_tools.dart';
+
 enum VideoSort { added, title, duration, size }
 
 class VideoItem {
@@ -40,6 +42,53 @@ class VideoItem {
 }
 
 final VideoLibrary videos = VideoLibrary();
+
+/// 「哪些影片能合在一起」：在背景一批一批讀影片的格式，讀到的記起來。只有在選影片要合併時才會用到。
+final VideoFormats videoFormats = VideoFormats();
+
+class VideoFormats extends ChangeNotifier {
+  final Map<String, String> _keys = <String, String>{};
+  final Set<String> _skipped = <String>{};
+  int _round = 0;
+
+  static String _slot(VideoItem v) => '${v.id}:${v.sizeBytes}';
+
+  /// 這支影片的格式文字。還沒讀到是 null；讀不到這個檔案是空字串。文字一樣的影片才能合併。
+  String? keyOf(VideoItem v) => _keys[_slot(v)];
+
+  /// 不再讀了（離開多選的時候）。
+  void stop() {
+    _round += 1;
+  }
+
+  /// 把 [list] 裡還沒讀過的影片照順序讀一讀（一次 6 支，讀完一批畫面就更新一次）。
+  /// 再呼叫一次會接替上一次的工作。
+  Future<void> probe(List<VideoItem> list) async {
+    final int mine = ++_round;
+    final List<VideoItem> todo = <VideoItem>[
+      for (final VideoItem v in list)
+        if (!_keys.containsKey(_slot(v)) && !_skipped.contains(_slot(v))) v,
+    ];
+    for (int i = 0; i < todo.length; i += 6) {
+      if (mine != _round) return;
+      final int end = i + 6 < todo.length ? i + 6 : todo.length;
+      final List<VideoItem> chunk = todo.sublist(i, end);
+      final List<String> got = await nativeTools.videoFormatKeys(<int>[for (final VideoItem v in chunk) v.id]);
+      if (mine != _round) return;
+      if (got.length != chunk.length) {
+        // 原生沒有答：這幾支當作「不知道」，這次不再問（最後合併前原生還會再檢查一次）。
+        for (final VideoItem v in chunk) {
+          _skipped.add(_slot(v));
+        }
+        continue;
+      }
+      for (int k = 0; k < chunk.length; k++) {
+        _keys[_slot(chunk[k])] = got[k];
+      }
+      notifyListeners();
+    }
+  }
+}
 
 class VideoLibrary extends ChangeNotifier {
   static const MethodChannel _ch = MethodChannel('soundlight/media');
