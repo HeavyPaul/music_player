@@ -231,7 +231,7 @@ class SettingsPage extends StatelessWidget {
                             },
                           ),
                         if (kShowTestPanel) ...<Widget>[
-                          _section('測試者身份 (Tester)'),
+                          _section('Tester'),
                           ListenableBuilder(
                             listenable: vip,
                             builder: (BuildContext c, Widget? child) {
@@ -239,10 +239,10 @@ class SettingsPage extends StatelessWidget {
                                 children: <Widget>[
                                   _tile(
                                     icon: Icons.lock_outline_rounded,
-                                    title: '假裝是免費使用者 (Test as free user)',
+                                    title: 'Test as free user',
                                     subtitle: vip.lockOn
-                                        ? '開啟中：進階功能會變灰色，點了才會提醒'
-                                        : '關閉中：所有功能都能用',
+                                        ? 'On: premium features are greyed out and show a prompt when tapped'
+                                        : 'Off: every feature works',
                                     trailing: Switch(
                                       value: vip.lockOn,
                                       onChanged: vip.setLockOn,
@@ -251,10 +251,10 @@ class SettingsPage extends StatelessWidget {
                                   ),
                                   _tile(
                                     icon: Icons.workspace_premium_rounded,
-                                    title: '假裝是 VIP 會員 (Test as VIP)',
+                                    title: 'Test as VIP',
                                     subtitle: vip.unlocked
-                                        ? '開啟中：到「帳號」頁可以看到會員方案和續訂日（重開 App 會恢復）'
-                                        : '關閉中：用來預覽 VIP 畫面（不會真的扣款）',
+                                        ? 'On: the Account page shows a plan and renewal date (resets when the app restarts)'
+                                        : 'Off: use this to preview the VIP screens (nobody is charged)',
                                     trailing: Switch(
                                       value: vip.unlocked,
                                       onChanged: vip.simulateVip,
@@ -266,10 +266,10 @@ class SettingsPage extends StatelessWidget {
                                     builder: (BuildContext c2, Widget? child2) {
                                       return _tile(
                                         icon: Icons.account_circle_outlined,
-                                        title: '假裝已登入 Google (Test sign-in)',
+                                        title: 'Test as signed in with Google',
                                         subtitle: account.signedIn
-                                            ? '開啟中：首頁左上角和「帳號」頁會顯示假帳號'
-                                            : '關閉中：用來預覽登入後的畫面',
+                                            ? 'On: the home screen and Account page show a fake account'
+                                            : 'Off: use this to preview the signed-in screens',
                                         trailing: Switch(
                                           value: account.signedIn,
                                           onChanged: account.simulate,

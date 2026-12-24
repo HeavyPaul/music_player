@@ -311,7 +311,86 @@ class AccountPage extends StatelessWidget {
           title = '$title · ${c.tr('vip_yearly')}';
         }
         if (!isVip) {
-          title = testOpen ? '測試版：全部功能開放' : c.tr('acct_plan_free');
+          title = testOpen ? 'Test build: all features unlocked' : c.tr('acct_plan_free');
+        }
+        if (isVip) {
+          final String plan = vip.plan == 'monthly'
+              ? c.tr('vip_monthly')
+              : vip.plan == 'yearly'
+                  ? c.tr('vip_yearly')
+                  : '';
+          return Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.fromLTRB(18, 26, 18, 24),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[Color(0xFF3A2A08), Color(0xFF16110A), Color(0xFF2A1D06)],
+              ),
+              border: Border.all(color: AppColors.amber, width: 1.4),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(color: Color(0x55FBBF24), blurRadius: 26, spreadRadius: 1),
+              ],
+            ),
+            child: Column(
+              children: <Widget>[
+                Container(
+                  width: 84,
+                  height: 84,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFFB45309)],
+                    ),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(color: Color(0x88FBBF24), blurRadius: 22),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.workspace_premium_rounded,
+                    color: Color(0xFF3A2A08),
+                    size: 50,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ShaderMask(
+                  shaderCallback: (Rect r) => const LinearGradient(
+                    colors: <Color>[Color(0xFFFDE68A), Color(0xFFF59E0B)],
+                  ).createShader(r),
+                  child: Text(
+                    c.tr('vip_name').toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2.2,
+                    ),
+                  ),
+                ),
+                if (plan.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    plan,
+                    style: const TextStyle(color: AppColors.textMid, fontSize: 14),
+                  ),
+                ],
+                if (renews != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    c.tr('acct_renews', <String, String>{'date': fmtDate(renews)}),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.textHi, fontSize: 13.5),
+                  ),
+                ],
+              ],
+            ),
+          );
         }
         final List<Widget> lines = <Widget>[];
         Widget line(String text, {Color color = AppColors.textMid}) {
@@ -337,7 +416,7 @@ class AccountPage extends StatelessWidget {
         } else if (testOpen) {
           lines.add(
             line(
-              '這是自己安裝的測試版，所以沒有免費版的限制。要看免費版或 VIP 的畫面，到「設定」最下面的「測試者身份」切換。',
+              'This is a self-installed test build, so there are no free-plan limits. To preview the free or VIP screens, use the Tester section at the bottom of Settings.',
               color: AppColors.textLow,
             ),
           );

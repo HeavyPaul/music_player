@@ -111,7 +111,7 @@ class AccountController extends ChangeNotifier {
   /// 測試版專用：假裝已登入／登出（只存在這次執行，重開就沒了），用來預覽登入後的畫面。
   void simulate(bool on) {
     if (!kShowTestPanel) return;
-    name = on ? '測試使用者' : '';
+    name = on ? 'Test user' : '';
     email = on ? 'test@example.com' : '';
     photoUrl = '';
     notifyListeners();

@@ -92,6 +92,7 @@ class AlarmPage extends StatelessWidget {
       days: existing?.days ?? 0,
       source: existing?.source ?? 'tune:soundlight_sunrise',
       gradual: existing?.gradual ?? true,
+      bg: existing?.bg ?? 'sunrise',
     );
     final bool? saved = await showAppSheet<bool>(
       context,
@@ -145,6 +146,15 @@ class AlarmPage extends StatelessWidget {
                         ),
                       ],
                     ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                    title: Text(
+                      context.tr('alarm_countdown'),
+                      style: const TextStyle(color: AppColors.textHi, fontSize: 14.5),
+                    ),
+                    value: alarms.countdown,
+                    onChanged: alarms.setCountdown,
                   ),
                   if (alarms.lastSync == 'inexact')
                     Padding(
@@ -430,6 +440,47 @@ class _AlarmEditorState extends State<_AlarmEditor> {
               value: a.gradual,
               onChanged: (bool v) => setState(() => a.gradual = v),
             ),
+          const SizedBox(height: 6),
+          Text(
+            context.tr('alarm_bg'),
+            style: const TextStyle(color: AppColors.textMid, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              for (final String k in kAlarmBgs)
+                GestureDetector(
+                  onTap: () => setState(() => a.bg = k),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: alarmBgColors(k),
+                          ),
+                          border: Border.all(
+                            color: a.bg == k ? AppColors.textHi : AppColors.line,
+                            width: a.bg == k ? 3 : 1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        context.tr('bg_$k'),
+                        style: const TextStyle(color: AppColors.textMid, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
           const SizedBox(height: 10),
           Row(
             children: <Widget>[
@@ -726,7 +777,8 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
       canPop: false,
       child: Scaffold(
         backgroundColor: AppColors.base,
-        body: AuroraBackground(
+        body: _RingBackground(
+          bg: a.bg,
           child: SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(28),
@@ -756,6 +808,7 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         foregroundColor: AppColors.textHi,
+                        backgroundColor: const Color(0x66000000),
                       ),
                       child: Text(context.tr('alarm_ring_snooze')),
                     ),
@@ -779,6 +832,68 @@ class _AlarmRingPageState extends State<AlarmRingPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// 每種背景的漸層顏色（上到下）。
+List<Color> alarmBgColors(String k) {
+  switch (k) {
+    case 'sky':
+      return const <Color>[Color(0xFF0F3D6E), Color(0xFF2E7CC7), Color(0xFF8EC9F0), Color(0xFFFFE9B0)];
+    case 'meadow':
+      return const <Color>[Color(0xFF0B3B2E), Color(0xFF1F7A55), Color(0xFF8BC96B), Color(0xFFF6E27A)];
+    case 'night':
+      return const <Color>[Color(0xFF0B0B1A), Color(0xFF1B1840), Color(0xFF2B2160), Color(0xFF3A2A6E)];
+    default:
+      return const <Color>[Color(0xFF1B1B3A), Color(0xFF7B2D6B), Color(0xFFE8604C), Color(0xFFFFB347)];
+  }
+}
+
+/// 鬧鐘響的時候的背景：用漸層畫出的早晨天空，下面有一顆發光的太陽。
+class _RingBackground extends StatelessWidget {
+  const _RingBackground({required this.bg, required this.child});
+
+  final String bg;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (bg == 'night') return AuroraBackground(child: child);
+    final List<Color> colors = alarmBgColors(bg);
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: colors,
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Align(
+            alignment: const Alignment(0, 1.25),
+            child: Container(
+              width: 380,
+              height: 380,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: const <Color>[
+                    Color(0xF2FFF3C4),
+                    Color(0x8CFFD27A),
+                    Color(0x00FFD27A),
+                  ],
+                  stops: const <double>[0.0, 0.45, 1.0],
+                ),
+              ),
+            ),
+          ),
+          child,
+        ],
       ),
     );
   }

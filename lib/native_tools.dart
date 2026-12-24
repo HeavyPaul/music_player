@@ -254,6 +254,8 @@ class NativeTools {
     String text,
     String stopLabel,
     String snoozeLabel,
+    String nextTitle,
+    bool countdown,
   ) async {
     if (!kNativeEnabled) return 'unsupported';
     try {
@@ -265,6 +267,8 @@ class NativeTools {
           'text': text,
           'stopLabel': stopLabel,
           'snoozeLabel': snoozeLabel,
+          'nextTitle': nextTitle,
+          'countdown': countdown,
         },
       );
       return raw is String ? raw : 'error';
@@ -282,6 +286,16 @@ class NativeTools {
         <String, Object?>{'id': id, 'minutes': minutes},
       );
       return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 使用者是不是剛剛點了通知列的「下一個鬧鐘」，想直接打開鬧鐘頁。
+  Future<bool> takeOpenAlarms() async {
+    if (!kNativeEnabled) return false;
+    try {
+      return await _channel.invokeMethod<Object?>('takeOpenAlarms') == true;
     } catch (_) {
       return false;
     }

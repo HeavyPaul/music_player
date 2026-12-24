@@ -33,6 +33,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
     static final String KEY_TITLE = "title";
     static final String KEY_TEXT = "text";
     static final String KEY_STOP = "stop_label";
+    static final String KEY_NEXT_TITLE = "next_title";
+    static final String KEY_COUNTDOWN = "countdown";
+    static final String CHANNEL_NEXT = "soundlight_alarm_next";
+    static final int NEXT_ID = 7778;
     static final String KEY_SNOOZE = "snooze_label";
     static final String KEY_FIRED = "fired_id";
     static final String KEY_FIRED_AT = "fired_at";
@@ -196,6 +200,8 @@ public final class AlarmReceiver extends BroadcastReceiver {
         }
         if (fromAlarm) {
             launch.putExtra("soundlight_alarm", true);
+        } else {
+            launch.putExtra("soundlight_open_alarms", true);
         }
         return PendingIntent.getActivity(ctx, fromAlarm ? 1 : 2, launch,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -257,6 +263,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 cancel(ctx, it.id);
             }
         }
+        refreshNext(ctx);
         return exact;
     }
 
@@ -275,6 +282,67 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
         }
         writeList(sp, list);
+        refreshNext(ctx);
+    }
+
+    // ---------------------------------------------------------------
+    // "next alarm" countdown in the notification shade (the system counts down by itself)
+    // ---------------------------------------------------------------
+
+    static void refreshNext(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return;
+            }
+            SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long now = System.currentTimeMillis();
+            long best = -1L;
+            if (sp.getInt(KEY_COUNTDOWN, 1) != 0) {
+                for (Item it : readList(sp)) {
+                    if (!it.on) {
+                        continue;
+                    }
+                    long t = nextTrigger(it.hour, it.minute, it.days, now);
+                    if (best < 0 || t < best) {
+                        best = t;
+                    }
+                }
+            }
+            if (best < 0) {
+                nm.cancel(NEXT_ID);
+                return;
+            }
+            Notification.Builder b;
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL_NEXT,
+                        sp.getString(KEY_NEXT_TITLE, "Next alarm"), NotificationManager.IMPORTANCE_LOW);
+                ch.setSound(null, null);
+                ch.enableVibration(false);
+                nm.createNotificationChannel(ch);
+                b = new Notification.Builder(ctx, CHANNEL_NEXT);
+            } else {
+                b = new Notification.Builder(ctx);
+                b.setPriority(Notification.PRIORITY_LOW);
+            }
+            b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm);
+            b.setContentTitle(sp.getString(KEY_NEXT_TITLE, "Next alarm"));
+            b.setContentText(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                    .format(new java.util.Date(best)));
+            b.setWhen(best);
+            b.setShowWhen(true);
+            b.setUsesChronometer(true);
+            b.setChronometerCountDown(true);
+            b.setOngoing(true);
+            b.setOnlyAlertOnce(true);
+            PendingIntent open = openIntent(ctx, false);
+            if (open != null) {
+                b.setContentIntent(open);
+            }
+            nm.notify(NEXT_ID, b.build());
+        } catch (Throwable t) {
+            Log.w(TAG, "refreshNext failed", t);
+        }
     }
 
     // ---------------------------------------------------------------

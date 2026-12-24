@@ -51,7 +51,8 @@ import android.provider.MediaStore;
  * Every entry point catches Throwable: a problem in here must never crash the app.
  */
 public final class ToolsChannel implements FlutterPlugin, ActivityAware,
-        MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener {
+        MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener,
+        PluginRegistry.NewIntentListener {
     private static final String TAG = "SoundlightTools";
     private static final String CHANNEL = "soundlight/tools";
     private static final int REQ_MEDIA = 7401;
@@ -136,11 +137,33 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         binding = b;
         activity = b.getActivity();
         b.addActivityResultListener(this);
+        b.addOnNewIntentListener(this);
+        try {
+            noteIntent(activity.getIntent());
+        } catch (Throwable ignored) {
+            // no intent, nothing to note
+        }
+    }
+
+    private static volatile boolean openAlarmsWanted = false;
+
+    private static void noteIntent(Intent it) {
+        if (it != null && it.getBooleanExtra("soundlight_open_alarms", false)) {
+            openAlarmsWanted = true;
+            it.removeExtra("soundlight_open_alarms");
+        }
+    }
+
+    @Override
+    public boolean onNewIntent(Intent intent) {
+        noteIntent(intent);
+        return false;
     }
 
     private void detach() {
         if (binding != null) {
             binding.removeActivityResultListener(this);
+            binding.removeOnNewIntentListener(this);
         }
         binding = null;
         activity = null;
@@ -185,12 +208,19 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String text = call.argument("text");
                 String stopLabel = call.argument("stopLabel");
                 String snoozeLabel = call.argument("snoozeLabel");
-                result.success(alarmSync(items, title, text, stopLabel, snoozeLabel));
+                String nextTitle = call.argument("nextTitle");
+                Boolean countdown = call.argument("countdown");
+                result.success(alarmSync(items, title, text, stopLabel, snoozeLabel, nextTitle,
+                        countdown == null || countdown.booleanValue()));
             } else if ("alarmSnooze".equals(method)) {
                 Integer aid = call.argument("id");
                 Integer mins = call.argument("minutes");
                 result.success(Boolean.valueOf(alarmSnooze(aid == null ? -1 : aid.intValue(),
                         mins == null ? 10 : mins.intValue())));
+            } else if ("takeOpenAlarms".equals(method)) {
+                boolean want = openAlarmsWanted;
+                openAlarmsWanted = false;
+                result.success(Boolean.valueOf(want));
             } else if ("alarmFired".equals(method)) {
                 result.success(Integer.valueOf(alarmFired()));
             } else if ("alarmClear".equals(method)) {
@@ -609,7 +639,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** Stores the whole alarm list and sets the Android alarms. Returns "exact", "inexact" or "error". */
-    private String alarmSync(List<?> items, String title, String text, String stopLabel, String snoozeLabel) {
+    private String alarmSync(List<?> items, String title, String text, String stopLabel, String snoozeLabel,
+            String nextTitle, boolean countdown) {
         if (appContext == null) {
             return "error";
         }
@@ -657,6 +688,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             sp.edit()
                     .putString(AlarmReceiver.KEY_TITLE, title == null ? "Alarm" : title)
                     .putString(AlarmReceiver.KEY_TEXT, text == null ? "" : text)
+                    .putString(AlarmReceiver.KEY_NEXT_TITLE, nextTitle == null ? "Next alarm" : nextTitle)
+                    .putInt(AlarmReceiver.KEY_COUNTDOWN, countdown ? 1 : 0)
                     .putString(AlarmReceiver.KEY_STOP, stopLabel == null ? "Stop" : stopLabel)
                     .putString(AlarmReceiver.KEY_SNOOZE, snoozeLabel == null ? "Snooze" : snoozeLabel)
                     .apply();

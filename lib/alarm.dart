@@ -21,6 +21,9 @@ const List<String> kAlarmTunes = <String>[
   'soundlight_bright',
 ];
 
+/// 鬧鐘響的畫面可以選的背景。
+const List<String> kAlarmBgs = <String>['sunrise', 'sky', 'meadow', 'night'];
+
 /// 整個 App 共用，讓鬧鐘響的時候可以打開鬧鐘畫面。
 final GlobalKey<NavigatorState> rootNavKey = GlobalKey<NavigatorState>();
 
@@ -33,6 +36,7 @@ class AlarmItem {
     this.on = true,
     this.source = 'tune:soundlight_sunrise',
     this.gradual = true,
+    this.bg = 'sunrise',
   });
 
   final int id;
@@ -48,6 +52,9 @@ class AlarmItem {
 
   /// 音樂從小聲慢慢變大聲。
   bool gradual;
+
+  /// 鬧鐘響的時候的背景：'sunrise'、'sky'、'meadow'、'night'。
+  String bg;
 
   /// 給原生用的內建音樂名稱（沒有就是空字串）。
   String get tune => source.startsWith('tune:') ? source.substring(5) : '';
@@ -68,6 +75,7 @@ class AlarmItem {
         'on': on,
         'source': source,
         'gradual': gradual,
+        'bg': bg,
       };
 
   Map<String, Object?> toNative() => <String, Object?>{
@@ -99,6 +107,7 @@ class AlarmItem {
       on: raw['on'] != false,
       source: src is String && src.isNotEmpty ? src : 'sys',
       gradual: raw['gradual'] != false,
+      bg: raw['bg'] is String && kAlarmBgs.contains(raw['bg']) ? raw['bg'] as String : 'sunrise',
     );
   }
 }
@@ -110,6 +119,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   String lastSync = 'exact';
 
   bool _ringing = false;
+
+  /// 在通知列顯示「下一個鬧鐘還有多久」。
+  bool countdown = true;
   String _lastSig = '';
   Timer? _resync;
   Timer? _poll;
@@ -117,6 +129,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> load() async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
+      countdown = p.getBool('alarm_countdown') ?? true;
       final String? raw = p.getString('alarms');
       if (raw != null && raw.isNotEmpty) {
         final Object? decoded = jsonDecode(raw);
@@ -149,6 +162,18 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(checkFired());
     }
+  }
+
+  Future<void> setCountdown(bool v) async {
+    countdown = v;
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setBool('alarm_countdown', v);
+    } catch (_) {
+      // 存不到就算了。
+    }
+    await _sync();
   }
 
   int newId() {
@@ -223,6 +248,8 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       trNow('alarm_notif_text'),
       trNow('alarm_ring_stop'),
       trNow('alarm_ring_snooze'),
+      trNow('alarm_next_title'),
+      countdown,
     );
     notifyListeners();
   }
@@ -234,7 +261,14 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> checkFired() async {
     if (_ringing) return;
     final int id = await nativeTools.alarmFired();
-    if (id < 0) return;
+    if (id < 0) {
+      if (await nativeTools.takeOpenAlarms()) {
+        rootNavKey.currentState?.push<void>(
+          MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
+        );
+      }
+      return;
+    }
     AlarmItem? hit;
     for (final AlarmItem a in items) {
       if (a.id == id) hit = a;
