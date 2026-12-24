@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import 'account.dart';
+import 'alarm.dart';
 import 'billing.dart';
 import 'entitlements.dart';
 import 'home_page.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   await settings.load();
   await vip.load();
   await account.load();
+  await alarms.load();
   // 向 Google Play 確認訂閱（不會擋住啟動，出錯也只是不能購買）。
   unawaited(billing.init());
   unawaited(headset.start());
@@ -43,6 +45,7 @@ Future<void> main() async {
     ),
   );
   runApp(MusicApp(startupNote: startupNote));
+  alarms.startWatching();
 }
 
 class MusicApp extends StatelessWidget {
@@ -56,6 +59,7 @@ class MusicApp extends StatelessWidget {
       listenable: settings,
       builder: (BuildContext context, Widget? child) {
         return MaterialApp(
+          navigatorKey: rootNavKey,
           title: kAppFullName,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),

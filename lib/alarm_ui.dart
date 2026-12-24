@@ -1,0 +1,641 @@
+// 鬧鐘的畫面：鬧鐘清單、新增／修改、選聲音，還有鬧鐘響的時候的畫面。
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:on_audio_query/on_audio_query.dart';
+
+import 'alarm.dart';
+import 'controller.dart';
+import 'i18n.dart';
+import 'native_tools.dart';
+import 'sheets.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+void openAlarms(BuildContext context) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
+  );
+}
+
+String _time(BuildContext context, int hour, int minute) =>
+    TimeOfDay(hour: hour, minute: minute).format(context);
+
+// =====================================================================
+// 鬧鐘清單
+// =====================================================================
+
+class AlarmPage extends StatelessWidget {
+  const AlarmPage({super.key});
+
+  Future<void> _edit(BuildContext context, AlarmItem? existing) async {
+    final bool isNew = existing == null;
+    // 改的是複本：按取消就不會動到原本的鬧鐘。
+    final AlarmItem draft = AlarmItem(
+      id: existing?.id ?? alarms.newId(),
+      hour: existing?.hour ?? 7,
+      minute: existing?.minute ?? 0,
+      days: existing?.days ?? 0,
+      source: existing?.source ?? 'tune:soundlight_sunrise',
+      gradual: existing?.gradual ?? true,
+    );
+    final bool? saved = await showAppSheet<bool>(
+      context,
+      (BuildContext c) => _AlarmEditor(draft: draft, isNew: isNew),
+    );
+    if (saved == true) {
+      draft.on = true;
+      final int at = alarms.items.indexWhere((AlarmItem e) => e.id == draft.id);
+      if (at >= 0) {
+        alarms.items[at] = draft;
+      } else {
+        alarms.items.add(draft);
+      }
+      await alarms.save();
+    } else if (saved == false && !isNew) {
+      alarms.items.removeWhere((AlarmItem e) => e.id == draft.id);
+      await alarms.save();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.base,
+      body: AuroraBackground(
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: alarms,
+            builder: (BuildContext context, Widget? child) {
+              return Column(
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+                    child: Row(
+                      children: <Widget>[
+                        IconButton(
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            color: AppColors.textHi,
+                            size: 20,
+                          ),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        Text(
+                          context.tr('alarm_title'),
+                          style: const TextStyle(
+                            color: AppColors.textHi,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (alarms.lastSync == 'inexact')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              context.tr('alarm_inexact'),
+                              style: const TextStyle(
+                                color: AppColors.amber,
+                                fontSize: 12.5,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await nativeTools.alarmSettings();
+                            },
+                            child: Text(context.tr('alarm_allow')),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Expanded(
+                    child: alarms.items.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(32),
+                              child: Text(
+                                context.tr('alarm_empty'),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: AppColors.textLow,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                            children: <Widget>[
+                              for (final AlarmItem a in alarms.items)
+                                _card(context, a),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
+                                child: Text(
+                                  context.tr('alarm_tip'),
+                                  style: const TextStyle(
+                                    color: AppColors.textLow,
+                                    fontSize: 12.5,
+                                    height: 1.45,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () => _edit(context, null),
+                        icon: const Icon(Icons.add_alarm_rounded),
+                        label: Text(context.tr('alarm_add')),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, AlarmItem a) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: AppColors.glass,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _edit(context, a),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _time(context, a.hour, a.minute),
+                        style: TextStyle(
+                          color: a.on ? AppColors.textHi : AppColors.textLow,
+                          fontSize: 32,
+                          fontWeight: FontWeight.w300,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${alarms.daysText(context, a)} · ${alarms.sourceLabel(context, a.source)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.textMid,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: a.on,
+                  onChanged: (bool v) {
+                    a.on = v;
+                    unawaited(alarms.save());
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// 新增／修改一個鬧鐘
+// =====================================================================
+
+class _AlarmEditor extends StatefulWidget {
+  const _AlarmEditor({required this.draft, required this.isNew});
+
+  final AlarmItem draft;
+  final bool isNew;
+
+  @override
+  State<_AlarmEditor> createState() => _AlarmEditorState();
+}
+
+class _AlarmEditorState extends State<_AlarmEditor> {
+  AlarmItem get a => widget.draft;
+
+  Future<void> _pickTime() async {
+    final TimeOfDay? t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: a.hour, minute: a.minute),
+    );
+    if (t != null) {
+      setState(() {
+        a.hour = t.hour;
+        a.minute = t.minute;
+      });
+    }
+  }
+
+  Future<void> _pickSource() async {
+    final String? v = await showAppSheet<String>(
+      context,
+      (BuildContext c) => const _SourceSheet(),
+    );
+    if (v == null) return;
+    if (v == 'song:pick') {
+      if (!mounted) return;
+      final int? id = await showAppSheet<int>(
+        context,
+        (BuildContext c) => const _SongPickSheet(),
+      );
+      if (id != null) setState(() => a.source = 'song:$id');
+      return;
+    }
+    setState(() => a.source = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> names = MaterialLocalizations.of(context).narrowWeekdays;
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        22,
+        20,
+        22,
+        22 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            context.tr(widget.isNew ? 'alarm_add' : 'alarm_edit'),
+            style: const TextStyle(
+              color: AppColors.textHi,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Center(
+            child: TextButton(
+              onPressed: _pickTime,
+              child: Text(
+                _time(context, a.hour, a.minute),
+                style: const TextStyle(
+                  color: AppColors.textHi,
+                  fontSize: 52,
+                  fontWeight: FontWeight.w300,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              for (int bit = 0; bit < 7; bit++)
+                GestureDetector(
+                  onTap: () => setState(() => a.days ^= (1 << bit)),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: (a.days & (1 << bit)) != 0
+                          ? AppColors.violet
+                          : AppColors.glass,
+                    ),
+                    child: Text(
+                      names[(bit + 1) % 7],
+                      style: const TextStyle(
+                        color: AppColors.textHi,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            alarms.daysText(context, a),
+            style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
+          ),
+          const SizedBox(height: 14),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.music_note_rounded, color: AppColors.textHi),
+            title: Text(
+              context.tr('alarm_source'),
+              style: const TextStyle(color: AppColors.textHi),
+            ),
+            subtitle: Text(
+              alarms.sourceLabel(context, a.source),
+              style: const TextStyle(color: AppColors.textMid),
+            ),
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textLow,
+            ),
+            onTap: _pickSource,
+          ),
+          if (a.isMusic)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                context.tr('alarm_gradual'),
+                style: const TextStyle(color: AppColors.textHi),
+              ),
+              value: a.gradual,
+              onChanged: (bool v) => setState(() => a.gradual = v),
+            ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              if (!widget.isNew)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(
+                    context.tr('delete'),
+                    style: const TextStyle(color: AppColors.rose),
+                  ),
+                ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(context.tr('cancel')),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(context.tr('save')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceSheet extends StatelessWidget {
+  const _SourceSheet();
+
+  Widget _group(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 4),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: AppColors.textLow,
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.0,
+          ),
+        ),
+      );
+
+  Widget _row(BuildContext context, IconData icon, String label, String value) {
+    return ListTile(
+      leading: Icon(icon, color: AppColors.textHi),
+      title: Text(label, style: const TextStyle(color: AppColors.textHi)),
+      onTap: () => Navigator.of(context).pop(value),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.75,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          children: <Widget>[
+            _group(context.tr('alarm_grp_tunes')),
+            for (final String t in kAlarmTunes)
+              _row(
+                context,
+                Icons.wb_twilight_rounded,
+                context.tr('tune_${t.substring(11)}'),
+                'tune:$t',
+              ),
+            _row(context, Icons.alarm_rounded, context.tr('alarm_sys'), 'sys'),
+            _group(context.tr('alarm_grp_music')),
+            _row(context, Icons.shuffle_rounded, context.tr('alarm_all'), 'all'),
+            _row(context, Icons.favorite_rounded, context.tr('pl_favourites'), 'fav'),
+            _row(context, Icons.history_rounded, context.tr('pl_recent'), 'recent'),
+            _row(context, Icons.trending_up_rounded, context.tr('pl_most_played'), 'most'),
+            for (final UserPlaylist p in app.playlists)
+              _row(context, Icons.queue_music_rounded, p.name, 'pl:${p.id}'),
+            _row(context, Icons.music_note_rounded, context.tr('alarm_one_song'), 'song:pick'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SongPickSheet extends StatefulWidget {
+  const _SongPickSheet();
+
+  @override
+  State<_SongPickSheet> createState() => _SongPickSheetState();
+}
+
+class _SongPickSheetState extends State<_SongPickSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final String q = _q.trim().toLowerCase();
+    final List<SongModel> list = q.isEmpty
+        ? app.songs
+        : app.songs
+            .where(
+              (SongModel s) =>
+                  s.title.toLowerCase().contains(q) ||
+                  (s.artist ?? '').toLowerCase().contains(q),
+            )
+            .toList();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.7,
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                child: TextField(
+                  autofocus: false,
+                  style: const TextStyle(color: AppColors.textHi),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hintText: context.tr('search_hint'),
+                  ),
+                  onChanged: (String v) => setState(() => _q = v),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (BuildContext c, int i) {
+                    final SongModel s = list[i];
+                    return ListTile(
+                      title: Text(
+                        s.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textHi),
+                      ),
+                      subtitle: Text(
+                        s.artist ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textLow),
+                      ),
+                      onTap: () => Navigator.of(context).pop(s.id),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// 鬧鐘響了
+// =====================================================================
+
+class AlarmRingPage extends StatefulWidget {
+  const AlarmRingPage({super.key, required this.alarm});
+
+  final AlarmItem alarm;
+
+  @override
+  State<AlarmRingPage> createState() => _AlarmRingPageState();
+}
+
+class _AlarmRingPageState extends State<AlarmRingPage> {
+  bool _missing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    final AlarmItem a = widget.alarm;
+    if (!a.isMusic) return; // 內建音樂或手機鬧鈴：由通知負責發聲
+    final bool ok = await alarms.startMusic(a);
+    if (!ok && mounted) setState(() => _missing = true);
+  }
+
+  Future<void> _end(bool snooze) async {
+    await alarms.stopRinging(widget.alarm, snooze: snooze);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AlarmItem a = widget.alarm;
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: AppColors.base,
+        body: AuroraBackground(
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                children: <Widget>[
+                  const Spacer(),
+                  const Icon(Icons.alarm_rounded, color: AppColors.amber, size: 56),
+                  const SizedBox(height: 14),
+                  Text(
+                    _time(context, a.hour, a.minute),
+                    style: const TextStyle(
+                      color: AppColors.textHi,
+                      fontSize: 64,
+                      fontWeight: FontWeight.w200,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    alarms.sourceLabel(context, a.source),
+                    style: const TextStyle(color: AppColors.textMid, fontSize: 16),
+                  ),
+                  if (_missing)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Text(
+                        context.tr('alarm_missing'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.amber, fontSize: 13),
+                      ),
+                    ),
+                  const Spacer(),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () => _end(true),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        foregroundColor: AppColors.textHi,
+                      ),
+                      child: Text(context.tr('alarm_ring_snooze')),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => _end(false),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                      ),
+                      child: Text(
+                        context.tr('alarm_ring_stop'),
+                        style: const TextStyle(fontSize: 18),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

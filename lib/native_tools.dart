@@ -227,6 +227,104 @@ class NativeTools {
   }
 
   /// 移到系統垃圾桶（Android 11 以上；系統會跳出一個確認視窗）。
+  // ---------------------------------------------------------------
+  // 鬧鐘
+  // ---------------------------------------------------------------
+
+  /// 把全部鬧鐘交給原生排程。回傳 'exact'（準時）、'inexact'（沒有精準鬧鐘權限，可能晚一點）、
+  /// 'unsupported'（這個版本沒有原生功能）或 'error'。
+  Future<String> alarmSync(
+    List<Map<String, Object?>> items,
+    String title,
+    String text,
+  ) async {
+    if (!kNativeEnabled) return 'unsupported';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'alarmSync',
+        <String, Object?>{'items': items, 'title': title, 'text': text},
+      );
+      return raw is String ? raw : 'error';
+    } catch (_) {
+      return 'error';
+    }
+  }
+
+  /// 貪睡：[minutes] 分鐘後再響一次。
+  Future<bool> alarmSnooze(int id, int minutes) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'alarmSnooze',
+        <String, Object?>{'id': id, 'minutes': minutes},
+      );
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 剛剛響了、還沒處理的鬧鐘編號；沒有就是 -1。
+  Future<int> alarmFired() async {
+    if (!kNativeEnabled) return -1;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('alarmFired');
+      return raw is int ? raw : -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  /// 處理完了：清掉「剛剛響了」的記錄，並關掉通知的聲音。
+  Future<void> alarmClear() async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('alarmClear');
+    } catch (_) {
+      // 清不掉就算了。
+    }
+  }
+
+  /// 打開系統的「精準鬧鐘」權限頁（Android 12 以上）。
+  Future<bool> alarmSettings() async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('alarmSettings');
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // 錄音
+  // ---------------------------------------------------------------
+
+  /// 開始錄音。回傳 'ok'、'unsupported'（Android 10 以下）、'busy' 或 'error'。
+  Future<String> recStart(String name) async {
+    if (!kNativeEnabled) return 'unsupported';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'recStart',
+        <String, Object?>{'name': name},
+      );
+      return raw is String ? raw : 'error';
+    } catch (_) {
+      return 'error';
+    }
+  }
+
+  /// 停止錄音並存進音樂庫。回傳 'ok'、'short'（太短，沒有存）或 'error'。
+  Future<String> recStop() async {
+    if (!kNativeEnabled) return 'error';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('recStop');
+      return raw is String ? raw : 'error';
+    } catch (_) {
+      return 'error';
+    }
+  }
+
   Future<MediaOutcome> trash(List<int> ids) => _media('trash', ids);
 
   /// 從垃圾桶還原。

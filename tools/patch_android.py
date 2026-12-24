@@ -45,6 +45,10 @@ if VIDEO:
 if TOOLS:
     # 等化器／重低音要用（一般權限，安裝時自動給，不會跳出詢問）。
     WANTED_PERMISSIONS.append(("MODIFY_AUDIO_SETTINGS", ""))
+    # 鬧鐘（準時響、開機後重排、鎖定畫面時顯示）和錄音。
+    for _p in ("RECORD_AUDIO", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM",
+               "USE_FULL_SCREEN_INTENT", "RECEIVE_BOOT_COMPLETED", "VIBRATE"):
+        WANTED_PERMISSIONS.append((_p, ""))
 
 permissions = ""
 for _name, _extra in WANTED_PERMISSIONS:
@@ -109,6 +113,38 @@ def _register_lines(kotlin):
     return lines
 
 
+def _oncreate_kotlin():
+    """An alarm starts the app: show it over the lock screen and turn the screen on (Android 8.1+)."""
+    if not TOOLS:
+        return ""
+    return (
+        "    override fun onCreate(savedInstanceState: android.os.Bundle?) {\n"
+        "        super.onCreate(savedInstanceState)\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 27 &&\n"
+        '            intent?.getBooleanExtra("soundlight_alarm", false) == true) {\n'
+        "            setShowWhenLocked(true)\n"
+        "            setTurnScreenOn(true)\n"
+        "        }\n"
+        "    }\n\n"
+    )
+
+
+def _oncreate_java():
+    if not TOOLS:
+        return ""
+    return (
+        "    @Override\n"
+        "    protected void onCreate(android.os.Bundle savedInstanceState) {\n"
+        "        super.onCreate(savedInstanceState);\n"
+        "        if (android.os.Build.VERSION.SDK_INT >= 27 && getIntent() != null\n"
+        '                && getIntent().getBooleanExtra("soundlight_alarm", false)) {\n'
+        "            setShowWhenLocked(true);\n"
+        "            setTurnScreenOn(true);\n"
+        "        }\n"
+        "    }\n\n"
+    )
+
+
 main_pkg = None
 for f in root.glob("app/src/main/**/MainActivity.*"):
     src = f.read_text(encoding="utf-8")
@@ -123,6 +159,7 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
                 "import com.ryanheise.audioservice.AudioServiceActivity\n"
                 "import io.flutter.embedding.engine.FlutterEngine\n\n"
                 "class MainActivity : AudioServiceActivity() {\n"
+                + _oncreate_kotlin() +
                 "    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {\n"
                 "        super.configureFlutterEngine(flutterEngine)\n"
                 + body +
@@ -147,6 +184,7 @@ for f in root.glob("app/src/main/**/MainActivity.*"):
                 "import com.ryanheise.audioservice.AudioServiceActivity;\n"
                 "import io.flutter.embedding.engine.FlutterEngine;\n\n"
                 "public class MainActivity extends AudioServiceActivity {\n"
+                + _oncreate_java() +
                 "    @Override\n"
                 "    public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {\n"
                 "        super.configureFlutterEngine(flutterEngine);\n"
@@ -168,7 +206,8 @@ if VIDEO or TOOLS:
         raise SystemExit("MainActivity not found - cannot install the native helpers")
     java_dir = root / "app/src/main/java" / main_pkg.replace(".", "/")
     java_dir.mkdir(parents=True, exist_ok=True)
-    for _flag, _name in ((VIDEO, "MediaChannel"), (TOOLS, "ToolsChannel")):
+    for _flag, _name in ((VIDEO, "MediaChannel"), (TOOLS, "ToolsChannel"),
+                         (TOOLS, "AlarmReceiver"), (TOOLS, "BootReceiver")):
         if not _flag:
             continue
         tmpl = HERE / "android_native" / f"{_name}.java.tmpl"
@@ -177,6 +216,31 @@ if VIDEO or TOOLS:
             encoding="utf-8",
         )
         print("native helper installed:", java_dir / f"{_name}.java")
+
+if TOOLS and main_pkg:
+    # 鬧鐘用的 receiver 要寫進 AndroidManifest（用完整類別名稱）。
+    _m = manifest.read_text(encoding="utf-8")
+    if "AlarmReceiver" not in _m:
+        _recv = (
+            f'        <receiver android:name="{main_pkg}.AlarmReceiver" android:exported="false"/>\n'
+            f'        <receiver android:name="{main_pkg}.BootReceiver" android:exported="true">\n'
+            '            <intent-filter>\n'
+            '                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
+            '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
+            '            </intent-filter>\n'
+            '        </receiver>\n'
+        )
+        _m = _m.replace("</application>", _recv + "    </application>", 1)
+        manifest.write_text(_m, encoding="utf-8")
+        print("alarm receivers added to the manifest")
+    # 內建的早晨鈴聲（自己合成的原創音樂）放進 res/raw，通知可以直接用。
+    _tunes = HERE / "alarm_tunes"
+    if _tunes.is_dir():
+        _raw = root / "app/src/main/res/raw"
+        _raw.mkdir(parents=True, exist_ok=True)
+        for _f in sorted(_tunes.glob("*.ogg")):
+            shutil.copyfile(_f, _raw / _f.name)
+        print("alarm tunes installed:", len(list(_tunes.glob("*.ogg"))))
 
 # ---- App icon (own artwork; adaptive icon for Android 8+, plain PNG for older) ----
 icons = HERE / "icons"

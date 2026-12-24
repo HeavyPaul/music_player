@@ -1,0 +1,18 @@
+package __PACKAGE__;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.util.Log;
+
+/** After the phone restarts (or the app is updated) every alarm must be set again. */
+public final class BootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        try {
+            AlarmReceiver.scheduleAll(ctx);
+        } catch (Throwable t) {
+            Log.w("SoundlightAlarm", "reschedule after boot failed", t);
+        }
+    }
+}

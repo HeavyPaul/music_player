@@ -8,6 +8,8 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'account_page.dart';
+import 'alarm.dart';
+import 'alarm_ui.dart';
 import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -15,6 +17,7 @@ import 'i18n.dart';
 import 'list_pages.dart';
 import 'lyrics_service.dart';
 import 'player_page.dart';
+import 'record_ui.dart';
 import 'segment_ui.dart';
 import 'selection.dart';
 import 'settings_page.dart';
@@ -686,7 +689,7 @@ class PlaylistsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: app,
+      listenable: Listenable.merge(<Listenable>[app, alarms]),
       builder: (BuildContext context, Widget? child) {
         final Widget? gate = libraryGate(context);
         if (gate != null) return gate;
@@ -753,6 +756,30 @@ class PlaylistsTab extends StatelessWidget {
               subtitle: context.trn('n_clips', app.clips.length),
               onTap: () => openClips(context),
             ),
+            if (kNativeEnabled) ...<Widget>[
+              PlaylistRow(
+                cover: const IconCover(
+                  size: 62,
+                  icon: Icons.alarm_rounded,
+                  colors: <Color>[AppColors.amber, AppColors.orange],
+                  radius: 18,
+                ),
+                title: context.tr('alarm_title'),
+                subtitle: context.trn('alarm_count', alarms.items.length),
+                onTap: () => openAlarms(context),
+              ),
+              PlaylistRow(
+                cover: const IconCover(
+                  size: 62,
+                  icon: Icons.mic_rounded,
+                  colors: <Color>[AppColors.rose, AppColors.pink],
+                  radius: 18,
+                ),
+                title: context.tr('rec_title'),
+                subtitle: context.tr('rec_row_sub'),
+                onTap: () => openRecorder(context),
+              ),
+            ],
             if (kNativeEnabled)
               PlaylistRow(
                 cover: const IconCover(

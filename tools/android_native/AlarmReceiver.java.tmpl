@@ -1,0 +1,309 @@
+package __PACKAGE__;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+
+/**
+ * Soundlight alarms. The Dart side owns the alarm list and sends it here (alarmSync);
+ * this class remembers it, sets the Android alarms, and when one rings it shows a loud
+ * notification (full screen when allowed). The app then starts the music when it opens.
+ * Everything catches Throwable: an alarm problem must never crash the app.
+ */
+public final class AlarmReceiver extends BroadcastReceiver {
+    private static final String TAG = "SoundlightAlarm";
+    static final String PREFS = "soundlight_alarms";
+    /** One alarm per line: id|hour|minute|daysMask|on|tune  (daysMask: bit0 = Monday ... bit6 = Sunday, 0 = once; tune = name of a built-in sound, or empty). */
+    static final String KEY_LIST = "list";
+    static final String KEY_TITLE = "title";
+    static final String KEY_TEXT = "text";
+    static final String KEY_FIRED = "fired_id";
+    static final String KEY_FIRED_AT = "fired_at";
+    static final String CHANNEL = "soundlight_alarm";
+    static final int NOTIF_ID = 7777;
+    /** Snooze alarms use id + SNOOZE_BASE so they never touch the real alarm. */
+    static final int SNOOZE_BASE = 100000;
+    /** A ring nobody opened for this long is forgotten. */
+    static final long FIRED_MAX_MS = 30L * 60L * 1000L;
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        try {
+            int id = intent.getIntExtra("id", -1);
+            if (id < 0) {
+                return;
+            }
+            int real = id >= SNOOZE_BASE ? id - SNOOZE_BASE : id;
+            SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            sp.edit().putInt(KEY_FIRED, real).putLong(KEY_FIRED_AT, System.currentTimeMillis()).apply();
+            String tune = "";
+            for (Item it : readList(sp)) {
+                if (it.id == real) {
+                    tune = it.tune;
+                }
+            }
+            showNotification(ctx, sp, tune);
+            if (id < SNOOZE_BASE) {
+                afterFire(ctx, id);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "onReceive failed", t);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // list storage
+    // ---------------------------------------------------------------
+
+    static final class Item {
+        int id;
+        int hour;
+        int minute;
+        int days;
+        boolean on;
+        String tune = "";
+    }
+
+    static List<Item> readList(SharedPreferences sp) {
+        List<Item> out = new ArrayList<Item>();
+        String raw = sp.getString(KEY_LIST, "");
+        if (raw == null || raw.length() == 0) {
+            return out;
+        }
+        for (String line : raw.split("\n")) {
+            String[] p = line.split("\\|");
+            if (p.length < 5) {
+                continue;
+            }
+            try {
+                Item it = new Item();
+                it.id = Integer.parseInt(p[0]);
+                it.hour = Integer.parseInt(p[1]);
+                it.minute = Integer.parseInt(p[2]);
+                it.days = Integer.parseInt(p[3]);
+                it.on = "1".equals(p[4]);
+                if (p.length > 5) {
+                    it.tune = p[5].replaceAll("[^a-z0-9_]", "");
+                }
+                out.add(it);
+            } catch (NumberFormatException ignore) {
+                // skip a broken line
+            }
+        }
+        return out;
+    }
+
+    static void writeList(SharedPreferences sp, List<Item> list) {
+        StringBuilder sb = new StringBuilder();
+        for (Item it : list) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(it.id).append('|').append(it.hour).append('|').append(it.minute)
+                    .append('|').append(it.days).append('|').append(it.on ? "1" : "0")
+                    .append('|').append(it.tune);
+        }
+        sp.edit().putString(KEY_LIST, sb.toString()).apply();
+    }
+
+    // ---------------------------------------------------------------
+    // time maths
+    // ---------------------------------------------------------------
+
+    /** The next moment (ms) this alarm should ring after "now". */
+    static long nextTrigger(int hour, int minute, int days, long now) {
+        for (int add = 0; add <= 7; add++) {
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(now);
+            c.add(Calendar.DAY_OF_YEAR, add);
+            c.set(Calendar.HOUR_OF_DAY, hour);
+            c.set(Calendar.MINUTE, minute);
+            c.set(Calendar.SECOND, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            if (c.getTimeInMillis() <= now) {
+                continue;
+            }
+            int bit = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7; // Monday = 0 ... Sunday = 6
+            if (days == 0 || (days & (1 << bit)) != 0) {
+                return c.getTimeInMillis();
+            }
+        }
+        return now + 24L * 3600L * 1000L;
+    }
+
+    // ---------------------------------------------------------------
+    // scheduling
+    // ---------------------------------------------------------------
+
+    private static PendingIntent ringIntent(Context ctx, int id) {
+        Intent i = new Intent(ctx, AlarmReceiver.class);
+        i.putExtra("id", id);
+        i.setData(Uri.parse("soundlight://alarm/" + id));
+        return PendingIntent.getBroadcast(ctx, id, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static PendingIntent openIntent(Context ctx, boolean fromAlarm) {
+        Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (launch == null) {
+            return null;
+        }
+        if (fromAlarm) {
+            launch.putExtra("soundlight_alarm", true);
+        }
+        return PendingIntent.getActivity(ctx, fromAlarm ? 1 : 2, launch,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static boolean canExact(Context ctx) {
+        if (Build.VERSION.SDK_INT < 31) {
+            return true;
+        }
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    /** Sets one Android alarm. Returns true when it is an exact one. */
+    static boolean setAt(Context ctx, int id, long when) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) {
+            return false;
+        }
+        PendingIntent pi = ringIntent(ctx, id);
+        try {
+            if (canExact(ctx)) {
+                PendingIntent show = openIntent(ctx, false);
+                if (show == null) {
+                    show = pi;
+                }
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(when, show), pi);
+                return true;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "exact alarm refused, using an inexact one", t);
+        }
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+        } catch (Throwable t) {
+            Log.w(TAG, "setAndAllowWhileIdle failed", t);
+        }
+        return false;
+    }
+
+    static void cancel(Context ctx, int id) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) {
+            am.cancel(ringIntent(ctx, id));
+        }
+    }
+
+    /** Sets (or cancels) every alarm in the stored list. Returns true when all are exact. */
+    static boolean scheduleAll(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        boolean exact = true;
+        long now = System.currentTimeMillis();
+        for (Item it : readList(sp)) {
+            if (it.on) {
+                if (!setAt(ctx, it.id, nextTrigger(it.hour, it.minute, it.days, now))) {
+                    exact = false;
+                }
+            } else {
+                cancel(ctx, it.id);
+            }
+        }
+        return exact;
+    }
+
+    /** After a real alarm rang: a one-time alarm switches off, a repeating one is set again. */
+    private static void afterFire(Context ctx, int id) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        List<Item> list = readList(sp);
+        for (Item it : list) {
+            if (it.id != id) {
+                continue;
+            }
+            if (it.days == 0) {
+                it.on = false;
+            } else {
+                setAt(ctx, it.id, nextTrigger(it.hour, it.minute, it.days, System.currentTimeMillis() + 60000L));
+            }
+        }
+        writeList(sp, list);
+    }
+
+    // ---------------------------------------------------------------
+    // the ringing notification
+    // ---------------------------------------------------------------
+
+    static void showNotification(Context ctx, SharedPreferences sp, String tune) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            return;
+        }
+        String title = sp.getString(KEY_TITLE, "Alarm");
+        String text = sp.getString(KEY_TEXT, "");
+        Uri sound = null;
+        String channelId = CHANNEL;
+        if (tune != null && tune.length() > 0
+                && ctx.getResources().getIdentifier(tune, "raw", ctx.getPackageName()) != 0) {
+            sound = Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/" + tune);
+            channelId = CHANNEL + "_" + tune;
+        }
+        if (sound == null) {
+            sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        }
+        if (sound == null) {
+            sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        }
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(channelId, title, NotificationManager.IMPORTANCE_HIGH);
+            ch.setSound(sound, new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build());
+            ch.enableVibration(true);
+            nm.createNotificationChannel(ch);
+            b = new Notification.Builder(ctx, channelId);
+        } else {
+            b = new Notification.Builder(ctx);
+            b.setSound(sound);
+            b.setPriority(Notification.PRIORITY_MAX);
+        }
+        PendingIntent open = openIntent(ctx, true);
+        b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm);
+        b.setContentTitle(title);
+        b.setContentText(text);
+        b.setCategory(Notification.CATEGORY_ALARM);
+        b.setAutoCancel(true);
+        if (open != null) {
+            b.setContentIntent(open);
+            b.setFullScreenIntent(open, true);
+        }
+        Notification n = b.build();
+        n.flags |= Notification.FLAG_INSISTENT;
+        nm.notify(NOTIF_ID, n);
+    }
+
+    static void clearNotification(Context ctx) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.cancel(NOTIF_ID);
+        }
+    }
+}

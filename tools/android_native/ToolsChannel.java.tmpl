@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.SharedPreferences;
+import android.media.MediaRecorder;
+import android.os.ParcelFileDescriptor;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
@@ -69,6 +73,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private long pendingAt;
     /** The backup text waiting for the user to pick where to save it. */
     private byte[] pendingBytes;
+
+    private MediaRecorder recorder;
+    private ParcelFileDescriptor recPfd;
+    private Uri recUri;
 
     private Equalizer eq;
     private BassBoost bass;
@@ -168,6 +176,30 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("openUrl".equals(method)) {
                 String url = call.argument("url");
                 result.success(Boolean.valueOf(openUrl(url)));
+            } else if ("alarmSync".equals(method)) {
+                List<?> items = call.argument("items");
+                String title = call.argument("title");
+                String text = call.argument("text");
+                result.success(alarmSync(items, title, text));
+            } else if ("alarmSnooze".equals(method)) {
+                Integer aid = call.argument("id");
+                Integer mins = call.argument("minutes");
+                result.success(Boolean.valueOf(alarmSnooze(aid == null ? -1 : aid.intValue(),
+                        mins == null ? 10 : mins.intValue())));
+            } else if ("alarmFired".equals(method)) {
+                result.success(Integer.valueOf(alarmFired()));
+            } else if ("alarmClear".equals(method)) {
+                alarmClear();
+                result.success(Boolean.TRUE);
+            } else if ("alarmSettings".equals(method)) {
+                result.success(Boolean.valueOf(alarmSettings()));
+            } else if ("recStart".equals(method)) {
+                String name = call.argument("name");
+                result.success(recStart(name));
+            } else if ("recStop".equals(method)) {
+                result.success(recStop());
+            } else if ("recActive".equals(method)) {
+                result.success(Boolean.valueOf(recorder != null));
             } else if ("saveFile".equals(method)) {
                 String name = call.argument("name");
                 String text = call.argument("text");
@@ -533,6 +565,233 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             return false;
         }
     }
+
+    // ---------------------------------------------------------------
+    // alarms (the real work is in AlarmReceiver)
+    // ---------------------------------------------------------------
+
+    private SharedPreferences alarmPrefs() {
+        return appContext.getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Stores the whole alarm list and sets the Android alarms. Returns "exact", "inexact" or "error". */
+    private String alarmSync(List<?> items, String title, String text) {
+        if (appContext == null) {
+            return "error";
+        }
+        try {
+            SharedPreferences sp = alarmPrefs();
+            List<AlarmReceiver.Item> old = AlarmReceiver.readList(sp);
+            List<AlarmReceiver.Item> fresh = new ArrayList<AlarmReceiver.Item>();
+            if (items != null) {
+                for (Object o : items) {
+                    if (!(o instanceof Map)) {
+                        continue;
+                    }
+                    Map<?, ?> m = (Map<?, ?>) o;
+                    AlarmReceiver.Item it = new AlarmReceiver.Item();
+                    it.id = ((Number) m.get("id")).intValue();
+                    it.hour = ((Number) m.get("hour")).intValue();
+                    it.minute = ((Number) m.get("minute")).intValue();
+                    it.days = ((Number) m.get("days")).intValue();
+                    it.on = Boolean.TRUE.equals(m.get("on"));
+                    Object tune = m.get("tune");
+                    it.tune = tune == null ? "" : String.valueOf(tune).replaceAll("[^a-z0-9_]", "");
+                    fresh.add(it);
+                }
+            }
+            // an alarm that is no longer in the list must not ring any more
+            for (AlarmReceiver.Item o : old) {
+                AlarmReceiver.cancel(appContext, o.id);
+                AlarmReceiver.cancel(appContext, o.id + AlarmReceiver.SNOOZE_BASE);
+            }
+            AlarmReceiver.writeList(sp, fresh);
+            sp.edit()
+                    .putString(AlarmReceiver.KEY_TITLE, title == null ? "Alarm" : title)
+                    .putString(AlarmReceiver.KEY_TEXT, text == null ? "" : text)
+                    .apply();
+            return AlarmReceiver.scheduleAll(appContext) ? "exact" : "inexact";
+        } catch (Throwable t) {
+            Log.w(TAG, "alarmSync failed", t);
+            return "error";
+        }
+    }
+
+    private boolean alarmSnooze(int id, int minutes) {
+        if (appContext == null || id < 0) {
+            return false;
+        }
+        try {
+            long when = System.currentTimeMillis() + Math.max(1, minutes) * 60000L;
+            AlarmReceiver.clearNotification(appContext);
+            AlarmReceiver.setAt(appContext, id + AlarmReceiver.SNOOZE_BASE, when);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "alarmSnooze failed", t);
+            return false;
+        }
+    }
+
+    /** The id of an alarm that rang and was not handled yet, or -1. It stays until alarmClear. */
+    private int alarmFired() {
+        if (appContext == null) {
+            return -1;
+        }
+        try {
+            SharedPreferences sp = alarmPrefs();
+            int id = sp.getInt(AlarmReceiver.KEY_FIRED, -1);
+            long at = sp.getLong(AlarmReceiver.KEY_FIRED_AT, 0L);
+            if (id < 0 || System.currentTimeMillis() - at > AlarmReceiver.FIRED_MAX_MS) {
+                return -1;
+            }
+            return id;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private void alarmClear() {
+        if (appContext == null) {
+            return;
+        }
+        try {
+            alarmPrefs().edit().remove(AlarmReceiver.KEY_FIRED).remove(AlarmReceiver.KEY_FIRED_AT).apply();
+            AlarmReceiver.clearNotification(appContext);
+        } catch (Throwable t) {
+            Log.w(TAG, "alarmClear failed", t);
+        }
+    }
+
+    /** Opens the system page where the user allows exact alarms (Android 12+). */
+    private boolean alarmSettings() {
+        Context ctx = activity != null ? activity : appContext;
+        if (ctx == null || Build.VERSION.SDK_INT < 31) {
+            return false;
+        }
+        try {
+            Intent i = new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM",
+                    Uri.parse("package:" + ctx.getPackageName()));
+            if (!(ctx instanceof Activity)) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(i);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "alarmSettings failed", t);
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // recording (Android 10+: saved straight into Music/Soundlight)
+    // ---------------------------------------------------------------
+
+    /** Returns "ok", "unsupported", "busy" or "error". The microphone permission is asked on the Dart side. */
+    private String recStart(String name) {
+        if (Build.VERSION.SDK_INT < 29) {
+            return "unsupported";
+        }
+        if (recorder != null) {
+            return "busy";
+        }
+        if (appContext == null) {
+            return "error";
+        }
+        Uri uri = null;
+        ParcelFileDescriptor pfd = null;
+        MediaRecorder r = null;
+        try {
+            String base = (name == null || name.length() == 0) ? "Recording" : name;
+            ContentResolver cr = appContext.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, base + ".m4a");
+            v.put(MediaStore.MediaColumns.TITLE, base);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Soundlight");
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = cr.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) {
+                return "error";
+            }
+            pfd = cr.openFileDescriptor(uri, "w");
+            if (pfd == null) {
+                cr.delete(uri, null, null);
+                return "error";
+            }
+            r = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(appContext) : new MediaRecorder();
+            r.setAudioSource(MediaRecorder.AudioSource.MIC);
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            r.setAudioSamplingRate(44100);
+            r.setAudioEncodingBitRate(128000);
+            r.setOutputFile(pfd.getFileDescriptor());
+            r.prepare();
+            r.start();
+            recorder = r;
+            recPfd = pfd;
+            recUri = uri;
+            return "ok";
+        } catch (Throwable t) {
+            Log.w(TAG, "recStart failed", t);
+            try {
+                if (r != null) {
+                    r.release();
+                }
+            } catch (Throwable ignore) {
+                // already released
+            }
+            closeQuietly(pfd);
+            try {
+                if (uri != null) {
+                    appContext.getContentResolver().delete(uri, null, null);
+                }
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+            return "error";
+        }
+    }
+
+    /** Stops the recording and makes it visible in the music library. Returns "ok", "short" or "error". */
+    private String recStop() {
+        MediaRecorder r = recorder;
+        ParcelFileDescriptor pfd = recPfd;
+        Uri uri = recUri;
+        recorder = null;
+        recPfd = null;
+        recUri = null;
+        if (r == null) {
+            return "error";
+        }
+        String outcome = "ok";
+        try {
+            r.stop();
+        } catch (Throwable t) {
+            // stop() throws when the recording was too short to contain anything
+            outcome = "short";
+        }
+        try {
+            r.release();
+        } catch (Throwable ignore) {
+            // already released
+        }
+        closeQuietly(pfd);
+        try {
+            ContentResolver cr = appContext.getContentResolver();
+            if ("ok".equals(outcome)) {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                cr.update(uri, v, null, null);
+            } else if (uri != null) {
+                cr.delete(uri, null, null);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "recStop finish failed", t);
+            return "error";
+        }
+        return outcome;
+    }
+
 
     // ---------------------------------------------------------------
     // trash / restore / delete forever (Android 11+: the system asks the user)
