@@ -144,8 +144,22 @@ class VideoLibrary extends ChangeNotifier {
     return out;
   }
 
+  bool _again = false;
+
+  /// 讀影片清單。正在讀的時候又有人要讀（例如剛合併好一支新影片），不會被丟掉：這一輪結束後再讀一次。
   Future<void> load({bool silent = false}) async {
-    if (loading) return;
+    if (loading) {
+      _again = true;
+      return;
+    }
+    await _loadOnce(silent);
+    while (_again) {
+      _again = false;
+      await _loadOnce(true);
+    }
+  }
+
+  Future<void> _loadOnce(bool silent) async {
     loading = true;
     if (!silent) {
       denied = false;

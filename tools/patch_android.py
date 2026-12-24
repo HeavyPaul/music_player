@@ -42,6 +42,9 @@ WANTED_PERMISSIONS = [
 ]
 if VIDEO:
     WANTED_PERMISSIONS.append(("READ_MEDIA_VIDEO", ""))
+    # Android 14+: "Select photos and videos" (partial access). Without this line the app cannot tell a partial grant
+    # from a full one, so the "some videos are hidden" banner could never appear.
+    WANTED_PERMISSIONS.append(("READ_MEDIA_VISUAL_USER_SELECTED", ""))
 if TOOLS:
     # 等化器／重低音要用（一般權限，安裝時自動給，不會跳出詢問）。
     WANTED_PERMISSIONS.append(("MODIFY_AUDIO_SETTINGS", ""))

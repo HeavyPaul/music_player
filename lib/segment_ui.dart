@@ -116,23 +116,36 @@ Future<void> _saveClipSong({
   required String title,
   String? clipId,
 }) async {
-  final int made = await nativeTools.exportClip(
-    songId: songId,
-    startMs: startMs,
-    endMs: endMs,
-    title: title,
-    clipId: clipId,
-    asSong: true,
-    jobRun: trNow('clip_exporting'),
-    jobOk: trNow('clip_song_saved'),
-    jobFail: trNow('clip_export_failed'),
-  );
-  final bool ok = made > 0;
-  if (ok) {
-    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「My Clips」歌單。
-    await app.loadLibrary(silent: true);
-    final SongModel? fresh = app.songById(made);
-    if (fresh != null) app.addToCutsPlaylist(fresh);
+  // 在「New Clips」歌單最上面顯示處理中的進度列，直到新歌放進歌單。
+  final BgJob job = BgJobs.instance.start(BgJobKind.song, trNow('clip_exporting'));
+  app.cutsPlaylist(); // 歌單先建好，使用者才點得進去看進度
+  bool ok = false;
+  try {
+    final int made = await nativeTools.exportClip(
+      songId: songId,
+      startMs: startMs,
+      endMs: endMs,
+      title: title,
+      clipId: clipId,
+      asSong: true,
+      jobRun: job.label,
+      jobOk: trNow('clip_song_saved'),
+      jobFail: trNow('clip_export_failed'),
+      jobKey: job.id,
+    );
+    ok = made > 0;
+    if (ok) {
+      try {
+        // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「New Clips」歌單。
+        await app.loadLibrary(silent: true);
+        final SongModel? fresh = app.songById(made);
+        if (fresh != null) app.addToCutsPlaylist(fresh);
+      } catch (_) {
+        // 畫面已經不在了也沒關係：新歌已經存好，下次打開 App 就會在音樂庫裡。
+      }
+    }
+  } finally {
+    BgJobs.instance.finish(job);
   }
   bgToast(trNow(ok ? 'clip_song_saved' : 'clip_export_failed'));
 }

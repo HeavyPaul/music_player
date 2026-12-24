@@ -1,4 +1,4 @@
-// 這個檔案管「合併歌曲」：把多選的幾首歌，依畫面上的順序合成一首新歌（存在 Music/Soundlight Clips）。
+// 這個檔案管「合併歌曲」：把多選的幾首歌，依畫面上的順序合成一首新歌（存在 Music/My Clip&Merge）。
 // 原本的歌不會被改動。合併要把每首歌解開再重新壓成一個檔，所以會花一點時間。
 
 import 'dart:async';
@@ -13,7 +13,6 @@ import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
-import 'theme.dart';
 
 /// 一次最多合併幾首、合起來最長幾分鐘（太長會等很久，也比較容易失敗）。
 const int kMergeMaxSongs = 12;
@@ -73,16 +72,32 @@ Future<bool> mergeSongsFlow(BuildContext context, List<SongModel> list) async {
 }
 
 Future<void> _mergeInBackground(List<int> ids, String name, String running) async {
-  final int made = await nativeTools.mergeSongs(
-    songIds: ids,
-    title: name,
-    jobRun: running,
-    jobOk: trNow('merge_saved'),
-    jobFail: trNow('merge_failed'),
-  );
-  if (made > 0) {
-    // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首。
-    await app.loadLibrary(silent: true);
+  // 在「New Clips」歌單最上面顯示處理中的進度列，直到新歌放進歌單。
+  final BgJob job = BgJobs.instance.start(BgJobKind.song, running);
+  app.cutsPlaylist(); // 歌單先建好，使用者才點得進去看進度
+  bool ok = false;
+  try {
+    final int made = await nativeTools.mergeSongs(
+      songIds: ids,
+      title: name,
+      jobRun: running,
+      jobOk: trNow('merge_saved'),
+      jobFail: trNow('merge_failed'),
+      jobKey: job.id,
+    );
+    ok = made > 0;
+    if (ok) {
+      try {
+        // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「New Clips」歌單。
+        await app.loadLibrary(silent: true);
+        final SongModel? fresh = app.songById(made);
+        if (fresh != null) app.addToCutsPlaylist(fresh);
+      } catch (_) {
+        // 畫面已經不在了也沒關係：新歌已經存好，下次打開 App 就會在音樂庫裡。
+      }
+    }
+  } finally {
+    BgJobs.instance.finish(job);
   }
-  bgToast(trNow(made > 0 ? 'merge_saved' : 'merge_failed'));
+  bgToast(trNow(ok ? 'merge_saved' : 'merge_failed'));
 }

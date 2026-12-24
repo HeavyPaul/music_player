@@ -402,9 +402,11 @@ public final class AlarmReceiver extends BroadcastReceiver {
         }
         PendingIntent pi = ringIntent(ctx, id);
         try {
-            // setAlarmClock needs no special permission (it is the call clock apps use), rings on the dot even in
-            // Doze, and lets the receiver start the ringing service. The old "canScheduleExactAlarms" check
-            // wrongly pushed every alarm to the inexact path on Android 14+, which made it late and silent.
+            // setAlarmClock (the call clock apps use) rings on the dot even in Doze and lets the receiver start the
+            // ringing service. Older Android needs no permission for it, but Android 17 refuses it without
+            // USE_EXACT_ALARM / SCHEDULE_EXACT_ALARM (both are in the manifest, see the alarm log "EXACT ALARM REFUSED").
+            // Do not bring back a canScheduleExactAlarms() pre-check: on Android 14+ it wrongly pushed every alarm
+            // to the inexact path, which made it late and silent.
             PendingIntent show = openIntent(ctx, false);
             if (show == null) {
                 show = pi;

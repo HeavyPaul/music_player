@@ -531,6 +531,23 @@ class NativeTools {
     }
   }
 
+  /// 背景工作各自做到幾 %（0 到 99）：工作代號 → 百分比。原生端還沒回報的是 -1。
+  Future<Map<String, int>> jobProgress() async {
+    if (!kNativeEnabled) return <String, int>{};
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('jobProgress');
+      final Map<String, int> out = <String, int>{};
+      if (raw is Map) {
+        raw.forEach((Object? k, Object? v) {
+          if (k is String && v is num) out[k] = v.toInt();
+        });
+      }
+      return out;
+    } catch (_) {
+      return <String, int>{};
+    }
+  }
+
   /// 把歌的一段（[startMs] 到 [endMs]）存成 .m4a，並打開分享選單。
   /// 回傳：0 = 失敗，1 = 已打開分享，大於 1 = 新歌曲的編號（asSong）。
   Future<int> exportClip({
@@ -543,6 +560,7 @@ class NativeTools {
     String? jobRun,
     String? jobOk,
     String? jobFail,
+    String? jobKey,
   }) async {
     if (!kNativeEnabled) return 0;
     try {
@@ -550,6 +568,7 @@ class NativeTools {
         'jobRun': jobRun,
         'jobOk': jobOk,
         'jobFail': jobFail,
+        'jobKey': jobKey,
         'asSong': asSong,
         'songId': songId,
         'startMs': startMs,
@@ -564,13 +583,14 @@ class NativeTools {
     }
   }
 
-  /// 把幾首歌（依照給的順序）合成一首新歌，存在 Music/Soundlight Clips。回傳新歌的編號，失敗是 0。
+  /// 把幾首歌（依照給的順序）合成一首新歌，存在 Music/My Clip&Merge。回傳新歌的編號，失敗是 0。
   Future<int> mergeSongs({
     required List<int> songIds,
     required String title,
     String? jobRun,
     String? jobOk,
     String? jobFail,
+    String? jobKey,
   }) async {
     if (!kNativeEnabled) return 0;
     try {
@@ -578,6 +598,7 @@ class NativeTools {
         'jobRun': jobRun,
         'jobOk': jobOk,
         'jobFail': jobFail,
+        'jobKey': jobKey,
         'songIds': songIds,
         'title': title,
       });
@@ -595,6 +616,7 @@ class NativeTools {
     String? jobRun,
     String? jobOk,
     String? jobFail,
+    String? jobKey,
   }) async {
     if (!kNativeEnabled) return false;
     try {
@@ -602,6 +624,7 @@ class NativeTools {
         'jobRun': jobRun,
         'jobOk': jobOk,
         'jobFail': jobFail,
+        'jobKey': jobKey,
         'videoIds': videoIds,
         'title': title,
       });
@@ -620,6 +643,7 @@ class NativeTools {
     String? jobRun,
     String? jobOk,
     String? jobFail,
+    String? jobKey,
   }) async {
     if (!kNativeEnabled) return false;
     try {
@@ -627,6 +651,7 @@ class NativeTools {
         'jobRun': jobRun,
         'jobOk': jobOk,
         'jobFail': jobFail,
+        'jobKey': jobKey,
         'videoId': videoId,
         'startMs': startMs,
         'endMs': endMs,

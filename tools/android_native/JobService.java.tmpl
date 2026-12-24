@@ -10,15 +10,23 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.util.Log;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
- * Keeps the app alive while a long job (merge songs, cut a video, save a clip) runs, shows one "working" note,
- * and leaves a "finished" note when the job is done. The jobs themselves run on their own threads in ToolsChannel;
- * this service only holds the process (so the phone does not stop the job when the user leaves the app) and talks
- * to the user. All counting is done under one lock, and the service decides by itself when to stop: it counts the
- * running jobs every time it is started, so an "end" that arrives early or late can never leave it running forever
- * or stop it while a job is still going.
+ * Keeps the app alive while a long job (merge songs / videos, cut a video, save a clip) runs, shows one "working"
+ * note with a progress bar, and leaves a "finished" note when the job is done. The jobs themselves run on their
+ * own threads in ToolsChannel; this service only holds the process (so the phone does not stop the job when the
+ * user leaves the app) and talks to the user.
+ *
+ * All counting is done under one lock and the service decides by itself when to stop: it counts the running jobs
+ * every time it is started, so an "end" that arrives early or late can never leave it running for ever, or stop it
+ * while a job is still going. Every start of the service calls startForeground first (Android crashes the app when
+ * startForegroundService() is not followed by it within a few seconds).
  */
 public class JobService extends Service {
     private static final String TAG = "SoundlightJob";
@@ -29,8 +37,18 @@ public class JobService extends Service {
 
     private static final Object LOCK = new Object();
     private static int running = 0;
-    private static String lastText = "";
     private static int doneSeq = 0;
+    /** True while the service is in the foreground with its note (only then may the note be updated). */
+    private static boolean foregroundOn = false;
+    private static long noteAt = 0L;
+    /** Percent done (0-99) of every running job, by the key the app gave it; -1 = not known yet. */
+    private static final HashMap<String, Integer> PCT = new HashMap<String, Integer>();
+    /** What every running job is doing, oldest first; the note shows the newest one. */
+    private static final LinkedHashMap<String, String> TEXT = new LinkedHashMap<String, String>();
+    private static final ThreadLocal<String> HERE = new ThreadLocal<String>();
+    /** A foreground service alone does not keep the CPU awake: with the screen off a long merge could stall. Lets go by itself after 25 minutes. */
+    private static PowerManager.WakeLock awake;
+    private static final long AWAKE_MS = 25L * 60L * 1000L;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -42,27 +60,141 @@ public class JobService extends Service {
     // ---------------------------------------------------------------
 
     /** A job starts. Never throws: without the service the job still runs, it is just less protected. */
-    static void begin(Context ctx, String text) {
+    static void begin(Context ctx, String key, String text) {
+        int now;
         synchronized (LOCK) {
             running++;
-            lastText = text == null ? "" : text;
+            now = running;
+            String k = key == null ? "n" + System.nanoTime() : key;
+            TEXT.put(k, text == null ? "" : text);
+            PCT.put(k, Integer.valueOf(-1));
+            holdAwakeLocked(ctx);
         }
-        AlarmReceiver.alog(ctx, "job begin (running=" + running + ")");
+        AlarmReceiver.alog(ctx, "job begin (running=" + now + ")");
         poke(ctx, true);
     }
 
+    /** The job thread says which job it works for, so progressHere() knows where to put the percent. */
+    static void bindThread(String key) {
+        HERE.set(key);
+    }
+
     /** A job is over: the "working" note goes (when it was the last) and a "finished" note appears. */
-    static void end(Context ctx, boolean ok, String text) {
+    static void end(Context ctx, String key, boolean ok, String text) {
+        boolean last;
+        int left;
         synchronized (LOCK) {
             running = Math.max(0, running - 1);
+            left = running;
+            last = running == 0;
+            if (key != null) {
+                PCT.remove(key);
+                TEXT.remove(key);
+            }
+            if (last) {
+                PCT.clear();
+                TEXT.clear();
+                letGoLocked();
+            }
         }
-        AlarmReceiver.alog(ctx, "job end ok=" + ok + " (running=" + running + ")");
+        HERE.remove();
+        AlarmReceiver.alog(ctx, "job end ok=" + ok + " (running=" + left + ")");
         try {
             postDone(ctx, text == null ? "" : text);
         } catch (Throwable t) {
             Log.w(TAG, "finished note failed", t);
         }
         poke(ctx, false);
+        if (last) {
+            // belt and braces: if the service never got into the foreground, no "working" note may stay behind
+            try {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.cancel(RUN_ID);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "cancel failed", t);
+            }
+        }
+    }
+
+    /** Percent of the job this thread works for (0-99). Cheap to call very often. */
+    static void progressHere(Context ctx, int pct) {
+        String key = HERE.get();
+        if (key == null) {
+            return;
+        }
+        int p = Math.max(0, Math.min(99, pct));
+        boolean post = false;
+        String text = "";
+        synchronized (LOCK) {
+            Integer old = PCT.get(key);
+            if (old == null || old.intValue() == p) {
+                return;
+            }
+            PCT.put(key, Integer.valueOf(p));
+            long now = System.currentTimeMillis();
+            // the shared note can only show one job: update it when exactly one job runs, and not too often
+            if (foregroundOn && running == 1 && now - noteAt >= 700L) {
+                noteAt = now;
+                post = true;
+                text = label();
+            }
+        }
+        if (post) {
+            try {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(RUN_ID, build(ctx, CH_RUN, text, true, p));
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "progress note failed", t);
+            }
+        }
+    }
+
+    /** Call with LOCK held. */
+    private static void holdAwakeLocked(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm == null) {
+                return;
+            }
+            if (awake == null) {
+                awake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "soundlight:job");
+                awake.setReferenceCounted(false);
+            }
+            awake.acquire(AWAKE_MS);
+        } catch (Throwable t) {
+            Log.w(TAG, "could not keep the phone awake", t);
+        }
+    }
+
+    /** Call with LOCK held. */
+    private static void letGoLocked() {
+        try {
+            if (awake != null && awake.isHeld()) {
+                awake.release();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "could not release the wake lock", t);
+        }
+    }
+
+    /** The text of the newest running job. Call it with LOCK held. */
+    private static String label() {
+        String t = "";
+        for (String v : TEXT.values()) {
+            t = v;
+        }
+        return t;
+    }
+
+    /** The percent of every running job (for the app to show). */
+    static Map<String, Integer> progressCopy() {
+        synchronized (LOCK) {
+            return new HashMap<String, Integer>(PCT);
+        }
     }
 
     private static void poke(Context ctx, boolean foreground) {
@@ -103,7 +235,7 @@ public class JobService extends Service {
         return PendingIntent.getActivity(ctx, 3, launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static Notification build(Context ctx, String channel, String text, boolean ongoing) {
+    private static Notification build(Context ctx, String channel, String text, boolean ongoing, int pct) {
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             b = new Notification.Builder(ctx, channel);
@@ -120,7 +252,11 @@ public class JobService extends Service {
             b.setContentIntent(open);
         }
         if (ongoing) {
-            b.setProgress(0, 0, true);
+            if (pct >= 0) {
+                b.setProgress(100, pct, false);
+            } else {
+                b.setProgress(0, 0, true);
+            }
         }
         return b.build();
     }
@@ -135,7 +271,7 @@ public class JobService extends Service {
         synchronized (LOCK) {
             slot = doneSeq++ % 20;
         }
-        nm.notify(DONE_BASE + slot, build(ctx, CH_DONE, text, false));
+        nm.notify(DONE_BASE + slot, build(ctx, CH_DONE, text, false, -1));
     }
 
     // ---------------------------------------------------------------
@@ -146,24 +282,56 @@ public class JobService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String text;
         boolean keep;
+        int pct = -1;
         synchronized (LOCK) {
             keep = running > 0;
-            text = lastText;
+            text = label();
+            if (running == 1) {
+                for (Integer v : PCT.values()) {
+                    pct = v.intValue();
+                }
+            }
         }
+        Notification n = null;
         try {
             makeChannels(this);
-            Notification n = build(this, CH_RUN, text, true);
-            // Android demands this right away after startForegroundService(), even when there is nothing left to do
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(RUN_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-            } else {
-                startForeground(RUN_ID, n);
+            n = build(this, CH_RUN, text, true, pct);
+        } catch (Throwable t) {
+            Log.w(TAG, "note could not be built, using a plain one", t);
+            AlarmReceiver.alog(this, "job note could not be built: " + t);
+        }
+        if (n == null) {
+            try {
+                Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                        ? new Notification.Builder(this, CH_RUN) : new Notification.Builder(this);
+                b.setSmallIcon(android.R.drawable.stat_sys_download_done);
+                b.setContentTitle("Soundlight");
+                n = b.build();
+            } catch (Throwable t) {
+                Log.w(TAG, "plain note failed too", t);
+            }
+        }
+        boolean fg = false;
+        try {
+            if (n != null) {
+                // Android demands this right away after startForegroundService(), even when there is nothing left to do
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startForeground(RUN_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                } else {
+                    startForeground(RUN_ID, n);
+                }
+                fg = true;
             }
         } catch (Throwable t) {
             Log.w(TAG, "could not go foreground", t);
             AlarmReceiver.alog(this, "job service could not go foreground: " + t);
         }
-        if (!keep) {
+        synchronized (LOCK) {
+            foregroundOn = fg && keep;
+        }
+        if (!keep || !fg) {
+            // nothing left to do, or the phone does not let us be a foreground service: stopping at once is the only
+            // way not to be killed for a missing startForeground()
             try {
                 stopForeground(true);
             } catch (Throwable t) {
@@ -172,5 +340,13 @@ public class JobService extends Service {
             stopSelf();
         }
         return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        synchronized (LOCK) {
+            foregroundOn = false;
+        }
+        super.onDestroy();
     }
 }

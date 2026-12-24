@@ -304,18 +304,29 @@ class _VideoCutSheetState extends State<_VideoCutSheet> {
 }
 
 Future<void> _cutInBackground(int videoId, int startMs, int endMs, String name) async {
-  final bool ok = await nativeTools.cutVideo(
-    videoId: videoId,
-    startMs: startMs,
-    endMs: endMs,
-    title: name,
-    jobRun: trNow('vcut_working'),
-    jobOk: trNow('vcut_saved'),
-    jobFail: trNow('vcut_failed'),
-  );
-  if (ok) {
-    // 新的影片進了手機的影片庫：重新讀一次，清單就會多一支。
-    await videos.load(silent: true);
+  final BgJob job = BgJobs.instance.start(BgJobKind.video, trNow('vcut_working'));
+  bool ok = false;
+  try {
+    ok = await nativeTools.cutVideo(
+      videoId: videoId,
+      startMs: startMs,
+      endMs: endMs,
+      title: name,
+      jobRun: job.label,
+      jobOk: trNow('vcut_saved'),
+      jobFail: trNow('vcut_failed'),
+      jobKey: job.id,
+    );
+    if (ok) {
+      try {
+        // 新的影片進了手機的影片庫：重新讀一次，清單就會多一支。
+        await videos.load(silent: true);
+      } catch (_) {
+        // 畫面已經不在了也沒關係：影片已經存好。
+      }
+    }
+  } finally {
+    BgJobs.instance.finish(job);
   }
   bgToast(trNow(ok ? 'vcut_saved' : 'vcut_failed'));
 }

@@ -352,6 +352,7 @@ class AppController extends ChangeNotifier {
             }
           }
         }
+        _renameLegacyCuts();
       }
 
       final String? cl = p.getString('clips');
@@ -693,9 +694,11 @@ class AppController extends ChangeNotifier {
     }
     try {
       // Android 13 以上用「音樂和音訊」權限，舊版本用儲存空間權限。
-      PermissionStatus status = await Permission.audio.request();
+      // 背景重新整理（silent）只看目前的狀態，不跳出詢問（App 的畫面可能已經不在了）。
+      PermissionStatus status =
+          silent ? await Permission.audio.status : await Permission.audio.request();
       if (!status.isGranted) {
-        status = await Permission.storage.request();
+        status = silent ? await Permission.storage.status : await Permission.storage.request();
       }
       if (!status.isGranted) {
         loading = false;
@@ -961,31 +964,47 @@ class AppController extends ChangeNotifier {
     return p;
   }
 
-  /// 剪出來的新歌自動放進的歌單。名字固定（不跟著語言變），換語言才不會多出新歌單。
-  static const String kCutsPlaylistName = 'My Clips';
+  /// 剪出來、合併出來的新歌自動放進的歌單。名字固定（不跟著語言變），換語言才不會多出新歌單。
+  static const String kCutsPlaylistName = 'New Clips';
 
-  /// 舊版本用過的名字（英文「My cuts」和各語言的翻譯）：找歌單時一起認，已經建好的歌單才會接回來。
+  /// 舊版本用過的名字（「My Clips」、英文「My cuts」和各語言的翻譯）：認得它們，已經建好的歌單才會接回來並改成新名字。
   static const List<String> _oldCutsNames = <String>[
-    'My cuts', 'Meine Schnitte', 'Mis recortes', 'Mes extraits', 'Potongan saya', 'マイカット',
+    'My Clips', 'My cuts', 'Meine Schnitte', 'Mis recortes', 'Mes extraits', 'Potongan saya', 'マイカット',
     '내 컷', 'Meus cortes', 'Мои нарезки', '我的剪辑', '我的剪輯',
   ];
 
-  /// 剪出來的新歌，自動放進一個專屬歌單（沒有就先建立）。
-  void addToCutsPlaylist(SongModel s) {
-    UserPlaylist? target;
+  /// 啟動時：如果還沒有「New Clips」，就把第一個舊名字的歌單改成它。不合併、不刪除任何歌單。
+  void _renameLegacyCuts() {
     for (final UserPlaylist p in playlists) {
-      if (p.name == kCutsPlaylistName) target = p;
+      if (p.name == kCutsPlaylistName) return;
     }
-    if (target == null) {
-      for (final UserPlaylist p in playlists) {
-        if (_oldCutsNames.contains(p.name)) {
-          target = p;
-          p.name = kCutsPlaylistName;
-        }
+    for (final UserPlaylist p in playlists) {
+      if (_oldCutsNames.contains(p.name)) {
+        // 這裡只改記憶體裡的名字：啟動讀檔還沒讀完，不能在這時存檔（會把還沒讀進來的東西存成空的）。
+        // 下一次任何存檔都會一起存下新名字；沒存到的話，下次啟動再改一次就好。
+        p.name = kCutsPlaylistName;
+        return;
       }
     }
-    target ??= createPlaylist(kCutsPlaylistName);
-    addSongsToPlaylist(target, <SongModel>[s]);
+  }
+
+  /// 放新歌的歌單：已經有就用它，只有舊名字就改名後用它，都沒有就建立一個。
+  UserPlaylist cutsPlaylist() {
+    for (final UserPlaylist p in playlists) {
+      if (p.name == kCutsPlaylistName) return p;
+    }
+    for (final UserPlaylist p in playlists) {
+      if (_oldCutsNames.contains(p.name)) {
+        renamePlaylist(p, kCutsPlaylistName);
+        return p;
+      }
+    }
+    return createPlaylist(kCutsPlaylistName);
+  }
+
+  /// 剪出來、合併出來的新歌，自動放進專屬歌單。
+  void addToCutsPlaylist(SongModel s) {
+    addSongsToPlaylist(cutsPlaylist(), <SongModel>[s]);
   }
 
   void renamePlaylist(UserPlaylist p, String name) {

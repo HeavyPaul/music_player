@@ -327,6 +327,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String cvtitle = call.argument("title");
                 cutVideo(cvid == null ? -1L : cvid.longValue(), cvst == null ? 0L : cvst.longValue(),
                         cven == null ? 0L : cven.longValue(), cvtitle, jobArgs(call), result);
+            } else if ("jobProgress".equals(method)) {
+                result.success(new java.util.HashMap<String, Integer>(JobService.progressCopy()));
             } else if ("mergeVideos".equals(method)) {
                 List<Object> vids = call.argument("videoIds");
                 String vmtitle = call.argument("title");
@@ -2050,7 +2052,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         String ok = call.argument("jobOk");
         String fail = call.argument("jobFail");
-        return new String[] {run, ok == null ? "" : ok, fail == null ? "" : fail};
+        String key = call.argument("jobKey");
+        return new String[] {run, ok == null ? "" : ok, fail == null ? "" : fail,
+                key == null ? "n" + System.nanoTime() : key};
     }
 
     private boolean insideClipDir(String path) {
@@ -2073,12 +2077,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         final boolean bg = jb != null && asSong;
         if (bg) {
-            JobService.begin(appContext, jb[0]);
+            JobService.begin(appContext, jb[3], jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             @Override
             public void run() {
+                if (bg) {
+                    JobService.bindThread(jb[3]);
+                }
                 Uri shown = null;
                 try {
                     File made = renderClip(songId, startMs, endMs, clipId, title);
@@ -2091,7 +2098,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     AlarmReceiver.alog(appContext, "exportClip failed: " + t);
                 }
                 if (bg) {
-                    JobService.end(appContext, shown != null, shown != null ? jb[1] : jb[2]);
+                    JobService.end(appContext, jb[3], shown != null, shown != null ? jb[1] : jb[2]);
                 }
                 final Uri outUri = shown;
                 main.post(new Runnable() {
@@ -2141,7 +2148,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         ctx.startActivity(chooser);
     }
 
-    /** Copies the finished clip into Music/Soundlight Clips (not counted as music) and returns its uri. */
+    /** Copies the finished clip into Music/My Clip&Merge (not counted as music) and returns its uri. */
     private Uri publishClip(File f, String title, boolean asSong) throws IOException {
         ContentResolver cr = appContext.getContentResolver();
         String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
@@ -2156,7 +2163,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, base + " " + stamp + ".m4a");
         v.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4");
-        v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Soundlight Clips/");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/My Clip&Merge/");
         v.put(MediaStore.Audio.Media.TITLE, base);
         v.put(MediaStore.Audio.Media.IS_MUSIC, Integer.valueOf(asSong ? 1 : 0));
         v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
@@ -2300,6 +2307,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                             long bufStartUs = di.presentationTimeUs;
                             long bufFrames = di.size / frameBytes;
                             long bufEndUs = bufStartUs + bufFrames * 1000000L / sampleRate;
+                            if (endUs > startUs) {
+                                JobService.progressHere(appContext,
+                                        (int) (100L * Math.max(0L, bufEndUs - startUs) / (endUs - startUs)));
+                            }
                             int from = 0;
                             int to = (int) (bufFrames * frameBytes);
                             if (bufEndUs <= startUs) {
@@ -2429,7 +2440,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
 
     // ------------------------------------------------------------------ merge songs
 
-    /** Joins whole songs, in the given order, into one new song in Music/Soundlight Clips. Replies the new song id, or false. */
+    /** Joins whole songs, in the given order, into one new song in Music/My Clip&Merge. Replies the new song id, or false. */
     private void mergeSongs(final List<Object> rawIds, final String title, final String[] jb, final MethodChannel.Result result) {
         if (appContext == null || rawIds == null || rawIds.size() < 2 || rawIds.size() > 20
                 || Build.VERSION.SDK_INT < 29) {
@@ -2447,12 +2458,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         final boolean bg = jb != null;
         if (bg) {
-            JobService.begin(appContext, jb[0]);
+            JobService.begin(appContext, jb[3], jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             @Override
             public void run() {
+                if (bg) {
+                    JobService.bindThread(jb[3]);
+                }
                 Uri shown = null;
                 try {
                     File made = mergeAudio(ids);
@@ -2466,7 +2480,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     AlarmReceiver.alog(appContext, "mergeSongs failed: " + t);
                 }
                 if (bg) {
-                    JobService.end(appContext, shown != null, shown != null ? jb[1] : jb[2]);
+                    JobService.end(appContext, jb[3], shown != null, shown != null ? jb[1] : jb[2]);
                 }
                 final Uri outUri = shown;
                 main.post(new Runnable() {
@@ -2498,7 +2512,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         AacWriter[] holder = new AacWriter[1];
         try {
             for (int i = 0; i < ids.length; i++) {
-                decodeSongInto(ids[i], holder, out, deadline);
+                decodeSongInto(ids[i], holder, out, deadline, i, ids.length);
             }
             if (holder[0] == null || holder[0].fedFrames == 0) {
                 throw new IOException("nothing to export");
@@ -2519,7 +2533,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** Decodes one whole song and gives its sound (converted to the merge's format) to the shared encoder. */
-    private void decodeSongInto(long songId, AacWriter[] holder, File out, long deadline) throws IOException {
+    private void decodeSongInto(long songId, AacWriter[] holder, File out, long deadline, int index, int count)
+            throws IOException {
         Uri src = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
         MediaExtractor ex = new MediaExtractor();
         MediaCodec dec = null;
@@ -2540,6 +2555,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 throw new IOException("no audio track");
             }
             ex.selectTrack(track);
+            final long durUs = inFmt.containsKey(MediaFormat.KEY_DURATION) ? inFmt.getLong(MediaFormat.KEY_DURATION) : 0L;
             int curRate = inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
             int curCh = inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
             dec = MediaCodec.createDecoderByType(inFmt.getString(MediaFormat.KEY_MIME));
@@ -2590,6 +2606,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     lastProgress = now;
                     ByteBuffer ob = dec.getOutputBuffer(oi);
                     if (di.size > 0 && ob != null) {
+                        if (durUs > 0 && count > 0) {
+                            long inSong = Math.max(0L, Math.min(1000L, 1000L * di.presentationTimeUs / durUs));
+                            JobService.progressHere(appContext, (int) ((index * 1000L + inSong) * 100L / (count * 1000L)));
+                        }
                         if (curRate <= 0 || curCh <= 0 || curCh > 2) {
                             throw new IOException("unsupported audio format");
                         }
@@ -2861,12 +2881,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         final boolean bg = jb != null;
         if (bg) {
-            JobService.begin(appContext, jb[0]);
+            JobService.begin(appContext, jb[3], jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             @Override
             public void run() {
+                if (bg) {
+                    JobService.bindThread(jb[3]);
+                }
                 Uri shown = null;
                 try {
                     File made = remuxVideo(videoId, startMs, endMs);
@@ -2881,7 +2904,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 }
                 final boolean ok = shown != null;
                 if (bg) {
-                    JobService.end(appContext, ok, ok ? jb[1] : jb[2]);
+                    JobService.end(appContext, jb[3], ok, ok ? jb[1] : jb[2]);
                 }
                 main.post(new Runnable() {
                     @Override
@@ -3002,6 +3025,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                     continue;
                 }
+                if (endUs > baseUs) {
+                    JobService.progressHere(appContext, (int) (100L * Math.max(0L, t - baseUs) / (endUs - baseUs)));
+                }
                 MediaExtractor ex = useV ? exV : exA;
                 buf.clear();
                 int size = ex.readSampleData(buf, 0);
@@ -3029,6 +3055,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             if (written == 0) {
                 throw new IOException("nothing to cut");
             }
+            // finish the file here and not in the finally block: when this fails the cut is broken and must count as failed
+            mux.stop();
+            started = false;
             return out;
         } catch (IOException e) {
             out.delete();
@@ -3083,12 +3112,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         final boolean bg = jb != null;
         if (bg) {
-            JobService.begin(appContext, jb[0]);
+            JobService.begin(appContext, jb[3], jb[0]);
         }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             @Override
             public void run() {
+                if (bg) {
+                    JobService.bindThread(jb[3]);
+                }
                 Uri shown = null;
                 try {
                     File made = concatVideos(ids);
@@ -3103,7 +3135,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 }
                 final boolean ok = shown != null;
                 if (bg) {
-                    JobService.end(appContext, ok, ok ? jb[1] : jb[2]);
+                    JobService.end(appContext, jb[3], ok, ok ? jb[1] : jb[2]);
                 }
                 main.post(new Runnable() {
                     @Override
@@ -3189,6 +3221,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             MediaFormat firstV = null;
             MediaFormat firstA = null;
             int rotation = 0;
+            long totalUs = 0L;
+            int maxSample = 0;
             for (int k = 0; k < ids.length; k++) {
                 srcs[k] = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ids[k]);
                 MediaExtractor probe = new MediaExtractor();
@@ -3212,6 +3246,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                     MediaFormat v = probe.getTrackFormat(vTracks[k]);
                     MediaFormat a = aTracks[k] >= 0 ? probe.getTrackFormat(aTracks[k]) : null;
+                    if (v.containsKey(MediaFormat.KEY_DURATION)) {
+                        totalUs += v.getLong(MediaFormat.KEY_DURATION);
+                    }
+                    if (v.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        maxSample = Math.max(maxSample, v.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
+                    }
+                    if (a != null && a.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        maxSample = Math.max(maxSample, a.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
+                    }
                     int rot = videoRotation(srcs[k]);
                     if (k == 0) {
                         firstV = v;
@@ -3241,7 +3284,11 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             }
             mux.start();
             started = true;
-            ByteBuffer buf = ByteBuffer.allocate(8 * 1024 * 1024);
+            int bufSize = Math.max(8 * 1024 * 1024, maxSample);
+            if (bufSize > 32 * 1024 * 1024) {
+                bufSize = 32 * 1024 * 1024;
+            }
+            ByteBuffer buf = ByteBuffer.allocate(bufSize);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             final long deadline = System.currentTimeMillis() + 20L * 60L * 1000L;
             long offsetUs = 0L;
@@ -3269,6 +3316,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                         }
                         boolean useV = tv >= 0 && (ta < 0 || tv <= ta);
                         long t = useV ? tv : ta;
+                        if (totalUs > 0) {
+                            JobService.progressHere(appContext, (int) (100L * (offsetUs + t) / totalUs));
+                        }
                         MediaExtractor ex = useV ? exV : exA;
                         buf.clear();
                         int size = ex.readSampleData(buf, 0);
@@ -3323,6 +3373,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     exV.release();
                 }
             }
+            // finish the file here and not in the finally block: when this fails the merge is broken and must count as failed
+            mux.stop();
+            started = false;
             return out;
         } catch (IOException e) {
             out.delete();
@@ -3336,7 +3389,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     mux.stop();
                 }
             } catch (Throwable ignore) {
-                // the caller checks the result
+                // a failed attempt: the half-written file was deleted above
             }
             try {
                 if (mux != null) {

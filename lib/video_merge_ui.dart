@@ -13,7 +13,7 @@ import 'sheets.dart';
 import 'video_library.dart';
 
 const int kVideoMergeMax = 6;
-const int kVideoMergeMaxGb = 4;
+const int kVideoMergeMaxGb = 3;
 
 /// 回傳 true 代表已經開始合併（可以結束多選）。
 Future<bool> mergeVideosFlow(BuildContext context, List<VideoItem> list) async {
@@ -62,15 +62,26 @@ Future<bool> mergeVideosFlow(BuildContext context, List<VideoItem> list) async {
 }
 
 Future<void> _mergeVideosInBackground(List<int> ids, String name, String running) async {
-  final bool ok = await nativeTools.mergeVideos(
-    videoIds: ids,
-    title: name,
-    jobRun: running,
-    jobOk: trNow('vmerge_saved'),
-    jobFail: trNow('vmerge_failed'),
-  );
-  if (ok) {
-    await videos.load(silent: true);
+  final BgJob job = BgJobs.instance.start(BgJobKind.video, running);
+  bool ok = false;
+  try {
+    ok = await nativeTools.mergeVideos(
+      videoIds: ids,
+      title: name,
+      jobRun: running,
+      jobOk: trNow('vmerge_saved'),
+      jobFail: trNow('vmerge_failed'),
+      jobKey: job.id,
+    );
+    if (ok) {
+      try {
+        await videos.load(silent: true);
+      } catch (_) {
+        // 畫面已經不在了也沒關係：影片已經存好。
+      }
+    }
+  } finally {
+    BgJobs.instance.finish(job);
   }
   bgToast(trNow(ok ? 'vmerge_saved' : 'vmerge_failed'));
 }

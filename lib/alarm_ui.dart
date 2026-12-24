@@ -1145,7 +1145,15 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
     if (_closed || !mounted) return;
     _closed = true;
     _watch?.cancel();
-    Navigator.of(context).pop();
+    final NavigatorState nav = Navigator.of(context);
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    if (route == null) return;
+    if (route.isCurrent) {
+      nav.pop();
+    } else if (route.isActive) {
+      // 上面還蓋著別的畫面（例如對話框）：只拿掉自己，不要把別人關掉。
+      nav.removeRoute(route);
+    }
   }
 
   /// 回到 App 時馬上看一次：鬧鐘如果已經在通知上停掉了，這個畫面就關掉（背景裡的計時器不一定會跑）。

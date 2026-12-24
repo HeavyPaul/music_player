@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'bg_job.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -287,6 +288,25 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
             },
           ),
           MenuRow(
+            icon: Icons.checklist_rounded,
+            label: c.tr('select'),
+            onTap: () {
+              Navigator.of(c).pop();
+              setState(() {
+                _selecting = true;
+                _picked.add(v.id);
+              });
+            },
+          ),
+          MenuRow(
+            icon: Icons.info_outline_rounded,
+            label: c.tr('menu_video_info'),
+            onTap: () {
+              Navigator.of(c).pop();
+              unawaited(_showVideoInfo(v));
+            },
+          ),
+          MenuRow(
             icon: Icons.edit_outlined,
             label: c.tr('rename'),
             onTap: () async {
@@ -332,6 +352,56 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
     );
   }
 
+  Widget _infoLine(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(label, style: const TextStyle(color: AppColors.textLow, fontSize: 12)),
+          const SizedBox(height: 2),
+          SelectableText(value, style: const TextStyle(color: AppColors.textHi, fontSize: 14.5)),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showVideoInfo(VideoItem v) {
+    final String size = v.width > 0 && v.height > 0 ? '${v.width} × ${v.height}' : '-';
+    return showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(
+          ctx.tr('menu_video_info'),
+          style: const TextStyle(color: AppColors.textHi, fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              _infoLine(ctx.tr('info_title'), v.title),
+              _infoLine(ctx.tr('info_length'), fmtMs(v.durationMs)),
+              _infoLine(ctx.tr('info_size'), fmtBytes(v.sizeBytes)),
+              _infoLine(ctx.tr('info_resolution'), size),
+              _infoLine(ctx.tr('info_path'), v.path),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(
+              ctx.tr('close'),
+              style: const TextStyle(color: AppColors.pink, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _record() async {
     final String r = await nativeTools.recordVideo();
     if (!mounted) return;
@@ -344,6 +414,16 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _exitSelect();
+      },
+      child: _stack(context),
+    );
+  }
+
+  Widget _stack(BuildContext context) {
     return Stack(
       children: <Widget>[
         Positioned.fill(child: _content(context)),
@@ -411,6 +491,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
           children: <Widget>[
             if (_selecting) _selectHeader(context) else _header(context, list.length),
             if (videos.limited && !_selecting) _limitedBanner(context),
+            if (!_selecting) const BgJobBanner(kind: BgJobKind.video),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.pink,
