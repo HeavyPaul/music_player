@@ -12,6 +12,7 @@ import 'bg_job.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'video_merge_ui.dart';
@@ -387,6 +388,15 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
             },
           ),
           MenuRow(
+            icon: Icons.merge_type_rounded,
+            label: c.tr('sel_merge'),
+            onTap: () {
+              Navigator.of(c).pop();
+              _startSelect(v.id);
+              if (context.mounted) showToast(context, context.tr('vmerge_need_two'));
+            },
+          ),
+          MenuRow(
             icon: Icons.info_outline_rounded,
             label: c.tr('menu_video_info'),
             onTap: () {
@@ -491,10 +501,25 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
   }
 
   Future<void> _record() async {
-    final String r = await nativeTools.recordVideo();
+    final String r = await nativeTools.recordVideo(ownFolder: settings.videoOwnFolder);
+    if (!mounted) return;
+    if (r == 'ok' || r == 'ok_cam') {
+      showToast(context, context.tr(r == 'ok' ? 'video_saved' : 'video_saved_cam'));
+      await videos.load(silent: true);
+      // 手機通常要再過一下子才讀完新影片的長度和縮圖，所以稍後再看一次。
+      Timer(const Duration(seconds: 3), () => unawaited(videos.load(silent: true)));
+    } else if (r == 'error') {
+      showToast(context, context.tr('video_rec_failed'));
+    }
+  }
+
+  Future<void> _photo() async {
+    final String r = await nativeTools.takePhoto();
     if (!mounted) return;
     if (r == 'ok') {
-      await videos.load(silent: true);
+      showToast(context, context.tr('photo_saved'));
+    } else if (r == 'old') {
+      showToast(context, context.tr('photo_old'));
     } else if (r == 'error') {
       showToast(context, context.tr('video_rec_failed'));
     }
@@ -520,12 +545,28 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
           Positioned(
             right: 16,
             bottom: 16,
-            child: FloatingActionButton.extended(
-              onPressed: _record,
-              backgroundColor: AppColors.pink,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.videocam_rounded),
-              label: Text(context.tr('video_record')),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                FloatingActionButton.extended(
+                  heroTag: null,
+                  onPressed: _photo,
+                  backgroundColor: AppColors.violet,
+                  foregroundColor: Colors.white,
+                  icon: const Icon(Icons.photo_camera_rounded),
+                  label: Text(context.tr('video_photo')),
+                ),
+                const SizedBox(height: 12),
+                FloatingActionButton.extended(
+                  heroTag: null,
+                  onPressed: _record,
+                  backgroundColor: AppColors.pink,
+                  foregroundColor: Colors.white,
+                  icon: const Icon(Icons.videocam_rounded),
+                  label: Text(context.tr('video_record')),
+                ),
+              ],
             ),
           ),
       ],
@@ -589,7 +630,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
                 child: ListView.builder(
                   key: const PageStorageKey<String>('videos'),
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: EdgeInsets.only(bottom: _selecting ? 84 : 8),
+                  padding: EdgeInsets.only(bottom: _selecting ? 84 : (kNativeEnabled ? 150 : 8)),
                   itemExtent: 84,
                   itemCount: list.length,
                   itemBuilder: (BuildContext context, int i) {

@@ -140,6 +140,7 @@ public final class AlarmService extends Service {
         gradual = item == null || item.gradual;
         volume = gradual ? 0.25f : 1.0f;
         ensureAlarmVolume();
+        logAlarmVolume();
         takeAudioFocus();
         queue = new ArrayList<String>();
         if (item != null) {
@@ -250,6 +251,19 @@ public final class AlarmService extends Service {
     /** An alarm whose volume is turned all the way down would wake nobody: lift it to a normal level. */
     private void ensureAlarmVolume() {
         AlarmReceiver.raiseAlarmVolume(this);
+    }
+
+    /** Writes the alarm volume to the alarm log, so "no sound" can be told apart from "too quiet" when the user sends the log. */
+    private void logAlarmVolume() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                AlarmReceiver.alog(AlarmService.this, "alarm volume " + am.getStreamVolume(AudioManager.STREAM_ALARM) + "/"
+                        + am.getStreamMaxVolume(AudioManager.STREAM_ALARM));
+            }
+        } catch (Throwable ignore) {
+            // only a log line
+        }
     }
 
     private final Runnable rampStep = new Runnable() {
@@ -473,9 +487,15 @@ public final class AlarmService extends Service {
             mp.setDataSource(this, u);
             mp.setLooping(true);
             mp.prepare();
+            int dur = mp.getDuration();
+            if (dur >= 0 && dur < 150) {
+                // nothing in it (for example the phone's alarm sound is set to "None"): it would "play" in silence
+                throw new java.io.IOException("the sound is empty (" + dur + " ms)");
+            }
             mp.setVolume(volume, volume);
             mp.start();
             player = mp;
+            AlarmReceiver.alog(AlarmService.this, "sound playing: " + u + " (" + dur + " ms)");
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "sound failed: " + u, t);
@@ -504,9 +524,9 @@ public final class AlarmService extends Service {
     }
 
     /**
-     * No usable song: never leave the alarm silent. In this order: the phone's alarm sound, its notification
-     * sound, our own tune (inside the app, so it also works before the first unlock), and as the very last
-     * thing plain beeps.
+     * No usable song: never leave the alarm silent. In this order: the phone's alarm sound, our own tune (inside
+     * the app, so it also works before the first unlock), the phone's notification sound, and as the very last
+     * thing plain beeps. A sound with nothing in it counts as not working.
      */
     private void playFallback() {
         if (fallbackPlaying) {
@@ -520,16 +540,22 @@ public final class AlarmService extends Service {
             if (a != null && playLoop(a)) {
                 return;
             }
+        } catch (Throwable t) {
+            Log.w(TAG, "phone alarm sound failed", t);
+            AlarmReceiver.alog(AlarmService.this, "phone alarm sound failed" + ": " + t);
+        }
+        // our own tune comes before the phone's short notification sound: it is a real alarm sound and always inside the app
+        if (playTune("soundlight_sunrise")) {
+            return;
+        }
+        try {
             Uri n = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             if (n != null && playLoop(n)) {
                 return;
             }
         } catch (Throwable t) {
-            Log.w(TAG, "phone sounds failed", t);
-            AlarmReceiver.alog(AlarmService.this, "phone sounds failed" + ": " + t);
-        }
-        if (playTune("soundlight_sunrise")) {
-            return;
+            Log.w(TAG, "phone notification sound failed", t);
+            AlarmReceiver.alog(AlarmService.this, "phone notification sound failed" + ": " + t);
         }
         beeping = true;
         handler.post(beep);

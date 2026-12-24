@@ -10,6 +10,9 @@ import 'native_tools.dart';
 /// 倒數可以選的秒數（按鈕上 60 秒以上用「分」顯示）。
 const List<int> kCountdownPresets = <int>[1, 5, 10, 30, 60, 300, 600, 3600];
 
+/// 手機系統不讓鬧鐘在不到約 5 秒內響（1 秒的倒數實際上要 5 秒後才響），所以倒數最短算 5 秒，畫面上的時間才跟真的響鈴一樣。
+const int kCountdownMinSec = 5;
+
 final CountdownController countdownCtl = CountdownController();
 final StopwatchController stopwatchCtl = StopwatchController();
 
@@ -34,7 +37,7 @@ class CountdownController extends ChangeNotifier {
   Future<bool> start(int seconds, String title, String text) async {
     final int end = await nativeTools.timerStart(seconds, title, text);
     if (end <= 0) return false;
-    totalSec = seconds;
+    totalSec = seconds < kCountdownMinSec ? kCountdownMinSec : seconds;
     _endMs = end;
     notifyListeners();
     return true;

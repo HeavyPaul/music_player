@@ -72,7 +72,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private static final int REQ_OPEN = 7403;
     private static final int REQ_VIDEO = 7404;
     private static final int REQ_IMAGE = 7405;
+    private static final int REQ_PHOTO = 7406;
+    /** The shortest countdown the system can ring (it holds every alarm back to at least ~5 seconds from now). */
+    private static final int TIMER_MIN_SEC = 5;
     private Uri videoUri;
+    private Uri photoUri;
+    /** Every video the app records, cuts or merges lives here. */
+    private static final String VIDEO_DIR = "Movies/Soundlight Clips/";
+    /** Every photo the app takes (and the lyric pictures it shares) lives here. */
+    private static final String PHOTO_DIR = "Pictures/Soundlight/";
     /** A backup file bigger than this is refused. */
     private static final long FILE_MAX_BYTES = 16L * 1024L * 1024L;
     /** A system dialog nobody answered for this long is forgotten. */
@@ -392,7 +400,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 String stitle = call.argument("title");
                 result.success(Boolean.valueOf(recShare(spath, stitle)));
             } else if ("recordVideo".equals(method)) {
-                videoRequest(result);
+                Boolean ownFolder = call.argument("ownFolder");
+                videoRequest(ownFolder == null || ownFolder.booleanValue(), result);
+            } else if ("takePhoto".equals(method)) {
+                photoRequest(result);
             } else if ("canWriteSettings".equals(method)) {
                 result.success(Boolean.valueOf(canWriteSettings()));
             } else if ("openWriteSettings".equals(method)) {
@@ -958,32 +969,35 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
 
     /**
      * Starts the countdown: when the time is up it rings through the real alarm path (AlarmManager, receiver, service), so it
-     * works with the phone locked and the app closed. The phone's own alarm sound, full volume at once.
+     * works with the phone locked and the app closed. A built-in tune at full volume at once (the phone's own alarm sound
+     * only when the tune is missing). The system never rings an alarm sooner than about 5 seconds from now (on a real phone a
+     * 1 second countdown rang after 5 seconds), so a shorter countdown is really 5 seconds, and the app shows it that way.
      * Returns the moment it will ring (ms since 1970), or 0 when it could not be set.
      */
     private long timerStart(int seconds, String title, String text) {
         if (appContext == null || seconds < 1 || seconds > 24 * 3600) {
             return 0L;
         }
+        int secs = Math.max(seconds, TIMER_MIN_SEC);
         try {
             AlarmReceiver.Item it = new AlarmReceiver.Item();
             it.id = AlarmReceiver.TIMER_ID;
             it.days = 0;
             it.on = true;
             it.gradual = false;
-            it.tune = "";
+            it.tune = "soundlight_bright";
             it.songs = "";
             SharedPreferences sp = alarmPrefs();
             AlarmReceiver.putTimer(sp, it);
-            long when = System.currentTimeMillis() + seconds * 1000L;
+            long when = System.currentTimeMillis() + secs * 1000L;
             sp.edit()
                     .putLong(AlarmReceiver.KEY_TIMER_END, when)
-                    .putInt(AlarmReceiver.KEY_TIMER_TOTAL, seconds)
+                    .putInt(AlarmReceiver.KEY_TIMER_TOTAL, secs)
                     .putString(AlarmReceiver.KEY_TIMER_TITLE, title == null || title.length() == 0 ? "Timer" : title)
                     .putString(AlarmReceiver.KEY_TIMER_TEXT, text == null ? "" : text)
                     .apply();
             AlarmReceiver.setAt(appContext, AlarmReceiver.TIMER_ID, when);
-            AlarmReceiver.alog(appContext, "countdown started: " + seconds + " s");
+            AlarmReceiver.alog(appContext, "countdown started: " + secs + " s");
             return when;
         } catch (Throwable t) {
             Log.w(TAG, "timerStart failed", t);
@@ -1946,6 +1960,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    private static void closeCursor(Cursor c) {
+        if (c != null) {
+            try {
+                c.close();
+            } catch (Throwable ignore) {
+                // nothing more to do
+            }
+        }
+    }
+
     /** Answer Dart on the main thread (the file work itself runs on a helper thread). */
     private void postReply(final Object reply) {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
@@ -1967,7 +1991,11 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             return true;
         }
         if (requestCode == REQ_VIDEO) {
-            handleVideo(resultCode);
+            handleCapture(false, resultCode, data);
+            return true;
+        }
+        if (requestCode == REQ_PHOTO) {
+            handleCapture(true, resultCode, data);
             return true;
         }
         if (requestCode == REQ_IMAGE) {
@@ -1981,8 +2009,17 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         return true;
     }
 
-    /** Opens the phone's camera to record a video. The camera saves it itself, in its own folder. */
-    private void videoRequest(MethodChannel.Result result) {
+    /** Opens the phone's camera to record a video. With [ownFolder] the camera writes it straight into Movies/Soundlight Clips. */
+    private void videoRequest(boolean ownFolder, MethodChannel.Result result) {
+        captureRequest(false, ownFolder, result);
+    }
+
+    /** Opens the phone's camera to take a photo; it is saved in Pictures/Soundlight. */
+    private void photoRequest(MethodChannel.Result result) {
+        captureRequest(true, true, result);
+    }
+
+    private void captureRequest(boolean photo, boolean ownFolder, MethodChannel.Result result) {
         if (pending != null && System.currentTimeMillis() - pendingAt > PENDING_MAX_MS) {
             finishPending("cancel");
         }
@@ -1991,16 +2028,119 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             result.success("error");
             return;
         }
+        if (photo && Build.VERSION.SDK_INT < 29) {
+            result.success("old"); // before Android 10 the camera cannot be handed a MediaStore file
+            return;
+        }
+        Uri created = null;
         try {
-            Intent it = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
-            videoUri = null;
-            a.startActivityForResult(it, REQ_VIDEO);
+            Intent it = new Intent(photo ? MediaStore.ACTION_IMAGE_CAPTURE : MediaStore.ACTION_VIDEO_CAPTURE);
+            if (Build.VERSION.SDK_INT >= 29 && ownFolder) {
+                purgeEmptyCaptures(photo);
+                String name = "Soundlight_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
+                        java.util.Locale.US).format(new java.util.Date());
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name + (photo ? ".jpg" : ".mp4"));
+                v.put(MediaStore.MediaColumns.MIME_TYPE, photo ? "image/jpeg" : "video/mp4");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, photo ? PHOTO_DIR : VIDEO_DIR);
+                // No IS_PENDING on purpose: a pending file belongs to our app alone, and the camera app cannot write into it.
+                created = appContext.getContentResolver().insert(photo
+                        ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        : MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                if (created != null) {
+                    it.putExtra(MediaStore.EXTRA_OUTPUT, created);
+                    it.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    it.setClipData(ClipData.newRawUri(photo ? "photo" : "video", created));
+                }
+            }
+            if (photo && created == null) {
+                result.success("error"); // without a place to write, the camera would only hand back a small thumbnail
+                return;
+            }
+            if (photo) {
+                photoUri = created;
+            } else {
+                videoUri = created;
+            }
+            a.startActivityForResult(it, photo ? REQ_PHOTO : REQ_VIDEO);
             pending = result;
             pendingAt = System.currentTimeMillis();
         } catch (Throwable t) {
-            Log.w(TAG, "video request failed", t);
+            Log.w(TAG, (photo ? "photo" : "video") + " request failed", t);
+            if (photo) {
+                photoUri = null;
+            } else {
+                videoUri = null;
+            }
+            dropRow(created);
             result.success("error");
         }
+    }
+
+    private void dropRow(Uri u) {
+        if (u == null || appContext == null) {
+            return;
+        }
+        try {
+            appContext.getContentResolver().delete(u, null, null);
+        } catch (Throwable ignore) {
+            // nothing more to do
+        }
+    }
+
+    /** Removes the empty files left behind when the camera was closed (or the app was stopped) before anything was saved. */
+    private void purgeEmptyCaptures(boolean photo) {
+        Cursor c = null;
+        try {
+            ContentResolver cr = appContext.getContentResolver();
+            Uri coll = photo ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+            long old = System.currentTimeMillis() / 1000L - 120L;
+            c = cr.query(coll, new String[] { MediaStore.MediaColumns._ID },
+                    MediaStore.MediaColumns.RELATIVE_PATH + "=? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND "
+                            + MediaStore.MediaColumns.SIZE + "=0 AND " + MediaStore.MediaColumns.DATE_ADDED + "<?",
+                    new String[] { photo ? PHOTO_DIR : VIDEO_DIR, "Soundlight_%", String.valueOf(old) }, null);
+            List<Uri> dead = new ArrayList<Uri>();
+            while (c != null && c.moveToNext()) {
+                dead.add(ContentUris.withAppendedId(coll, c.getLong(0)));
+            }
+            for (Uri u : dead) {
+                dropRow(u);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "purge of empty captures failed", t);
+        } finally {
+            closeCursor(c);
+        }
+    }
+
+    /** The real size of a file in bytes (0 when it cannot be read). */
+    private long fileSize(Uri u) {
+        android.os.ParcelFileDescriptor fd = null;
+        try {
+            fd = appContext.getContentResolver().openFileDescriptor(u, "r");
+            if (fd != null) {
+                long n = fd.getStatSize();
+                if (n >= 0) {
+                    return n;
+                }
+            }
+        } catch (Throwable ignore) {
+            // fall back to the size column
+        } finally {
+            closeQuietly(fd);
+        }
+        Cursor c = null;
+        try {
+            c = appContext.getContentResolver().query(u, new String[] { MediaStore.MediaColumns.SIZE }, null, null, null);
+            if (c != null && c.moveToFirst()) {
+                return c.getLong(0);
+            }
+        } catch (Throwable ignore) {
+            // unknown size
+        } finally {
+            closeCursor(c);
+        }
+        return 0L;
     }
 
     /** Lets the user pick a picture; it is copied into the app's own folder and the path is returned. */
@@ -3442,7 +3582,12 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 srcs[k] = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ids[k]);
                 MediaExtractor probe = new MediaExtractor();
                 try {
-                    probe.setDataSource(appContext, srcs[k], null);
+                    try {
+                        probe.setDataSource(appContext, srcs[k], null);
+                    } catch (Exception e) {
+                        // say WHICH video the phone could not open (the alarm log shows this text)
+                        throw new IOException("video " + k + " could not be opened: " + e.getMessage());
+                    }
                     vTracks[k] = -1;
                     aTracks[k] = -1;
                     for (int i = 0; i < probe.getTrackCount(); i++) {
@@ -3862,24 +4007,31 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
-    private void handleVideo(int resultCode) {
-        Uri u = videoUri;
-        videoUri = null;
+    /**
+     * The camera came back. outcome: "ok" (saved in our folder), "ok_cam" (a video the camera saved in its own folder),
+     * "cancel", or "error" (a photo that was not saved).
+     */
+    private void handleCapture(boolean photo, int resultCode, Intent data) {
+        Uri u = photo ? photoUri : videoUri;
+        if (photo) {
+            photoUri = null;
+        } else {
+            videoUri = null;
+        }
+        boolean ok = resultCode == Activity.RESULT_OK;
+        String outcome = ok ? (photo || u != null ? "ok" : "ok_cam") : "cancel";
         try {
-            if (u != null) {
-                ContentResolver cr = appContext.getContentResolver();
-                if (resultCode == Activity.RESULT_OK) {
-                    ContentValues done = new ContentValues();
-                    done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
-                    cr.update(u, done, null, null);
-                } else {
-                    cr.delete(u, null, null);
+            if (u != null && !(ok && fileSize(u) > 0)) {
+                // Nothing was written into our file: the user cancelled, or the camera saved the video somewhere else.
+                dropRow(u);
+                if (ok) {
+                    outcome = photo ? "error" : "ok_cam";
                 }
             }
         } catch (Throwable t) {
-            Log.w(TAG, "handleVideo failed", t);
+            Log.w(TAG, "handleCapture failed", t);
         }
-        finishPending(resultCode == Activity.RESULT_OK ? "ok" : "cancel");
+        finishPending(outcome);
     }
 
     private void finishPending(Object outcome) {

@@ -331,6 +331,18 @@ class SettingsPage extends StatelessWidget {
                             showToast(context, context.tr('settings_rescanning'));
                           },
                         ),
+                        if (kNativeEnabled && kVideoEnabled)
+                          _tile(
+                            icon: Icons.videocam_rounded,
+                            title: context.tr('set_video_folder'),
+                            subtitle: context.tr('set_video_folder_sub'),
+                            trailing: Switch(
+                              value: settings.videoOwnFolder,
+                              onChanged: settings.setVideoOwnFolder,
+                            ),
+                            onTap: () =>
+                                settings.setVideoOwnFolder(!settings.videoOwnFolder),
+                          ),
                         _section(context.tr('settings_about')),
                         _tile(
                           icon: Icons.info_outline_rounded,

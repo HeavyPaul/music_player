@@ -32,6 +32,9 @@ class AppSettings extends ChangeNotifier {
   /// 播放頁的跳動音柱（預設開啟）。
   bool bars = true;
 
+  /// 錄影直接存進 Movies/Soundlight Clips（預設開啟）。關掉就讓相機放在它自己的資料夾。
+  bool videoOwnFolder = true;
+
   /// 歌詞文字大小倍率（0.8 到 1.6）和目前這句的顏色編號（0 是預設白色）。
   double lyricScale = 1.0;
   int lyricColorIdx = 0;
@@ -60,6 +63,7 @@ class AppSettings extends ChangeNotifier {
       lyricsAuto = p.getBool('lyrics_auto') ?? true;
       autoPlayHeadset = p.getBool('auto_headset') ?? false;
       bars = p.getBool('bars') ?? true;
+      videoOwnFolder = p.getBool('video_own_folder') ?? true;
       final double? sc = p.getDouble('lyric_scale');
       if (sc != null && sc >= 0.8 && sc <= 1.6) lyricScale = sc;
       final int? ci = p.getInt('lyric_color');
@@ -89,6 +93,17 @@ class AppSettings extends ChangeNotifier {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setBool('lyrics_auto', value);
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
+
+  Future<void> setVideoOwnFolder(bool value) async {
+    videoOwnFolder = value;
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setBool('video_own_folder', value);
     } catch (_) {
       // 存不到就算了。
     }

@@ -871,17 +871,19 @@ class PlaylistsTab extends StatelessWidget {
               source: () => app.recentlyAddedSongs,
               emptyText: context.tr('list_empty'),
             ),
-            PlaylistRow(
-              cover: const IconCover(
-                size: 62,
-                icon: Icons.content_cut_rounded,
-                colors: <Color>[AppColors.cyan, AppColors.blue],
-                radius: 18,
+            // 舊的「片段」資料夾：現在剪出來的都是真的歌（放在 Clip & Merge），所以沒有舊片段時就不顯示。
+            if (app.clips.isNotEmpty)
+              PlaylistRow(
+                cover: const IconCover(
+                  size: 62,
+                  icon: Icons.content_cut_rounded,
+                  colors: <Color>[AppColors.cyan, AppColors.blue],
+                  radius: 18,
+                ),
+                title: context.tr('clips_title'),
+                subtitle: context.trn('n_clips', app.clips.length),
+                onTap: () => openClips(context),
               ),
-              title: context.tr('clips_title'),
-              subtitle: context.trn('n_clips', app.clips.length),
-              onTap: () => openClips(context),
-            ),
             if (kNativeEnabled)
               PlaylistRow(
                 cover: const IconCover(

@@ -783,11 +783,26 @@ class NativeTools {
   Future<bool> recShare(String path, String title) =>
       _bool('recShare', <String, Object?>{'path': path, 'title': title});
 
-  /// 打開手機的相機錄影。回傳 'ok'（錄好了）、'cancel'（取消）或 'error'。
-  Future<String> recordVideo() async {
+  /// 打開手機的相機錄影。[ownFolder] 為 true 時請相機直接存進 Movies/Soundlight Clips。
+  /// 回傳 'ok'（錄好了，在 Soundlight 資料夾）、'ok_cam'（錄好了，相機放在它自己的資料夾）、'cancel'（取消）或 'error'。
+  Future<String> recordVideo({bool ownFolder = true}) async {
     if (!kNativeEnabled) return 'error';
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>('recordVideo');
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'recordVideo',
+        <String, Object?>{'ownFolder': ownFolder},
+      );
+      return raw is String ? raw : 'error';
+    } catch (_) {
+      return 'error';
+    }
+  }
+
+  /// 打開手機的相機拍照，存進 Pictures/Soundlight。回傳 'ok'、'cancel'、'old'（Android 10 以前不支援）或 'error'。
+  Future<String> takePhoto() async {
+    if (!kNativeEnabled) return 'error';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('takePhoto');
       return raw is String ? raw : 'error';
     } catch (_) {
       return 'error';
