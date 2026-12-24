@@ -217,6 +217,7 @@ const Map<String, String> kStringsZhTw = <String, String>{
   'vip_unavailable': '這個安裝版本無法購買。請從 Google Play 安裝 App 才能訂閱。',
   'vip_restored': '已確認你在 Google Play 的購買。',
   'vip_then': '新訂閱者優惠價，之後續訂為 {price}。',
+  'alarm_a_clip': '已存的片段',
   'clip_export': '匯出並分享音檔',
   'clip_exporting': '正在匯出片段…',
   'clip_exported': '已存到「音樂 > Soundlight Clips」',

@@ -1019,6 +1019,8 @@ class AppController extends ChangeNotifier {
     clips.insert(0, c);
     notifyListeners();
     unawaited(_save());
+    // 先在背景把這一段轉成音檔，之後匯出、當鬧鐘或鈴聲都馬上可以用。
+    unawaited(prepareClip(c));
     return c;
   }
 
@@ -1030,7 +1032,16 @@ class AppController extends ChangeNotifier {
     unawaited(_save());
   }
 
+  /// 在背景把片段轉成音檔（已經轉過就很快）。回傳檔案路徑，失敗是 null。
+  Future<String?> prepareClip(SavedClip c) => nativeTools.renderClip(
+        clipId: c.id,
+        songId: c.songId,
+        startMs: c.startMs,
+        endMs: c.endMs,
+      );
+
   void deleteClip(SavedClip c) {
+    unawaited(nativeTools.deleteClipFile(c.id));
     clips.remove(c);
     notifyListeners();
     unawaited(_save());

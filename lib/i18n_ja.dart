@@ -217,6 +217,7 @@ const Map<String, String> kStringsJa = <String, String>{
   'vip_unavailable': 'このインストールでは購入できません。Google Playからアプリをインストールして登録してください。',
   'vip_restored': 'Google Playの購入を確認しました。',
   'vip_then': '新規登録者向けの特別価格。更新時は{price}になります。',
+  'alarm_a_clip': '保存したクリップ',
   'clip_export': '音声を書き出して共有',
   'clip_exporting': 'クリップを書き出し中…',
   'clip_exported': '「音楽 > Soundlight Clips」に保存しました',

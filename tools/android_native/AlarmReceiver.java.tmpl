@@ -135,7 +135,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
                     it.gradual = !"0".equals(p[6]);
                 }
                 if (p.length > 7) {
-                    it.songs = p[7].replaceAll("[^0-9,]", "");
+                    it.songs = p[7].replaceAll("[^0-9A-Za-z_.,]", "");
                 }
                 out.add(it);
             } catch (NumberFormatException ignore) {

@@ -41,7 +41,7 @@ public final class AlarmService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
-    private List<Long> queue = new ArrayList<Long>();
+    private List<String> queue = new ArrayList<String>();
     private int pos = 0;
     private int alarmId = -1;
     private int failures = 0;
@@ -118,15 +118,11 @@ public final class AlarmService extends Service {
         }
         gradual = item == null || item.gradual;
         volume = gradual ? 0.05f : 1.0f;
-        queue = new ArrayList<Long>();
+        queue = new ArrayList<String>();
         if (item != null) {
             for (String part : item.songs.split(",")) {
-                try {
-                    if (part.length() > 0) {
-                        queue.add(Long.valueOf(part));
-                    }
-                } catch (NumberFormatException ignore) {
-                    // skip a broken id
+                if (part.length() > 0) {
+                    queue.add(part);
                 }
             }
         }
@@ -199,13 +195,21 @@ public final class AlarmService extends Service {
             playFallback();
             return;
         }
-        long songId = queue.get(pos % queue.size()).longValue();
+        String songRef = queue.get(pos % queue.size());
         pos++;
         try {
             MediaPlayer mp = new MediaPlayer();
             mp.setAudioAttributes(alarmAttrs());
             mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            mp.setDataSource(this, Uri.parse("content://media/external/audio/media/" + songId));
+            if (songRef.startsWith("clip_")) {
+                java.io.File cf = new java.io.File(new java.io.File(getFilesDir(), "clips"), songRef);
+                if (!cf.exists()) {
+                    throw new java.io.IOException("clip file is missing");
+                }
+                mp.setDataSource(this, Uri.fromFile(cf));
+            } else {
+                mp.setDataSource(this, Uri.parse("content://media/external/audio/media/" + songRef));
+            }
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override
                 public void onCompletion(MediaPlayer m) {

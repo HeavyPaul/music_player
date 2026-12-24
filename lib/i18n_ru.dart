@@ -217,6 +217,7 @@ const Map<String, String> kStringsRu = <String, String>{
   'vip_unavailable': 'Покупки недоступны в этой установке. Установите приложение из Google Play, чтобы оформить подписку.',
   'vip_restored': 'Покупки в Google Play проверены.',
   'vip_then': 'Цена для новых подписчиков, затем {price} при каждом продлении.',
+  'alarm_a_clip': 'Сохранённый фрагмент',
   'clip_export': 'Экспортировать и поделиться аудио',
   'clip_exporting': 'Экспорт фрагмента…',
   'clip_exported': 'Сохранено в Музыка > Soundlight Clips',

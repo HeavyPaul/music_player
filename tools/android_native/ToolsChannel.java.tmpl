@@ -274,8 +274,23 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Number est = call.argument("startMs");
                 Number een = call.argument("endMs");
                 String etitle = call.argument("title");
+                String eclip = call.argument("clipId");
                 exportClip(esid == null ? -1L : esid.longValue(), est == null ? 0L : est.longValue(),
-                        een == null ? 0L : een.longValue(), etitle, result);
+                        een == null ? 0L : een.longValue(), etitle, eclip, result);
+            } else if ("renderClip".equals(method)) {
+                Number rsid = call.argument("songId");
+                Number rst = call.argument("startMs");
+                Number ren = call.argument("endMs");
+                String rclip = call.argument("clipId");
+                renderClipAsync(rsid == null ? -1L : rsid.longValue(), rst == null ? 0L : rst.longValue(),
+                        ren == null ? 0L : ren.longValue(), rclip, result);
+            } else if ("deleteClipFile".equals(method)) {
+                String dclip = call.argument("clipId");
+                File df = clipFile(dclip);
+                if (df != null && df.exists()) {
+                    df.delete();
+                }
+                result.success(Boolean.TRUE);
             } else if ("widgetUpdate".equals(method)) {
                 if (appContext != null) {
                     String wt = call.argument("title");
@@ -740,6 +755,14 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                                     sb.append(',');
                                 }
                                 sb.append(((Number) so).longValue());
+                            } else if (so instanceof String) {
+                                String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
+                                if (cn.startsWith("clip_") && cn.endsWith(".m4a")) {
+                                    if (sb.length() > 0) {
+                                        sb.append(',');
+                                    }
+                                    sb.append(cn);
+                                }
                             }
                         }
                         it.songs = sb.toString();
@@ -877,6 +900,13 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     return false;
                 }
                 mp.setDataSource(appContext, Uri.parse("android.resource://" + appContext.getPackageName() + "/raw/" + name));
+            } else if ("clip".equals(kind)) {
+                File cf = new File(clipDir(), value.replaceAll("[^0-9A-Za-z_.]", ""));
+                if (!cf.exists()) {
+                    mp.release();
+                    return false;
+                }
+                mp.setDataSource(appContext, Uri.fromFile(cf));
             } else if ("song".equals(kind)) {
                 long id = Long.parseLong(value);
                 mp.setDataSource(appContext, Uri.parse("content://media/external/audio/media/" + id));
@@ -1156,7 +1186,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     c.close();
                 }
             }
-        } else if (insideRecDir(path)) {
+        } else if (insideRecDir(path) || insideClipDir(path)) {
             File f = new File(path);
             source = Uri.fromFile(f);
             name = f.getName();
@@ -1640,8 +1670,88 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     // clip export: decode the part of the song, encode it as AAC (.m4a), save it, share it
     // ---------------------------------------------------------------
 
-    private void exportClip(final long songId, final long startMs, final long endMs, final String title,
+    private File clipDir() {
+        File dir = new File(appContext.getFilesDir(), "clips");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /** The saved copy of a clip (made in the background when the clip is saved). */
+    private File clipFile(String clipId) {
+        if (appContext == null || clipId == null) {
+            return null;
+        }
+        String safe = clipId.replaceAll("[^0-9A-Za-z]", "");
+        if (safe.isEmpty()) {
+            return null;
+        }
+        return new File(clipDir(), "clip_" + safe + ".m4a");
+    }
+
+    /** Returns the ready-made file of a clip, making it first if it does not exist yet. */
+    private synchronized File renderClip(long songId, long startMs, long endMs, String clipId, String title)
+            throws IOException {
+        File target = clipFile(clipId);
+        if (target == null) {
+            return encodeClip(songId, startMs, endMs, title);
+        }
+        if (target.exists() && target.length() > 0) {
+            return target;
+        }
+        File tmp = encodeClip(songId, startMs, endMs, title);
+        if (!tmp.renameTo(target)) {
+            throw new IOException("could not keep the clip");
+        }
+        return target;
+    }
+
+    private void renderClipAsync(final long songId, final long startMs, final long endMs, final String clipId,
             final MethodChannel.Result result) {
+        if (appContext == null || songId < 0 || endMs <= startMs || clipId == null || Build.VERSION.SDK_INT < 29) {
+            result.success(null);
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String out = null;
+                try {
+                    out = renderClip(songId, startMs, endMs, clipId, "clip").getAbsolutePath();
+                } catch (Throwable t) {
+                    Log.w(TAG, "renderClip failed", t);
+                }
+                final String fin = out;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            result.success(fin);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "renderClip reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-render").start();
+    }
+
+    private boolean insideClipDir(String path) {
+        if (path == null || appContext == null) {
+            return false;
+        }
+        try {
+            String dir = clipDir().getCanonicalPath() + File.separator;
+            return new File(path).getCanonicalPath().startsWith(dir);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private void exportClip(final long songId, final long startMs, final long endMs, final String title,
+            final String clipId, final MethodChannel.Result result) {
         if (appContext == null || songId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
             result.success(Boolean.FALSE);
             return;
@@ -1652,9 +1762,11 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             public void run() {
                 Uri shown = null;
                 try {
-                    File tmp = encodeClip(songId, startMs, endMs, title);
-                    shown = publishClip(tmp, title);
-                    tmp.delete();
+                    File made = renderClip(songId, startMs, endMs, clipId, title);
+                    shown = publishClip(made, title);
+                    if (clipId == null) {
+                        made.delete();
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG, "exportClip failed", t);
                 }
@@ -1819,13 +1931,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             boolean muxDone = false;
             int muxTrack = -1;
             final long deadline = System.currentTimeMillis() + 180000L;
+            long lastWork = -1;
             while (!muxDone) {
                 if (System.currentTimeMillis() > deadline) {
                     throw new IOException("export took too long");
                 }
+                final long workMark = fedFrames + (extractorDone ? 1 : 0) + (decDone ? 2 : 0) + (encEosSent ? 4 : 0);
                 // 1. feed the decoder
                 if (!extractorDone) {
-                    int ii = dec.dequeueInputBuffer(5000);
+                    int ii = dec.dequeueInputBuffer(0);
                     if (ii >= 0) {
                         ByteBuffer ib = dec.getInputBuffer(ii);
                         int n = ex.readSampleData(ib, 0);
@@ -1841,7 +1955,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 }
                 // 2. take decoded sound (only while the encoder has nothing waiting)
                 if (pcm == null && !decDone) {
-                    int oi = dec.dequeueOutputBuffer(di, 5000);
+                    int oi = dec.dequeueOutputBuffer(di, 0);
                     if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         MediaFormat of = dec.getOutputFormat();
                         if (of != null && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)
@@ -1889,7 +2003,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 }
                 // 3. feed the encoder
                 if (pcm != null || (decDone && !encEosSent)) {
-                    int ii = enc.dequeueInputBuffer(5000);
+                    int ii = enc.dequeueInputBuffer(0);
                     if (ii >= 0) {
                         ByteBuffer ib = enc.getInputBuffer(ii);
                         ib.clear();
@@ -1910,7 +2024,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     }
                 }
                 // 4. write what the encoder made
-                int eo = enc.dequeueOutputBuffer(ei, 5000);
+                int eo = enc.dequeueOutputBuffer(ei, 0);
+                if (eo == MediaCodec.INFO_TRY_AGAIN_LATER && workMark == lastWork) {
+                    try {
+                        Thread.sleep(2);
+                    } catch (InterruptedException ie) {
+                        throw new IOException("interrupted");
+                    }
+                }
+                lastWork = workMark;
                 if (eo == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     muxTrack = mux.addTrack(enc.getOutputFormat());
                     mux.start();

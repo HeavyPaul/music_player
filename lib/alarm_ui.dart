@@ -8,11 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'alarm.dart';
+import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'util.dart';
 import 'widgets.dart';
 
 void openAlarms(BuildContext context) {
@@ -365,6 +367,44 @@ class _AlarmEditorState extends State<_AlarmEditor> {
       setState(() => a.source = v);
       return;
     }
+    if (v == 'clip:pick') {
+      final String? clip = await showAppSheet<String>(
+        context,
+        (BuildContext c) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.6),
+            child: ListView(
+              shrinkWrap: true,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+                  child: Text(
+                    c.tr('alarm_a_clip'),
+                    style: const TextStyle(
+                      color: AppColors.textHi,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                for (final SavedClip k in app.clips)
+                  ListTile(
+                    leading: const Icon(Icons.content_cut_rounded, color: AppColors.violetSoft),
+                    title: Text(k.name, style: const TextStyle(color: AppColors.textHi)),
+                    subtitle: Text(
+                      fmtMs(k.lengthMs),
+                      style: const TextStyle(color: AppColors.textLow),
+                    ),
+                    onTap: () => Navigator.of(c).pop('clip:${k.id}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (clip != null && mounted) setState(() => a.source = clip);
+      return;
+    }
     // 點到「全部歌曲／我的最愛／歌單」：打開裡面的歌，可以選單獨一首，或整份歌單。
     final bool one = v == 'song:pick';
     final String source = one ? 'all' : v;
@@ -688,6 +728,8 @@ class _SourceSheetState extends State<_SourceSheet> {
             for (final UserPlaylist p in app.playlists)
               _row(context, Icons.queue_music_rounded, p.name, 'pl:${p.id}'),
             _row(context, Icons.music_note_rounded, context.tr('alarm_one_song'), 'song:pick'),
+            if (kNativeEnabled && app.clips.isNotEmpty)
+              _row(context, Icons.content_cut_rounded, context.tr('alarm_a_clip'), 'clip:pick'),
           ],
         ),
       ),

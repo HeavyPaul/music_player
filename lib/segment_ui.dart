@@ -12,6 +12,7 @@ import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'player_page.dart';
+import 'ringtone_ui.dart';
 import 'queue_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -51,6 +52,7 @@ Future<void> exportClipFlow(
   required int startMs,
   required int endMs,
   required String title,
+  String? clipId,
 }) async {
   if (!kNativeEnabled) return;
   if (!requireVip(context, Feature.clipExport)) return;
@@ -86,6 +88,7 @@ Future<void> exportClipFlow(
     startMs: startMs,
     endMs: endMs,
     title: title,
+    clipId: clipId,
   );
   if (context.mounted) {
     Navigator.of(context, rootNavigator: true).pop();
@@ -740,7 +743,16 @@ class _ClipRow extends StatelessWidget {
               startMs: clip.startMs,
               endMs: clip.endMs,
               title: clip.name,
+              clipId: clip.id,
             );
+          } else if (v == 'ringtone') {
+            final String? path = await app.prepareClip(clip);
+            if (!context.mounted) return;
+            if (path == null) {
+              showToast(context, context.tr('clip_export_failed'));
+            } else {
+              await ringtoneFlow(context, path: path, title: clip.name);
+            }
           } else if (v == 'rename') {
             await _rename(context);
           } else if (v == 'delete') {
@@ -760,6 +772,11 @@ class _ClipRow extends StatelessWidget {
             PopupMenuItem<String>(
               value: 'export',
               child: Text(c.tr('clip_export')),
+            ),
+          if (kNativeEnabled)
+            PopupMenuItem<String>(
+              value: 'ringtone',
+              child: Text(c.tr('menu_ringtone')),
             ),
           PopupMenuItem<String>(
             value: 'rename',

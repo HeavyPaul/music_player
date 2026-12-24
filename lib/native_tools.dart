@@ -437,6 +437,7 @@ class NativeTools {
     required int startMs,
     required int endMs,
     required String title,
+    String? clipId,
   }) async {
     if (!kNativeEnabled) return false;
     try {
@@ -445,10 +446,42 @@ class NativeTools {
         'startMs': startMs,
         'endMs': endMs,
         'title': title,
+        'clipId': clipId,
       });
       return raw == true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// 把存好的片段先在背景轉成音檔（已經轉過就直接回傳）。回傳檔案完整路徑，失敗是 null。
+  Future<String?> renderClip({
+    required String clipId,
+    required int songId,
+    required int startMs,
+    required int endMs,
+  }) async {
+    if (!kNativeEnabled) return null;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('renderClip', <String, Object?>{
+        'clipId': clipId,
+        'songId': songId,
+        'startMs': startMs,
+        'endMs': endMs,
+      });
+      return raw is String && raw.isNotEmpty ? raw : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 片段刪掉時，一起刪掉轉好的音檔。
+  Future<void> deleteClipFile(String clipId) async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('deleteClipFile', <String, Object?>{'clipId': clipId});
+    } catch (_) {
+      // 刪不掉就算了。
     }
   }
 

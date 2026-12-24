@@ -217,6 +217,7 @@ const Map<String, String> kStringsEs = <String, String>{
   'vip_unavailable': 'Las compras no están disponibles en esta instalación. Instala la app desde Google Play para suscribirte.',
   'vip_restored': 'Compras de Google Play comprobadas.',
   'vip_then': 'Precio para nuevos suscriptores; después, {price} en cada renovación.',
+  'alarm_a_clip': 'Un fragmento guardado',
   'clip_export': 'Exportar y compartir audio',
   'clip_exporting': 'Exportando el fragmento…',
   'clip_exported': 'Guardado en Música > Soundlight Clips',

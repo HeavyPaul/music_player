@@ -217,6 +217,7 @@ const Map<String, String> kStringsId = <String, String>{
   'vip_unavailable': 'Pembelian tidak tersedia pada instalasi ini. Instal aplikasi dari Google Play untuk berlangganan.',
   'vip_restored': 'Pembelian Google Play sudah diperiksa.',
   'vip_then': 'Harga khusus pelanggan baru, lalu {price} saat diperpanjang.',
+  'alarm_a_clip': 'Klip yang disimpan',
   'clip_export': 'Ekspor dan bagikan audio',
   'clip_exporting': 'Mengekspor klip…',
   'clip_exported': 'Disimpan di Musik > Soundlight Clips',
