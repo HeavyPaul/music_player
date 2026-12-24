@@ -19,7 +19,7 @@ import 'config.dart';
 import 'vip_ui.dart';
 
 /// 以後可能要收費的功能。
-enum Feature { queue, fastSpeed }
+enum Feature { queue, fastSpeed, lyricImage }
 
 /// 是否預設啟用「要買 VIP 才能用」的限制。只有上架的正式版（kStoreBuild）是 true；測試版是 false＝全部開放。
 const bool kVipLockEnabled = kStoreBuild;
@@ -85,6 +85,7 @@ class VipState extends ChangeNotifier {
   final Set<Feature> premium = <Feature>{
     Feature.queue,
     Feature.fastSpeed,
+    Feature.lyricImage,
   };
 
   /// 目前訂閱的方案：'monthly'、'yearly'，不知道就是空字串。只用來在「帳號」頁顯示。

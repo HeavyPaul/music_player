@@ -9,6 +9,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
+import 'lyric_card.dart';
 import 'lyrics_logic.dart';
 import 'lyrics_service.dart';
 import 'settings.dart';
@@ -181,6 +182,12 @@ class _ActionsRow extends StatelessWidget {
             label: context.tr('lyrics_style'),
             onTap: () => showLyricStyleSheet(context),
           ),
+          if (kNativeEnabled && lyricsCtl.hasLyrics)
+            _SmallAction(
+              icon: Icons.image_outlined,
+              label: context.tr('lyrics_share'),
+              onTap: () => openLyricCard(context, song),
+            ),
           if (lyricsCtl.hasLyrics)
             _SmallAction(
               icon: Icons.delete_outline_rounded,

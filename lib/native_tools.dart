@@ -3,6 +3,8 @@
 //
 // 這裡的每個函式都不會丟出錯誤：不能用的時候會回傳「不能用」的結果，畫面再決定怎麼顯示。
 
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 
 import 'config.dart';
@@ -428,6 +430,10 @@ class NativeTools {
       return '';
     }
   }
+
+  /// 把一張圖片（PNG）存到相簿並打開分享選單。
+  Future<bool> shareImage(Uint8List bytes, String title) =>
+      _bool('shareImage', <String, Object?>{'bytes': bytes, 'title': title});
 
   /// 分享一個錄音檔。
   Future<bool> recShare(String path, String title) =>

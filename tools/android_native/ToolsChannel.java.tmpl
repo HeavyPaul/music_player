@@ -263,6 +263,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("shareImage".equals(method)) {
+                byte[] ibytes = call.argument("bytes");
+                String ititle = call.argument("title");
+                result.success(Boolean.valueOf(shareImage(ibytes, ititle)));
             } else if ("pickImage".equals(method)) {
                 imageRequest(result);
             } else if ("recShare".equals(method)) {
@@ -1596,6 +1600,64 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             closeQuietly(os);
         }
         finishPending(out);
+    }
+
+    /** Saves a picture (PNG bytes) in Pictures/Soundlight and opens the share sheet for it. */
+    private boolean shareImage(byte[] bytes, String title) {
+        if (appContext == null || bytes == null || bytes.length == 0 || Build.VERSION.SDK_INT < 29) {
+            return false;
+        }
+        ContentResolver cr = appContext.getContentResolver();
+        Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, "Soundlight_" + System.currentTimeMillis() + ".png");
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Soundlight");
+        v.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(1));
+        Uri created = null;
+        OutputStream out = null;
+        try {
+            created = cr.insert(collection, v);
+            if (created == null) {
+                return false;
+            }
+            out = cr.openOutputStream(created, "w");
+            if (out == null) {
+                throw new IOException("no stream");
+            }
+            out.write(bytes);
+            out.flush();
+            closeQuietly(out);
+            out = null;
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, Integer.valueOf(0));
+            cr.update(created, done, null, null);
+            Context ctx = activity != null ? activity : appContext;
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("image/png");
+            send.putExtra(Intent.EXTRA_STREAM, created);
+            send.setClipData(ClipData.newRawUri("image", created));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, title);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!(ctx instanceof Activity)) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(chooser);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "shareImage failed", t);
+            if (created != null) {
+                try {
+                    cr.delete(created, null, null);
+                } catch (Throwable ignore) {
+                    // nothing more to do
+                }
+            }
+            return false;
+        } finally {
+            closeQuietly(out);
+        }
     }
 
     /** Shares a recording: a copy goes to the phone's shared storage (not music), then the share sheet opens. */
