@@ -195,6 +195,25 @@ class _RecorderPageState extends State<RecorderPage> {
     }
   }
 
+  Future<void> _rename(RecordingFile f) async {
+    final int dot = f.name.lastIndexOf('.');
+    final String base = dot > 0 ? f.name.substring(0, dot) : f.name;
+    final String? name = await askText(
+      context,
+      title: context.tr('rename'),
+      initial: base,
+      hint: context.tr('name_hint'),
+      okLabel: context.tr('save'),
+      maxLength: 60,
+    );
+    if (name == null || name.trim().isEmpty || name.trim() == base) return;
+    if (_playingPath == f.path) await _stopPlayback();
+    final bool ok = await nativeTools.recRename(f.path, name.trim());
+    if (!mounted) return;
+    if (!ok) showToast(context, context.tr('rename_failed'));
+    await _reload();
+  }
+
   Future<void> _delete(RecordingFile f) async {
     final bool yes = await askConfirm(
       context,
@@ -396,12 +415,24 @@ class _RecorderPageState extends State<RecorderPage> {
                               ),
                               onPressed: () => _togglePlay(f),
                             ),
-                            trailing: IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: AppColors.textLow,
-                              ),
-                              onPressed: () => _delete(f),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    color: AppColors.textLow,
+                                  ),
+                                  onPressed: () => _rename(f),
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: AppColors.textLow,
+                                  ),
+                                  onPressed: () => _delete(f),
+                                ),
+                              ],
                             ),
                           );
                         },

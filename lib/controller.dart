@@ -233,6 +233,9 @@ class AppController extends ChangeNotifier {
   SongSort sortMode = SongSort.title;
   final Map<int, SongModel> _byId = <int, SongModel>{};
 
+  /// 使用者自己改的歌名（只改 App 裡顯示的，不動手機裡的檔案）。
+  final Map<int, String> _titles = <int, String>{};
+
   /// 看過的所有歌（不會清掉），讓佇列裡的歌隨時都找得到資料。
   final Map<int, SongModel> _known = <int, SongModel>{};
 
@@ -298,6 +301,20 @@ class AppController extends ChangeNotifier {
   Future<void> _loadPrefs() async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
+
+      try {
+        final Object? t = jsonDecode(p.getString('song_titles') ?? '{}');
+        if (t is Map) {
+          t.forEach((Object? k, Object? v) {
+            final int? id = int.tryParse('$k');
+            if (id != null && v is String && v.trim().isNotEmpty) {
+              _titles[id] = v;
+            }
+          });
+        }
+      } catch (_) {
+        // 壞掉就當作沒改過。
+      }
 
       final List<String> fav = p.getStringList('fav') ?? <String>[];
       for (final String e in fav) {
@@ -664,6 +681,7 @@ class AppController extends ChangeNotifier {
       );
       songs = all
           .where((SongModel s) => (s.isMusic ?? true) && s.uri != null)
+          .map(_withTitle)
           .toList();
       _byId.clear();
       for (final SongModel s in songs) {
@@ -680,6 +698,40 @@ class AppController extends ChangeNotifier {
       error = '$e';
     }
     notifyListeners();
+  }
+
+  SongModel _withTitle(SongModel s) {
+    final String? t = _titles[s.id];
+    if (t == null) return s;
+    final Map<dynamic, dynamic> m = Map<dynamic, dynamic>.of(s.getMap);
+    m['title'] = t;
+    return SongModel(m);
+  }
+
+  /// 改歌名。空白代表還原成原本的名字（要重新整理歌曲才會變回來）。
+  Future<void> renameSong(SongModel s, String title) async {
+    final String t = title.trim();
+    if (t.isEmpty) {
+      _titles.remove(s.id);
+    } else {
+      _titles[s.id] = t;
+      final SongModel n = _withTitle(s);
+      songs = songs.map((SongModel e) => e.id == s.id ? n : e).toList();
+      _byId[s.id] = n;
+      _known[s.id] = n;
+      if (current?.id == s.id) current = n;
+      _rebuildDerived();
+    }
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setString('song_titles', jsonEncode(
+        _titles.map((int k, String v) => MapEntry<String, String>('$k', v)),
+      ));
+    } catch (_) {
+      // 存不到就算了。
+    }
+    if (t.isEmpty) await loadLibrary(silent: true);
   }
 
   void setSort(SongSort mode) {

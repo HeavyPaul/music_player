@@ -256,6 +256,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("recRename".equals(method)) {
+                String path = call.argument("path");
+                String name = call.argument("name");
+                result.success(Boolean.valueOf(recRename(path, name)));
             } else if ("recPlay".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recPlay(path)));
@@ -710,7 +714,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             }
             long when = System.currentTimeMillis() + Math.max(1, minutes) * 60000L;
             AlarmReceiver.clearNotification(appContext);
-            AlarmReceiver.setAt(appContext, id + AlarmReceiver.SNOOZE_BASE, when);
+            AlarmReceiver.setSnooze(appContext, id, when);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "alarmSnooze failed", t);
@@ -1005,6 +1009,32 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         recPlayStop();
         return new File(path).delete();
+    }
+
+    private boolean recRename(String path, String name) {
+        if (!insideRecDir(path) || name == null) {
+            return false;
+        }
+        String clean = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+        if (clean.length() > 80) {
+            clean = clean.substring(0, 80).trim();
+        }
+        while (clean.startsWith(".")) {
+            clean = clean.substring(1).trim();
+        }
+        if (clean.isEmpty()) {
+            return false;
+        }
+        File from = new File(path);
+        String old = from.getName();
+        int dot = old.lastIndexOf('.');
+        String ext = dot >= 0 ? old.substring(dot) : "";
+        File to = new File(from.getParentFile(), clean + ext);
+        if (to.exists() || !insideRecDir(to.getPath())) {
+            return false;
+        }
+        recPlayStop();
+        return from.renameTo(to);
     }
 
     private boolean recPlay(String path) {

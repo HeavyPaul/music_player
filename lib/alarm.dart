@@ -120,6 +120,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   bool _ringing = false;
 
+  /// 按了貪睡、正在等再響的鬧鐘編號。
+  final Set<int> _snoozed = <int>{};
+
   /// 在通知列顯示「下一個鬧鐘還有多久」。
   bool countdown = true;
   String _lastSig = '';
@@ -280,10 +283,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     final NavigatorState? nav = rootNavKey.currentState;
     if (nav == null) return; // 畫面還沒好，下次再看
     _ringing = true;
-    if (hit.days == 0 && hit.on) {
-      hit.on = false; // 只響一次的鬧鐘，響過就關掉
-      unawaited(save());
-    }
+    _snoozed.remove(hit.id);
     unawaited(
       nav
           .push<void>(
@@ -292,7 +292,14 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
               builder: (BuildContext c) => AlarmRingPage(alarm: hit!),
             ),
           )
-          .whenComplete(() => _ringing = false),
+          .whenComplete(() {
+            _ringing = false;
+            // 只響一次的鬧鐘：真的停掉了才關；按了貪睡就先開著，等 10 分鐘後再響。
+            if (hit!.days == 0 && hit.on && !_snoozed.contains(hit.id)) {
+              hit.on = false;
+              unawaited(save());
+            }
+          }),
     );
   }
 
@@ -319,6 +326,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   /// 停止（或貪睡）正在響的鬧鐘。音樂是原生那邊在播，這裡只要通知它。
   Future<void> stopRinging(AlarmItem a, {bool snooze = false}) async {
     if (snooze) {
+      _snoozed.add(a.id);
       await nativeTools.alarmSnooze(a.id, 10);
     }
     await nativeTools.alarmClear();

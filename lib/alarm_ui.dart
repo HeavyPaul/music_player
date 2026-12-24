@@ -380,6 +380,29 @@ class _AlarmEditorState extends State<_AlarmEditor> {
             ),
           ),
           const SizedBox(height: 6),
+          Text(
+            context.tr('alarm_repeat'),
+            style: const TextStyle(color: AppColors.textMid, fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: <Widget>[
+              for (final MapEntry<String, int> e in <String, int>{
+                'alarm_once': 0,
+                'alarm_every_day': 127,
+                'alarm_weekdays': 31,
+                'alarm_weekends': 96,
+              }.entries)
+                ChoiceChip(
+                  label: Text(context.tr(e.key)),
+                  selected: a.days == e.value,
+                  onSelected: (_) => setState(() => a.days = e.value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[

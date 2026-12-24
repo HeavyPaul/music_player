@@ -570,6 +570,22 @@ Future<void> showSongMenu(
               },
             ),
           MenuRow(
+            icon: Icons.edit_outlined,
+            label: sheetContext.tr('rename'),
+            onTap: () async {
+              Navigator.of(sheetContext).pop();
+              final String? name = await askText(
+                context,
+                title: context.tr('rename'),
+                initial: song.title,
+                hint: context.tr('name_hint'),
+                okLabel: context.tr('save'),
+                maxLength: 80,
+              );
+              if (name != null) await app.renameSong(song, name);
+            },
+          ),
+          MenuRow(
             icon: Icons.info_outline_rounded,
             label: sheetContext.tr('menu_song_info'),
             onTap: () {

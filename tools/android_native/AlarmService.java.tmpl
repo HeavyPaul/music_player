@@ -332,7 +332,7 @@ public final class AlarmService extends Service {
         int id = alarmId;
         stopAlarm();
         if (id >= 0) {
-            AlarmReceiver.setAt(this, id + AlarmReceiver.SNOOZE_BASE, System.currentTimeMillis() + SNOOZE_MS);
+            AlarmReceiver.setSnooze(this, id, System.currentTimeMillis() + SNOOZE_MS);
         }
     }
 

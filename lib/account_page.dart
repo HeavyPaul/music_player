@@ -380,14 +380,6 @@ class AccountPage extends StatelessWidget {
                     style: const TextStyle(color: AppColors.textMid, fontSize: 14),
                   ),
                 ],
-                if (renews != null) ...<Widget>[
-                  const SizedBox(height: 10),
-                  Text(
-                    c.tr('acct_renews', <String, String>{'date': fmtDate(renews)}),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: AppColors.textHi, fontSize: 13.5),
-                  ),
-                ],
               ],
             ),
           );

@@ -84,6 +84,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
             if (id < SNOOZE_BASE) {
                 afterFire(ctx, id);
+            } else {
+                sp.edit().remove("snooze_" + real).apply();
+                refreshNext(ctx);
             }
         } catch (Throwable t) {
             Log.w(TAG, "onReceive failed", t);
@@ -242,7 +245,18 @@ public final class AlarmReceiver extends BroadcastReceiver {
         return false;
     }
 
+    /** Rings alarm realId again at 'when' and shows that time in the countdown notification. */
+    static void setSnooze(Context ctx, int realId, long when) {
+        setAt(ctx, realId + SNOOZE_BASE, when);
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("snooze_" + realId, when).apply();
+        refreshNext(ctx);
+    }
+
     static void cancel(Context ctx, int id) {
+        if (id >= SNOOZE_BASE) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove("snooze_" + (id - SNOOZE_BASE)).apply();
+        }
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am != null) {
             am.cancel(ringIntent(ctx, id));
@@ -300,6 +314,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
             long best = -1L;
             if (sp.getInt(KEY_COUNTDOWN, 1) != 0) {
                 for (Item it : readList(sp)) {
+                    long snoozed = sp.getLong("snooze_" + it.id, 0L);
+                    if (snoozed > now && (best < 0 || snoozed < best)) {
+                        best = snoozed;
+                    }
                     if (!it.on) {
                         continue;
                     }

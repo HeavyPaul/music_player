@@ -416,6 +416,9 @@ class NativeTools {
   Future<bool> recDelete(String path) =>
       _bool('recDelete', <String, Object?>{'path': path});
 
+  Future<bool> recRename(String path, String name) =>
+      _bool('recRename', <String, Object?>{'path': path, 'name': name});
+
   Future<bool> recPlay(String path) =>
       _bool('recPlay', <String, Object?>{'path': path});
 
