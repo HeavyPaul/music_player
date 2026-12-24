@@ -102,6 +102,25 @@ class _SongListPageState extends State<SongListPage> {
     );
   }
 
+  /// 在歌單裡直接挑歌加進來（已經在歌單裡的不會再出現）。
+  Future<void> _addSongs(BuildContext context) async {
+    final UserPlaylist p = widget.playlist!;
+    final List<SongModel> pool =
+        app.songs.where((SongModel s) => !p.songIds.contains(s.id)).toList();
+    final List<SongModel>? picked = await showAppSheet<List<SongModel>>(
+      context,
+      (BuildContext c) => _AddSongsSheet(songs: pool),
+    );
+    if (picked == null || picked.isEmpty || !context.mounted) return;
+    final int n = app.addSongsToPlaylist(p, picked);
+    if (n > 0) {
+      showToast(
+        context,
+        context.tr('toast_added_n_to', <String, String>{'n': '$n', 'name': p.name}),
+      );
+    }
+  }
+
   Widget _topBar(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
@@ -121,6 +140,12 @@ class _SongListPageState extends State<SongListPage> {
             icon: const Icon(Icons.checklist_rounded, color: AppColors.textHi),
             onPressed: _sel.enter,
           ),
+          if (widget.playlist != null)
+            IconButton(
+              tooltip: context.tr('pl_add_songs'),
+              icon: const Icon(Icons.playlist_add_rounded, color: AppColors.textHi),
+              onPressed: () => _addSongs(context),
+            ),
           if (widget.playlist != null)
             PopupMenuButton<String>(
               color: AppColors.surface,
@@ -483,6 +508,133 @@ class _SearchPageState extends State<SearchPage> {
           onMore: () => showSongMenu(context, s),
         );
       },
+    );
+  }
+}
+
+
+/// 選歌的底部視窗：可以搜尋、勾選很多首，按下面的按鈕一次加進歌單。
+class _AddSongsSheet extends StatefulWidget {
+  const _AddSongsSheet({required this.songs});
+
+  final List<SongModel> songs;
+
+  @override
+  State<_AddSongsSheet> createState() => _AddSongsSheetState();
+}
+
+class _AddSongsSheetState extends State<_AddSongsSheet> {
+  String _q = '';
+  final Set<int> _chosen = <int>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final String q = _q.trim().toLowerCase();
+    final List<SongModel> list = q.isEmpty
+        ? widget.songs
+        : widget.songs
+            .where(
+              (SongModel s) =>
+                  s.title.toLowerCase().contains(q) ||
+                  (s.artist ?? '').toLowerCase().contains(q),
+            )
+            .toList();
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        context.tr('pl_add_songs'),
+                        style: const TextStyle(
+                          color: AppColors.textHi,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        if (_chosen.length == list.length) {
+                          _chosen.clear();
+                        } else {
+                          _chosen.addAll(list.map((SongModel s) => s.id));
+                        }
+                      }),
+                      child: Text(context.tr('select_all')),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                child: TextField(
+                  onChanged: (String v) => setState(() => _q = v),
+                  style: const TextStyle(color: AppColors.textHi),
+                  decoration: InputDecoration(
+                    hintText: context.tr('search_hint'),
+                    hintStyle: const TextStyle(color: AppColors.textLow),
+                    prefixIcon: const Icon(Icons.search_rounded, color: AppColors.textLow),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (BuildContext c, int i) {
+                    final SongModel s = list[i];
+                    final bool on = _chosen.contains(s.id);
+                    return CheckboxListTile(
+                      value: on,
+                      activeColor: AppColors.violet,
+                      controlAffinity: ListTileControlAffinity.trailing,
+                      title: Text(
+                        s.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textHi),
+                      ),
+                      subtitle: Text(
+                        (s.artist == null || s.artist == '<unknown>') ? '' : s.artist!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textLow),
+                      ),
+                      onChanged: (bool? v) => setState(() {
+                        if (v == true) {
+                          _chosen.add(s.id);
+                        } else {
+                          _chosen.remove(s.id);
+                        }
+                      }),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                child: GradientButton(
+                  label: context.tr('pl_add_n', <String, String>{'n': '${_chosen.length}'}),
+                  icon: Icons.playlist_add_rounded,
+                  onTap: _chosen.isEmpty
+                      ? () {}
+                      : () => Navigator.of(context).pop(
+                            widget.songs.where((SongModel s) => _chosen.contains(s.id)).toList(),
+                          ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

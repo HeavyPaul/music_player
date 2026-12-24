@@ -353,8 +353,14 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 fileRequest(true, name, text, result);
             } else if ("openFile".equals(method)) {
                 fileRequest(false, null, null, result);
+            } else if ("closeApp".equals(method)) {
+                Activity ca = activity;
+                if (ca != null) {
+                    ca.moveTaskToBack(true);
+                }
+                result.success(Boolean.TRUE);
             } else if ("trash".equals(method) || "restore".equals(method)
-                    || "deleteForever".equals(method)) {
+                    || "deleteForever".equals(method) || "deleteVideo".equals(method)) {
                 List<?> ids = call.argument("ids");
                 mediaRequest(method, ids, result);
             } else {
@@ -1381,7 +1387,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         for (Object o : ids) {
             if (o instanceof Number) {
                 uris.add(ContentUris.withAppendedId(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, ((Number) o).longValue()));
+                        "deleteVideo".equals(kind) ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, ((Number) o).longValue()));
             }
         }
         if (uris.isEmpty()) {

@@ -98,6 +98,22 @@ class VideoLibrary extends ChangeNotifier {
     await load(silent: true);
   }
 
+  /// 影片真的刪掉之後：忘掉自訂名稱，重新讀清單。
+  Future<void> forgetVideo(VideoItem v) async {
+    if (_titles.remove(v.id) != null) {
+      try {
+        final SharedPreferences p = await SharedPreferences.getInstance();
+        await p.setString(
+          'video_titles',
+          jsonEncode(_titles.map((int k, String s) => MapEntry<String, String>('$k', s))),
+        );
+      } catch (_) {
+        // 存不到就算了。
+      }
+    }
+    await load(silent: true);
+  }
+
   Future<List<VideoItem>> _query() async {
     await _loadTitles();
     final List<dynamic>? raw =

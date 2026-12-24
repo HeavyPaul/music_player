@@ -48,6 +48,9 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     _tab = TabController(length: 2, vsync: this);
+    _tab.addListener(() {
+      if (mounted) setState(() {});
+    });
     // 等第一個畫面出來之後才開始讀歌、跳權限視窗。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       lyricsCtl.attach();
@@ -209,7 +212,19 @@ class _HomePageState extends State<HomePage>
         removeBottom: true,
         child: const MiniPlayer(),
       ),
-      _SectionNav(index: _section, onChanged: _setSection),
+      _SectionNav(
+        index: _section,
+        playlistsOn: _tab.index == 1,
+        onChanged: _setSection,
+        onMusic: () {
+          _setSection(0);
+          if (_tab.index != 0) _tab.animateTo(0);
+        },
+        onPlaylists: () {
+          _setSection(0);
+          if (_tab.index != 1) _tab.animateTo(1);
+        },
+      ),
     ];
   }
 
@@ -267,10 +282,19 @@ class _HomePageState extends State<HomePage>
 // =====================================================================
 
 class _SectionNav extends StatelessWidget {
-  const _SectionNav({required this.index, required this.onChanged});
+  const _SectionNav({
+    required this.index,
+    required this.playlistsOn,
+    required this.onChanged,
+    required this.onMusic,
+    required this.onPlaylists,
+  });
 
   final int index;
+  final bool playlistsOn;
   final ValueChanged<int> onChanged;
+  final VoidCallback onMusic;
+  final VoidCallback onPlaylists;
 
   @override
   Widget build(BuildContext context) {
@@ -279,8 +303,8 @@ class _SectionNav extends StatelessWidget {
       _NavItem(
         icon: Icons.music_note_rounded,
         label: context.tr('nav_music'),
-        selected: index == 0,
-        onTap: () => onChanged(0),
+        selected: index == 0 && !playlistsOn,
+        onTap: onMusic,
       ),
       if (kVideoEnabled)
         _NavItem(
@@ -289,6 +313,12 @@ class _SectionNav extends StatelessWidget {
           selected: index == 1,
           onTap: () => onChanged(1),
         ),
+      _NavItem(
+        icon: Icons.queue_music_rounded,
+        label: context.tr('nav_playlist'),
+        selected: index == 0 && playlistsOn,
+        onTap: onPlaylists,
+      ),
       if (kNativeEnabled) ...<Widget>[
         _NavItem(
           icon: Icons.mic_rounded,

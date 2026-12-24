@@ -151,6 +151,30 @@ class _VideosSectionState extends State<VideosSection> {
               if (name != null) await videos.renameVideo(v, name);
             },
           ),
+          MenuRow(
+            icon: Icons.delete_outline_rounded,
+            label: c.tr('delete'),
+            onTap: () async {
+              Navigator.of(c).pop();
+              final bool yes = await askConfirm(
+                context,
+                title: context.tr('video_del_title'),
+                message: context.tr('video_del_msg', <String, String>{'name': v.title}),
+                okLabel: context.tr('delete'),
+              );
+              if (!yes || !context.mounted) return;
+              final MediaOutcome r = await nativeTools.deleteVideos(<int>[v.id]);
+              if (!context.mounted) return;
+              if (r == MediaOutcome.ok) {
+                await videos.forgetVideo(v);
+                if (context.mounted) showToast(context, context.tr('video_deleted'));
+              } else if (r == MediaOutcome.unsupported) {
+                showToast(context, context.tr('video_del_unsupported'));
+              } else if (r == MediaOutcome.error) {
+                showToast(context, context.tr('del_failed'));
+              }
+            },
+          ),
           const SizedBox(height: 12),
         ],
       ),

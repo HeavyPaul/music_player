@@ -577,6 +577,19 @@ class NativeTools {
 
   Future<MediaOutcome> trash(List<int> ids) => _media('trash', ids);
 
+  /// 永久刪除影片（系統會跳出確認視窗）。
+  Future<MediaOutcome> deleteVideos(List<int> ids) => _media('deleteVideo', ids);
+
+  /// 把 App 收到背景（貪睡之後用，讓螢幕自己熄掉）。
+  Future<void> closeApp() async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('closeApp');
+    } catch (_) {
+      // 收不起來就算了。
+    }
+  }
+
   /// 從垃圾桶還原。
   Future<MediaOutcome> restore(List<int> ids) => _media('restore', ids);
 

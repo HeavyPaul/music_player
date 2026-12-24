@@ -346,13 +346,18 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
               unawaited(save());
             }
             {
-              // 貪睡或停止之後，都回到鬧鐘頁。
               final NavigatorState? n = rootNavKey.currentState;
               if (n != null) {
                 n.popUntil((Route<dynamic> r) => r.isFirst);
-                n.push<void>(
-                  MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
-                );
+                if (_snoozed.contains(hit.id)) {
+                  // 貪睡：直接收起 App，讓螢幕自己熄掉（要繼續睡）。
+                  unawaited(nativeTools.closeApp());
+                } else {
+                  // 停止：回到鬧鐘頁。
+                  n.push<void>(
+                    MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
+                  );
+                }
               }
             }
           }),

@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -117,7 +119,8 @@ public final class AlarmService extends Service {
             }
         }
         gradual = item == null || item.gradual;
-        volume = gradual ? 0.05f : 1.0f;
+        volume = gradual ? 0.25f : 1.0f;
+        takeAudioFocus();
         queue = new ArrayList<String>();
         if (item != null) {
             for (String part : item.songs.split(",")) {
@@ -148,7 +151,7 @@ public final class AlarmService extends Service {
     private final Runnable rampStep = new Runnable() {
         @Override
         public void run() {
-            volume = Math.min(1.0f, volume + 1.0f / 30.0f);
+            volume = Math.min(1.0f, volume + 0.75f / 20.0f);
             applyVolume();
             if (volume < 1.0f) {
                 handler.postDelayed(this, 1000L);
@@ -172,6 +175,59 @@ public final class AlarmService extends Service {
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
+    }
+
+    private AudioFocusRequest focusRequest;
+    private boolean focusTaken;
+
+    private final AudioManager.OnAudioFocusChangeListener focusListener =
+            new AudioManager.OnAudioFocusChangeListener() {
+                @Override
+                public void onAudioFocusChange(int change) {
+                    // the alarm keeps ringing whatever other apps do
+                }
+            };
+
+    /** Ask for the sound exclusively, so music in this app and other apps pauses while the alarm rings. */
+    private void takeAudioFocus() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(alarmAttrs())
+                        .setOnAudioFocusChangeListener(focusListener)
+                        .build();
+                am.requestAudioFocus(focusRequest);
+            } else {
+                am.requestAudioFocus(focusListener, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN);
+            }
+            focusTaken = true;
+        } catch (Throwable t) {
+            Log.w(TAG, "audio focus failed", t);
+        }
+    }
+
+    private void giveBackAudioFocus() {
+        if (!focusTaken) {
+            return;
+        }
+        focusTaken = false;
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+                am.abandonAudioFocusRequest(focusRequest);
+            } else {
+                am.abandonAudioFocus(focusListener);
+            }
+        } catch (Throwable ignore) {
+            // nothing more to do
+        }
     }
 
     private void releasePlayer() {
@@ -319,6 +375,7 @@ public final class AlarmService extends Service {
     void stopAlarm() {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
+        giveBackAudioFocus();
         instance = null;
         try {
             SharedPreferences sp = getSharedPreferences(AlarmReceiver.PREFS, Context.MODE_PRIVATE);
@@ -344,6 +401,7 @@ public final class AlarmService extends Service {
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         releasePlayer();
+        giveBackAudioFocus();
         if (instance == this) {
             instance = null;
         }
