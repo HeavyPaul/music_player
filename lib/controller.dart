@@ -20,6 +20,7 @@ import 'lyrics_service.dart';
 import 'native_tools.dart';
 import 'playback_fx.dart';
 import 'queue_model.dart';
+import 'wave_art.dart';
 import 'settings.dart';
 
 enum SongSort { title, artist, added }
@@ -1221,7 +1222,7 @@ class AppController extends ChangeNotifier {
       title: (clip && e.label.isNotEmpty) ? e.label : s.title,
       artist: artistOf(s),
       album: clip ? s.title : s.album,
-      artUri: Uri.parse('content://media/external/audio/media/${s.id}'),
+      artUri: WaveArt.forSong(s.id),
       extras: <String, dynamic>{'uid': e.uid},
     );
     final UriAudioSource base = AudioSource.uri(Uri.parse(s.uri!), tag: tag);

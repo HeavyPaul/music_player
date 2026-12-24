@@ -12,6 +12,7 @@ import 'entitlements.dart';
 import 'home_page.dart';
 import 'i18n.dart';
 import 'headset.dart';
+import 'wave_art.dart';
 import 'widget_sync.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
   unawaited(headset.start());
   widgetSync.start();
   String? startupNote;
+  await WaveArt.init();
   try {
     await JustAudioBackground.init(
       androidNotificationChannelId: 'com.yourname.musicplayer.channel.audio',

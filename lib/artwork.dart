@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'theme.dart';
+import 'wave_art.dart';
 
 class ArtCache {
   ArtCache._();
@@ -118,23 +119,18 @@ class _CoverArtState extends State<CoverArt> {
   }
 
   Widget _placeholder(double size) {
-    final Color c1 = hueColor(widget.id, lightness: 0.42);
-    final Color c2 = hueColor(widget.id + 5, lightness: 0.2);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[c1, c2],
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        CustomPaint(painter: WavePainter(waveBucket(widget.id))),
+        Center(
+          child: Icon(
+            Icons.music_note_rounded,
+            color: const Color(0xB3FFFFFF),
+            size: size * 0.38,
+          ),
         ),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.music_note_rounded,
-          color: const Color(0x99FFFFFF),
-          size: size * 0.42,
-        ),
-      ),
+      ],
     );
   }
 
