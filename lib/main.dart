@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
+import 'account.dart';
 import 'billing.dart';
 import 'entitlements.dart';
 import 'home_page.dart';
@@ -17,6 +18,7 @@ Future<void> main() async {
   // 先讀出使用者選的語言（預設英文），這樣第一個畫面就是正確的語言。
   await settings.load();
   await vip.load();
+  await account.load();
   // 向 Google Play 確認訂閱（不會擋住啟動，出錯也只是不能購買）。
   unawaited(billing.init());
   String? startupNote;

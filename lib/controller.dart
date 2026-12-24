@@ -94,6 +94,7 @@ class SavedClip {
     required this.name,
     required this.startMs,
     required this.endMs,
+    this.free = false,
   });
 
   final String id;
@@ -101,6 +102,10 @@ class SavedClip {
   String name;
   final int startMs;
   final int endMs;
+
+  /// 免費版時存的片段。免費版只留一個：再存新的，這個就會被取代。
+  /// VIP 時存的（或是備份還原回來的）不是 free，永遠不會被覆蓋。
+  final bool free;
 
   int get lengthMs => endMs - startMs;
 
@@ -110,6 +115,7 @@ class SavedClip {
         'name': name,
         'start': startMs,
         'end': endMs,
+        if (free) 'free': true,
       };
 
   static SavedClip? fromJson(Map<String, dynamic> j) {
@@ -126,6 +132,7 @@ class SavedClip {
       name: (j['name'] ?? '').toString(),
       startMs: s,
       endMs: e,
+      free: j['free'] == true,
     );
   }
 }
@@ -928,18 +935,33 @@ class AppController extends ChangeNotifier {
   // 片段（存下來的「第幾秒到第幾秒」）
   // =====================================================================
 
+  /// 免費版目前留著的那一個片段（沒有就是 null）。
+  SavedClip? get freeClip {
+    for (final SavedClip c in clips) {
+      if (c.free) return c;
+    }
+    return null;
+  }
+
+  /// 存一個片段。[free] 是 true（免費版）的時候，只留一個：新的存進來，前一個免費片段就被取代；
+  /// VIP 存的片段（不是 free）不會被動到。
   SavedClip addClip({
     required int songId,
     required String name,
     required int startMs,
     required int endMs,
+    bool free = false,
   }) {
+    if (free) {
+      clips.removeWhere((SavedClip e) => e.free);
+    }
     final SavedClip c = SavedClip(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       songId: songId,
       name: name.trim(),
       startMs: startMs,
       endMs: endMs,
+      free: free,
     );
     clips.insert(0, c);
     notifyListeners();

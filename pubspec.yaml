@@ -1,7 +1,7 @@
 name: music_player
 description: Soundlight - an offline music and video player.
 publish_to: "none"
-version: 1.6.1+30
+version: 1.7.0+33
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  google_sign_in: ^7.0.0
   in_app_purchase: ^3.2.0
   just_audio: ^0.9.40
   just_audio_background: ^0.0.1-beta.13

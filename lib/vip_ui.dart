@@ -13,7 +13,11 @@ import 'sheets.dart';
 import 'theme.dart';
 
 /// 打開 VIP 頁面。[fromLock] 是「點到被鎖住的功能」跳出來的，會先說明「這是進階功能」。
-Future<void> showVipSheet(BuildContext context, {bool fromLock = false}) {
+Future<void> showVipSheet(
+  BuildContext context, {
+  bool fromLock = false,
+  String? message,
+}) {
   unawaited(billing.refresh());
   return showModalBottomSheet<void>(
     context: context,
@@ -23,16 +27,23 @@ Future<void> showVipSheet(BuildContext context, {bool fromLock = false}) {
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
     builder: (BuildContext sheetContext) {
-      return _VipSheet(fromLock: fromLock, parent: context);
+      return _VipSheet(fromLock: fromLock, parent: context, message: message);
     },
   );
 }
 
 class _VipSheet extends StatelessWidget {
-  const _VipSheet({required this.fromLock, required this.parent});
+  const _VipSheet({
+    required this.fromLock,
+    required this.parent,
+    this.message,
+  });
 
   final bool fromLock;
   final BuildContext parent;
+
+  /// 取代預設的「這是進階功能」說明（例如片段超過 30 秒時用）。
+  final String? message;
 
   Widget _offerButton(BuildContext context, BillingOffer o) {
     final String label = context.tr(
@@ -103,7 +114,7 @@ class _VipSheet extends StatelessWidget {
               if (fromLock) ...<Widget>[
                 const SizedBox(height: 10),
                 Text(
-                  c.tr('vip_msg'),
+                  message ?? c.tr('vip_msg'),
                   style: const TextStyle(color: AppColors.textMid, fontSize: 14),
                 ),
               ],

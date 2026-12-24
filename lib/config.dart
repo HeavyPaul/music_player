@@ -24,3 +24,8 @@ const bool kBillingEnabled = true;
 /// 是否在「設定」裡顯示「測試者身份」開關（讓你自己開關 VIP 鎖來測試）。
 /// 上架的正式版（kStoreBuild）會自動隱藏：一般使用者不應該看到這個區塊。
 const bool kShowTestPanel = !kStoreBuild;
+
+/// Google 登入用的「Web 用戶端 ID」（在 Google Cloud 主控台建立，格式像 123-abc.apps.googleusercontent.com）。
+/// 這個 ID 是公開資訊（不是密碼），可以放在程式裡。
+/// 留空的話，「帳號」頁的登入按鈕會顯示「尚未設定」，其他功能完全不受影響。
+const String kGoogleWebClientId = '';

@@ -187,6 +187,20 @@ class NativeTools {
     }
   }
 
+  /// 用手機的瀏覽器（或 Google Play）打開一個網址，例如 Google Play 的訂閱管理頁。回傳有沒有成功打開。
+  Future<bool> openUrl(String url) async {
+    if (!kNativeEnabled) return false;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>(
+        'openUrl',
+        <String, Object?>{'url': url},
+      );
+      return raw == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 開啟系統的「儲存檔案」視窗，讓使用者選地方（手機、Google 雲端硬碟…），把文字存成檔案。
   Future<FileReply> saveTextFile(String name, String text) async {
     if (!kNativeEnabled) return const FileReply(FileStatus.error, why: 'no_native');

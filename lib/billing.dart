@@ -180,11 +180,19 @@ class BillingController extends ChangeNotifier {
 
   Future<void> _onPurchases(List<PurchaseDetails> list) async {
     bool active = false;
+    // 有好幾筆的時候，取購買時間最新的那一筆（只用來在「帳號」頁顯示方案和續訂日）。
+    String plan = '';
+    int since = 0;
     for (final PurchaseDetails p in list) {
       if (!kVipProductIds.contains(p.productID)) continue;
       if (p.status == PurchaseStatus.purchased ||
           p.status == PurchaseStatus.restored) {
         active = true;
+        final int t = int.tryParse(p.transactionDate ?? '') ?? 0;
+        if (t >= since) {
+          since = t;
+          plan = p.productID == kVipYearlyId ? 'yearly' : 'monthly';
+        }
       }
       // 訂閱一定要「確認收到」，不然 Google 三天後會自動退款。
       if (p.pendingCompletePurchase) {
@@ -195,7 +203,7 @@ class BillingController extends ChangeNotifier {
         }
       }
     }
-    if (active) vip.confirmPaid();
+    if (active) vip.confirmPaid(plan: plan, sinceMs: since);
     busy = false;
     notifyListeners();
   }

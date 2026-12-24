@@ -6,7 +6,6 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
-import 'entitlements.dart';
 import 'eq_controller.dart';
 import 'fx_ui.dart';
 import 'i18n.dart';
@@ -546,7 +545,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 icon: Icons.content_cut_rounded,
                 label: context.tr('chip_segment'),
                 highlighted: app.segment != null,
-                locked: vip.isLocked(Feature.clips),
                 onTap: () => showSegmentSheet(context),
               ),
               _ChipButton(

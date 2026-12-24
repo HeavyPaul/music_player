@@ -1,6 +1,8 @@
 // 這個檔案管「只聽這一段」和「片段」：
 // 在播放頁選出幾分幾秒到幾分幾秒，可以重複播、播一次，也可以存成片段，之後隨時再聽。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
@@ -12,6 +14,7 @@ import 'queue_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
+import 'vip_ui.dart';
 import 'widgets.dart';
 
 // =====================================================================
@@ -20,7 +23,6 @@ import 'widgets.dart';
 
 /// 從歌曲的「⋮」選單進來：先播這首（如果現在播的不是它），再打開「只播放其中一段」。
 Future<void> segmentForSong(BuildContext context, SongModel song) async {
-  if (!requireVip(context, Feature.clips)) return;
   if (app.current?.id != song.id || app.currentIsClip) {
     final bool ok = await app.playQueue(<SongModel>[song], 0);
     if (!context.mounted) return;
@@ -34,7 +36,6 @@ Future<void> segmentForSong(BuildContext context, SongModel song) async {
 }
 
 Future<void> showSegmentSheet(BuildContext context) {
-  if (!requireVip(context, Feature.clips)) return Future<void>.value();
   return showAppSheet<void>(
     context,
     (BuildContext sheetContext) => _SegmentSheet(parent: context),
@@ -58,9 +59,33 @@ class _SegmentSheetState extends State<_SegmentSheet> {
   /// 輸入的時間格式不對時，顯示在輸入欄下面的提醒。
   String? _timeErr;
 
+  void _onVip() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    vip.removeListener(_onVip);
+    super.dispose();
+  }
+
+  /// 這一段的長度現在能不能用（免費版最長 30 秒）。不行的話跳出 VIP 頁面並回傳 false。
+  bool _lengthOk() {
+    if (vip.clipLengthOk(_end - _start)) return true;
+    unawaited(
+      showVipSheet(
+        context,
+        fromLock: true,
+        message: context.tr('clip_vip_msg'),
+      ),
+    );
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
+    vip.addListener(_onVip);
     final SongModel? s = app.current;
     int total = app.player.duration?.inMilliseconds ?? 0;
     if (total <= 0 && s != null) total = durationMs(s);
@@ -203,6 +228,22 @@ class _SegmentSheetState extends State<_SegmentSheet> {
   Future<void> _save() async {
     final SongModel? s = app.current;
     if (s == null) return;
+    if (!_lengthOk()) return;
+    // 免費版只留一個片段：已經有的話，先問要不要取代。VIP 的片段不會被取代。
+    final bool free = !vip.clipsUnlimited;
+    final SavedClip? old = free ? app.freeClip : null;
+    if (old != null) {
+      final bool yes = await askConfirm(
+        context,
+        title: context.tr('clip_replace_title'),
+        message: context.tr(
+          'clip_replace_msg',
+          <String, String>{'name': old.name},
+        ),
+        okLabel: context.tr('clip_replace_ok'),
+      );
+      if (!yes || !mounted) return;
+    }
     final String suggested = '${s.title} ${fmtMs(_start)}-${fmtMs(_end)}';
     final String? name = await askText(
       context,
@@ -219,6 +260,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
       name: finalName,
       startMs: _start,
       endMs: _end,
+      free: free,
     );
     if (!mounted) return;
     Navigator.of(context).pop();
@@ -337,7 +379,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 14),
+            padding: const EdgeInsets.only(top: 6, bottom: 6),
             child: Text(
               context.tr(
                 'seg_length',
@@ -346,6 +388,31 @@ class _SegmentSheetState extends State<_SegmentSheet> {
               style: const TextStyle(color: AppColors.textMid, fontSize: 13.5),
             ),
           ),
+          if (!vip.clipsUnlimited) ...<Widget>[
+            Text(
+              vip.clipLengthOk(_end - _start)
+                  ? context.tr(
+                      'clip_free_note',
+                      <String, String>{'sec': '${kFreeClipMs ~/ 1000}'},
+                    )
+                  : context.tr(
+                      'clip_too_long',
+                      <String, String>{
+                        'sec': '${kFreeClipMs ~/ 1000}',
+                        't': fmtMsTenth(_end - _start),
+                      },
+                    ),
+              style: TextStyle(
+                color: vip.clipLengthOk(_end - _start)
+                    ? AppColors.textLow
+                    : AppColors.rose,
+                fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ] else
+            const SizedBox(height: 8),
           Row(
             children: <Widget>[
               Expanded(
@@ -353,6 +420,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
                   label: context.tr('seg_loop'),
                   icon: Icons.repeat_rounded,
                   onTap: () {
+                    if (!_lengthOk()) return;
                     app.startSegment(_start, _end, true);
                     Navigator.of(context).pop();
                   },
@@ -365,6 +433,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
                   icon: Icons.play_arrow_rounded,
                   filled: false,
                   onTap: () {
+                    if (!_lengthOk()) return;
                     app.startSegment(_start, _end, false);
                     Navigator.of(context).pop();
                   },

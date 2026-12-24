@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'about_page.dart';
+import 'account.dart';
 import 'backup_ui.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -247,6 +248,36 @@ class SettingsPage extends StatelessWidget {
                                       onChanged: vip.setLockOn,
                                     ),
                                     onTap: () => vip.setLockOn(!vip.lockOn),
+                                  ),
+                                  _tile(
+                                    icon: Icons.workspace_premium_rounded,
+                                    title: '假裝是 VIP 會員 (Test as VIP)',
+                                    subtitle: vip.unlocked
+                                        ? '開啟中：到「帳號」頁可以看到會員方案和續訂日（重開 App 會恢復）'
+                                        : '關閉中：用來預覽 VIP 畫面（不會真的扣款）',
+                                    trailing: Switch(
+                                      value: vip.unlocked,
+                                      onChanged: vip.simulateVip,
+                                    ),
+                                    onTap: () => vip.simulateVip(!vip.unlocked),
+                                  ),
+                                  ListenableBuilder(
+                                    listenable: account,
+                                    builder: (BuildContext c2, Widget? child2) {
+                                      return _tile(
+                                        icon: Icons.account_circle_outlined,
+                                        title: '假裝已登入 Google (Test sign-in)',
+                                        subtitle: account.signedIn
+                                            ? '開啟中：首頁左上角和「帳號」頁會顯示假帳號'
+                                            : '關閉中：用來預覽登入後的畫面',
+                                        trailing: Switch(
+                                          value: account.signedIn,
+                                          onChanged: account.simulate,
+                                        ),
+                                        onTap: () =>
+                                            account.simulate(!account.signedIn),
+                                      );
+                                    },
                                   ),
                                 ],
                               );

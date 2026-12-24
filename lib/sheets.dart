@@ -488,7 +488,6 @@ Future<void> showSongMenu(
   // 要 VIP 才能用的項目：變灰色並加上小鎖頭，但還是可以點，點了才會提醒。
   final bool queueLocked =
       app.hasQueue && vip.queueSlotsLeft(app.queuedUp.length) <= 0;
-  final bool clipLocked = vip.isLocked(Feature.clips);
   const Widget lockIcon = Icon(
     Icons.lock_outline_rounded,
     color: AppColors.textLow,
@@ -535,8 +534,6 @@ Future<void> showSongMenu(
           ),
           MenuRow(
             icon: Icons.content_cut_rounded,
-            color: clipLocked ? AppColors.textLow : null,
-            trailing: clipLocked ? lockIcon : null,
             label: sheetContext.tr('seg_title'),
             onTap: () {
               Navigator.of(sheetContext).pop();

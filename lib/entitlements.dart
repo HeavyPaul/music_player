@@ -2,11 +2,13 @@
 //
 // 自己用 GitHub 做的測試版（kStoreBuild = false）預設全部功能都開放。
 // 測試版可以在「設定」最下面打開「假裝是免費使用者」：
-// 打開後，進階功能（片段、待播清單第 3 首起、超過 2 倍的速度）就會變灰色，點了才會提醒。
+// 打開後，進階功能（待播清單第 3 首起、超過 2 倍的速度）就會變灰色，點了才會提醒；
+// 片段（剪下一段）免費版也能用，只是最長 30 秒、而且只留 1 個（見 kFreeClipMs），超過要 VIP。
 // 上架的正式版（打包時加 --dart-define=SOUNDLIGHT_STORE=true）會自動開啟限制、隱藏測試開關。
 // 使用者在 Google Play 訂閱之後，billing.dart 會呼叫 vip.confirmPaid()，限制就解開。
-// 被鎖住的入口已經加好了：片段、待播清單（免費版可以排 kFreeQueueMax 首，第 3 首開始要 VIP）、
-// 超過 kFreeMaxSpeed 的播放速度。被鎖住的按鈕會變灰色，點下去會跳出 VIP 頁面（vip_ui.dart）。
+// 被鎖住的入口已經加好了：待播清單（免費版可以排 kFreeQueueMax 首，第 3 首開始要 VIP）、
+// 超過 kFreeMaxSpeed 的播放速度；片段則是限制長度和數量（segment_ui.dart）。
+// 被鎖住的按鈕會變灰色，點下去會跳出 VIP 頁面（vip_ui.dart）。
 
 import 'dart:async';
 
@@ -17,7 +19,7 @@ import 'config.dart';
 import 'vip_ui.dart';
 
 /// 以後可能要收費的功能。
-enum Feature { clips, queue, fastSpeed }
+enum Feature { queue, fastSpeed }
 
 /// 是否預設啟用「要買 VIP 才能用」的限制。只有上架的正式版（kStoreBuild）是 true；測試版是 false＝全部開放。
 const bool kVipLockEnabled = kStoreBuild;
@@ -39,6 +41,39 @@ bool paidStillValid(int paidAtMs, int nowMs) {
   return paidAtMs > 0 && nowMs >= paidAtMs && nowMs - paidAtMs <= kPaidGraceMs;
 }
 
+/// 免費版的片段最長多久（毫秒）：30 秒。超過要 VIP。
+const int kFreeClipMs = 30 * 1000;
+
+/// 日期往後推 [months] 個月。那個月沒有這一天的話就用最後一天（1/31 加 1 個月＝2/28）。
+DateTime addMonthsClamped(DateTime d, int months) {
+  final int total = d.year * 12 + (d.month - 1) + months;
+  final int y = total ~/ 12;
+  final int m = total % 12 + 1;
+  final int last = DateTime(y, m + 1, 0).day;
+  final int day = d.day > last ? last : d.day;
+  return DateTime(y, m, day, d.hour, d.minute, d.second);
+}
+
+/// 推算訂閱的下一次續訂日（也就是這一期的結束）。
+/// [plan] 是 'monthly' 或 'yearly'；[startMs] 是 Google Play 給的購買時間；
+/// 從那天開始每個月（或每年）往後推，找出「現在」之後最近的一天。
+/// 不知道方案或時間就回傳 null。這只是推算，確切日期以 Google Play 為準。
+DateTime? nextRenewal(String plan, int startMs, int nowMs) {
+  if (startMs <= 0) return null;
+  final int step = plan == 'monthly' ? 1 : (plan == 'yearly' ? 12 : 0);
+  if (step == 0) return null;
+  final DateTime start = DateTime.fromMillisecondsSinceEpoch(startMs);
+  // 手機時間比購買時間早一點點（時鐘誤差）也沒關係，當作剛剛購買。
+  final DateTime now =
+      DateTime.fromMillisecondsSinceEpoch(nowMs < startMs ? startMs : nowMs);
+  // 最多推 1200 期，資料壞掉的時候才不會一直跑。
+  for (int k = 1; k <= 1200; k++) {
+    final DateTime t = addMonthsClamped(start, step * k);
+    if (t.isAfter(now)) return t;
+  }
+  return null;
+}
+
 class VipState extends ChangeNotifier {
   /// 使用者是不是已經買了 VIP。
   bool unlocked = false;
@@ -48,10 +83,26 @@ class VipState extends ChangeNotifier {
 
   /// 哪些功能算進階功能（限制開著、而且沒買 VIP 的時候才會被鎖住）。固定不變。
   final Set<Feature> premium = <Feature>{
-    Feature.clips,
     Feature.queue,
     Feature.fastSpeed,
   };
+
+  /// 目前訂閱的方案：'monthly'、'yearly'，不知道就是空字串。只用來在「帳號」頁顯示。
+  String plan = '';
+
+  /// 這個訂閱在 Google Play 的購買時間（毫秒）；0＝不知道。只用來推算續訂日。
+  int sinceMs = 0;
+
+  /// 推算的下一次續訂日（也是這一期的結束）。不是 VIP 或不知道就是 null。
+  DateTime? get renewsAt => unlocked
+      ? nextRenewal(plan, sinceMs, DateTime.now().millisecondsSinceEpoch)
+      : null;
+
+  /// 片段不限長度、不限數量：已經是 VIP，或限制沒開（測試版預設）。
+  bool get clipsUnlimited => !lockOn || unlocked;
+
+  /// 這個長度（毫秒）的片段現在能不能用。免費版最長 [kFreeClipMs]。
+  bool clipLengthOk(int lengthMs) => clipsUnlimited || lengthMs <= kFreeClipMs;
 
   /// 這個功能現在能不能用。
   bool can(Feature f) => !lockOn || unlocked || !premium.contains(f);
@@ -76,16 +127,32 @@ class VipState extends ChangeNotifier {
   }
 
   /// Google Play 剛剛確認：這個帳號有有效的 VIP 訂閱。記下時間，離線的時候靠它撐一陣子。
-  void confirmPaid() {
+  /// [plan] 和 [sinceMs] 是方案和購買時間（知道才給），只用來在「帳號」頁顯示續訂日。
+  void confirmPaid({String plan = '', int sinceMs = 0}) {
     unlocked = true;
+    if (plan.isNotEmpty) this.plan = plan;
+    if (sinceMs > 0) this.sinceMs = sinceMs;
     notifyListeners();
     unawaited(_savePaid(DateTime.now().millisecondsSinceEpoch));
+  }
+
+  /// 測試版專用：假裝是 VIP（只存在這次執行，重開就沒了），用來看「帳號」頁的會員畫面。
+  void simulateVip(bool on) {
+    if (!kShowTestPanel) return;
+    unlocked = on;
+    plan = on ? 'monthly' : '';
+    sinceMs = on
+        ? DateTime.now().millisecondsSinceEpoch - 5 * 24 * 60 * 60 * 1000
+        : 0;
+    notifyListeners();
   }
 
   Future<void> _savePaid(int atMs) async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setInt('vip_paid_at', atMs);
+      await p.setString('vip_plan', plan);
+      await p.setInt('vip_since', sinceMs);
     } catch (_) {
       // 存不到就算了，下次啟動會再向 Google Play 確認。
     }
@@ -106,6 +173,8 @@ class VipState extends ChangeNotifier {
         DateTime.now().millisecondsSinceEpoch,
       )) {
         unlocked = true;
+        plan = p.getString('vip_plan') ?? '';
+        sinceMs = p.getInt('vip_since') ?? 0;
       }
       if (kShowTestPanel) {
         lockOn = p.getBool('vip_lock') ?? lockOn;

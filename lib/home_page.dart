@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'account_page.dart';
 import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -81,9 +82,18 @@ class _HomePageState extends State<HomePage>
 
   Widget _topBar(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 6, 6, 0),
+      padding: const EdgeInsets.fromLTRB(16, 6, 6, 0),
       child: Row(
         children: <Widget>[
+          Tooltip(
+            message: context.tr('acct_title'),
+            child: InkResponse(
+              radius: 28,
+              onTap: () => openAccount(context),
+              child: const AccountAvatar(size: 40),
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
@@ -96,7 +106,7 @@ class _HomePageState extends State<HomePage>
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
+                    fontSize: 26,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.5,
                   ),
