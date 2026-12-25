@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 通知的種類。
-enum ActKind { job, added, deleted }
+enum ActKind { job, added, deleted, rang }
 
 class ActEvent {
   ActEvent(this.at, this.kind, this.text);
@@ -33,15 +33,49 @@ class ActEvent {
 }
 
 class PlayRecord {
-  PlayRecord(this.at, this.songId, this.title, this.artist);
+  PlayRecord(
+    this.at,
+    this.songId,
+    this.title,
+    this.artist, {
+    this.media = 0,
+    this.uri = '',
+    this.startMs = 0,
+    this.listenedMs = 0,
+    this.endAt = 0,
+  });
 
   final int at;
   final int songId;
   final String title;
   final String artist;
 
-  Map<String, Object> toJson() =>
-      <String, Object>{'a': at, 'i': songId, 't': title, 'r': artist};
+  /// 0 = 手機裡的歌；1 = Podcast；2 = 電台。
+  final int media;
+
+  /// 網路節目的串流網址（點歷史記錄要再播它用）。
+  final String uri;
+
+  /// 開始聽的時候，節目播到第幾毫秒（Podcast 點一下要跳回這裡）。
+  final int startMs;
+
+  /// 這一次一共聽了多久（毫秒），聽的時候會一直更新。
+  int listenedMs;
+
+  /// 最後一次更新的時間（毫秒時間戳），也就是「聽到幾點」。
+  int endAt;
+
+  Map<String, Object> toJson() => <String, Object>{
+        'a': at,
+        'i': songId,
+        't': title,
+        'r': artist,
+        if (media != 0) 'o': media,
+        if (uri.isNotEmpty) 'u': uri,
+        if (startMs != 0) 's': startMs,
+        if (listenedMs != 0) 'l': listenedMs,
+        if (endAt != 0) 'e': endAt,
+      };
 
   static PlayRecord? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -50,15 +84,20 @@ class PlayRecord {
     final Object? t = j['t'];
     final Object? r = j['r'];
     if (a is! num || i is! num || t is! String) return null;
-    return PlayRecord(a.toInt(), i.toInt(), t, r is String ? r : '');
+    int n(Object? v) => v is num ? v.toInt() : 0;
+    final Object? u = j['u'];
+    return PlayRecord(
+      a.toInt(),
+      i.toInt(),
+      t,
+      r is String ? r : '',
+      media: n(j['o']),
+      uri: u is String ? u : '',
+      startMs: n(j['s']),
+      listenedMs: n(j['l']),
+      endAt: n(j['e']),
+    );
   }
-}
-
-/// 「月/日 時:分:秒」，不分語言都看得懂。
-String fmtStamp(int ms) {
-  final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
 }
 
 class ActivityLog extends ChangeNotifier {
@@ -112,6 +151,33 @@ class ActivityLog extends ChangeNotifier {
   void addPlay(int songId, String title, String artist) {
     plays.insert(0, PlayRecord(DateTime.now().millisecondsSinceEpoch, songId, title, artist));
     if (plays.length > _maxPlays) plays.removeRange(_maxPlays, plays.length);
+    notifyListeners();
+    unawaited(_savePlays());
+  }
+
+  /// 網路節目（Podcast／電台）開始聽：記一筆，之後用 [touchPlay] 更新聽了多久。
+  PlayRecord addOnlinePlay(int songId, String title, String artist, {required int media, required String uri, required int startMs}) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final PlayRecord r = PlayRecord(now, songId, title, artist, media: media, uri: uri, startMs: startMs, endAt: now);
+    plays.insert(0, r);
+    if (plays.length > _maxPlays) plays.removeRange(_maxPlays, plays.length);
+    notifyListeners();
+    unawaited(_savePlays());
+    return r;
+  }
+
+  /// 又聽了 [addMs] 毫秒。
+  void touchPlay(PlayRecord r, int addMs) {
+    if (!plays.contains(r)) return; // 已經被刪掉了
+    r.listenedMs += addMs;
+    r.endAt = DateTime.now().millisecondsSinceEpoch;
+    notifyListeners();
+    unawaited(_savePlays());
+  }
+
+  /// 刪掉一筆聽歌紀錄。
+  void removePlay(PlayRecord r) {
+    if (!plays.remove(r)) return;
     notifyListeners();
     unawaited(_savePlays());
   }

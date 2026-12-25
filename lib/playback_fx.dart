@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bg_job.dart';
 import 'entitlements.dart';
 import 'fx_logic.dart';
 import 'i18n.dart';
@@ -135,10 +136,17 @@ class PlaybackFx extends ChangeNotifier {
         await p.setSpeed(3.0);
       }
       await p.setSpeed(v);
+      if ((p.speed - v).abs() > 0.01) {
+        // 手機的播放器沒有照設定的速度放：顯示它實際的速度，並告訴使用者。
+        speed = p.speed;
+        notifyListeners();
+        plainToast(trNow('fx_speed_unsupported'));
+      }
     } catch (_) {
-      // 設定失敗就改回播放器實際的速度。
+      // 設定失敗就改回播放器實際的速度，並告訴使用者。
       speed = p.speed;
       notifyListeners();
+      plainToast(trNow('fx_speed_unsupported'));
     }
   }
 

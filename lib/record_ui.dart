@@ -151,6 +151,14 @@ class _RecorderPageState extends State<RecorderPage> {
       showToast(context, context.tr('rec_error'));
     }
     await _reload();
+    if (r == 'ok' && mounted && _files.isNotEmpty) {
+      // 錄好了：問一個名字（不想改就按取消，用原本的日期當名字）。
+      RecordingFile newest = _files.first;
+      for (final RecordingFile f in _files) {
+        if (f.modified > newest.modified) newest = f;
+      }
+      await _rename(newest);
+    }
   }
 
   Future<void> _togglePlay(RecordingFile f) async {

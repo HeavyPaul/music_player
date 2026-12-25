@@ -5,10 +5,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 
 import 'activity.dart';
 import 'alarm.dart';
 import 'bg_job.dart';
+import 'controller.dart';
+import 'online.dart';
+import 'sheets.dart';
 import 'i18n.dart';
 import 'calendar_tab.dart';
 import 'notes.dart';
@@ -186,6 +190,8 @@ class _ActivityPageState extends State<ActivityPage> {
         return Icons.library_add_outlined;
       case ActKind.deleted:
         return Icons.delete_outline_rounded;
+      case ActKind.rang:
+        return Icons.alarm_on_rounded;
     }
   }
 
@@ -237,6 +243,39 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  /// 毫秒 → 「分:秒」或「時:分:秒」（不分語言都看得懂）。
+  String _dur(int ms) {
+    final int s = ms ~/ 1000;
+    String two(int v) => v.toString().padLeft(2, '0');
+    final int h = s ~/ 3600;
+    final int m = (s % 3600) ~/ 60;
+    return h > 0 ? '$h:${two(m)}:${two(s % 60)}' : '${two(m)}:${two(s % 60)}';
+  }
+
+  Future<void> _playHistory(PlayRecord r) async {
+    showToast(context, context.tr('online_connecting'));
+    final SongModel s = songOfHistory(
+      id: r.songId,
+      title: r.title,
+      artist: r.artist,
+      uri: r.uri,
+      podcast: r.media == 1,
+    );
+    final bool ok = await app.playQueue(<SongModel>[s], 0);
+    if (!mounted) return;
+    if (!ok) {
+      showToast(context, context.tr('online_play_failed'));
+      return;
+    }
+    if (r.media == 1 && r.startMs > 1000) {
+      try {
+        await app.player.seek(Duration(milliseconds: r.startMs));
+      } catch (_) {
+        // 跳不過去就從頭聽。
+      }
+    }
+  }
+
   Widget _history(BuildContext context) {
     final List<PlayRecord> list = ActivityLog.instance.plays;
     if (list.isEmpty) {
@@ -256,11 +295,32 @@ class _ActivityPageState extends State<ActivityPage> {
       itemCount: list.length,
       itemBuilder: (BuildContext c, int i) {
         final PlayRecord r = list[i];
-        return _row(
-          Icons.music_note_rounded,
-          AppColors.violetSoft,
-          r.title,
-          sub: r.artist.isEmpty ? fmtStamp(r.at) : '${r.artist} · ${fmtStamp(r.at)}',
+        final Widget close = IconButton(
+          icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+          onPressed: () => ActivityLog.instance.removePlay(r),
+        );
+        if (r.media == 0) {
+          return _row(
+            Icons.music_note_rounded,
+            AppColors.violetSoft,
+            r.title,
+            sub: r.artist.isEmpty ? fmtStamp(r.at) : '${r.artist} · ${fmtStamp(r.at)}',
+            trailing: close,
+          );
+        }
+        // Podcast／電台：幾點到幾點、聽了多久；點一下再播（Podcast 會跳回當時聽的位置）。
+        final String span = '${fmtStamp(r.at).substring(0, 11)}–${fmtStamp(r.endAt > 0 ? r.endAt : r.at).substring(6, 11)}'
+            ' · ${_dur(r.listenedMs)}${r.media == 1 && r.startMs > 1000 ? ' · ▶ ${_dur(r.startMs)}' : ''}';
+        return InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: r.uri.isEmpty ? null : () => unawaited(_playHistory(r)),
+          child: _row(
+            r.media == 1 ? Icons.podcasts_rounded : Icons.radio_rounded,
+            AppColors.cyan,
+            r.title,
+            sub: r.artist.isEmpty ? span : '${r.artist}\n$span',
+            trailing: close,
+          ),
         );
       },
     );

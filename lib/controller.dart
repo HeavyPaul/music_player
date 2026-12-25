@@ -948,8 +948,48 @@ class AppController extends ChangeNotifier {
     return added;
   }
 
+  PlayRecord? _onlineRec;
+  Timer? _onlineTimer;
+  int _onlineTickAt = 0;
+
+  /// 電台／Podcast 不算音樂庫，但要記在歷史記錄裡：幾點開始、聽了多久（每 5 秒更新一次）。
+  void _recordOnline(SongModel s) {
+    final PlayRecord? cur = _onlineRec;
+    if (cur != null && cur.songId == s.id) return;
+    final String who = s.artist ?? '';
+    _onlineRec = ActivityLog.instance.addOnlinePlay(
+      s.id,
+      s.title,
+      who == '<unknown>' ? '' : who,
+      media: s.isPodcast == true ? 1 : 2,
+      uri: s.uri ?? '',
+      startMs: player.position.inMilliseconds,
+    );
+    _onlineTickAt = DateTime.now().millisecondsSinceEpoch;
+    _onlineTimer ??= Timer.periodic(const Duration(seconds: 5), (Timer t) => _onlineTick());
+  }
+
+  void _onlineTick() {
+    final PlayRecord? r = _onlineRec;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final int dt = now - _onlineTickAt;
+    _onlineTickAt = now;
+    if (r == null) return;
+    if (current?.id != r.songId) {
+      _onlineRec = null; // 換成別的了
+      return;
+    }
+    if (player.playing && dt > 0 && dt < 20000) {
+      ActivityLog.instance.touchPlay(r, dt);
+    }
+  }
+
   void _recordPlay(SongModel s) {
-    if (s.id <= -1000) return; // radio / podcast (online.dart): not part of the library
+    if (s.id <= -1000) {
+      _recordOnline(s); // radio / podcast (online.dart): not part of the library
+      return;
+    }
+    _onlineRec = null;
     if (_lastRecordedId == s.id) return;
     _lastRecordedId = s.id;
     final String who = s.artist ?? '';

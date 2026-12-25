@@ -9,6 +9,7 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'activity.dart';
 import 'alarm_ui.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -475,6 +476,16 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     if (nav == null) {
       unawaited(nativeTools.alarmLogAdd('screen not ready, will look again'));
       return; // 畫面還沒好，下次再看
+    }
+    // 通知頁記一筆：什麼時候響了、為什麼響（測試鬧鐘不記）。
+    if (hit.id != kTestAlarmId) {
+      String two(int v) => v.toString().padLeft(2, '0');
+      final String what = hit.id == kTimerAlarmId
+          ? trNow('act_rang_timer')
+          : (hit.isReminder
+              ? trNow('act_rang_reminder', <String, String>{'note': hit.note.isEmpty ? trNow('rem_default') : hit.note})
+              : trNow('act_rang_alarm', <String, String>{'t': '${two(hit.hour)}:${two(hit.minute)}'}));
+      ActivityLog.instance.add(ActKind.rang, what);
     }
     _ringing = true;
     _ringingId = hit.id;

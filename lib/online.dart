@@ -651,6 +651,10 @@ SongModel songOfStation(RadioStation s) => _synthetic(
       lengthMs: 0,
     );
 
+/// 從歷史記錄重建一首網路節目（點歷史記錄要再播它）。
+SongModel songOfHistory({required int id, required String title, required String artist, required String uri, required bool podcast}) =>
+    _synthetic(id: id, title: title, artist: artist, album: podcast ? artist : 'Radio', uri: uri, lengthMs: 0, podcast: podcast);
+
 SongModel songOfEpisode(PodcastShow show, PodcastEpisode e) => _synthetic(
       id: onlineSongId('pod:${e.url}'),
       title: e.title,
