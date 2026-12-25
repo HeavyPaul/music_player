@@ -18,8 +18,8 @@ String _norm(String s) =>
     _stripBrackets(s).toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
 
 class ArtistGuesser {
-  /// 回傳猜到的歌手；沒有把握就回傳 null；網路問題丟 [GuessNetworkError]。
-  static Future<String?> guess(String title, int? lengthMs) async {
+  /// 回傳找到的歌手（最多 3 位，最可能的排最前面）；找不到就是空的；網路問題丟 [GuessNetworkError]。
+  static Future<List<String>> candidates(String title, int? lengthMs) async {
     // 依歌名的文字挑 Apple 的商店地區，才拿得到原本語言的歌手名（不然中文歌手會變成英文名）。
     final List<String> stores = <String>[];
     if (RegExp(r'[\u3040-\u30ff]').hasMatch(title)) {
@@ -32,15 +32,15 @@ class ArtistGuesser {
     }
     stores.add('US');
     for (final String c in stores) {
-      final String? a = await _lookup(title, lengthMs, c);
-      if (a != null) return a;
+      final List<String> a = await _lookup(title, lengthMs, c);
+      if (a.isNotEmpty) return a;
     }
-    return null;
+    return <String>[];
   }
 
-  static Future<String?> _lookup(String title, int? lengthMs, String country) async {
+  static Future<List<String>> _lookup(String title, int? lengthMs, String country) async {
     final String key = _norm(title);
-    if (key.length < 2) return null;
+    if (key.length < 2) return <String>[];
     final Uri uri = Uri.https('itunes.apple.com', '/search', <String, String>{
       'term': _stripBrackets(title),
       'media': 'music',
@@ -59,9 +59,9 @@ class ArtistGuesser {
       }
       final String body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
       final Object? j = jsonDecode(body);
-      if (j is! Map<String, dynamic>) return null;
+      if (j is! Map<String, dynamic>) return <String>[];
       final Object? r = j['results'];
-      if (r is! List<dynamic>) return null;
+      if (r is! List<dynamic>) return <String>[];
       final int len = lengthMs ?? 0;
       final bool hasLen = len > 0;
       final List<Map<String, dynamic>> same = <Map<String, dynamic>>[];
@@ -76,19 +76,30 @@ class ArtistGuesser {
           if (tn == key || loose) same.add(e);
         }
       }
-      if (same.isEmpty) return null;
-      if (hasLen) {
-        // 長度相近（差 8 秒內）的結果，採用排最前面（最相關）的那個。
-        for (final Map<String, dynamic> e in same) {
-          final Object? t = e['trackTimeMillis'];
-          if (t is num && (t.toInt() - len).abs() <= 8000) return e['artistName'] as String;
+      if (same.isEmpty) return <String>[];
+      // 不同歌手各留一個（保留 Apple 的排序），最多 3 位。
+      List<String> distinct(Iterable<Map<String, dynamic>> list) {
+        final List<String> out = <String>[];
+        final Set<String> seen = <String>{};
+        for (final Map<String, dynamic> e in list) {
+          final String a = e['artistName'] as String;
+          if (seen.add(a.toLowerCase())) out.add(a);
         }
-        // 沒有長度相近的：只有一位歌手時才採用。
+        return out.take(3).toList();
       }
-      final Set<String> artists = <String>{
-        for (final Map<String, dynamic> e in same) (e['artistName'] as String).toLowerCase(),
-      };
-      return artists.length == 1 ? same.first['artistName'] as String : null;
+
+      if (hasLen) {
+        // 長度相近（差 8 秒內）的結果優先。
+        final List<Map<String, dynamic>> near = <Map<String, dynamic>>[
+          for (final Map<String, dynamic> e in same)
+            if (e['trackTimeMillis'] is num && ((e['trackTimeMillis'] as num).toInt() - len).abs() <= 8000) e,
+        ];
+        if (near.isNotEmpty) return distinct(near);
+        // 沒有長度相近的：只有一位歌手時才列出來。
+        final List<String> all = distinct(same);
+        return all.length == 1 ? all : <String>[];
+      }
+      return distinct(same);
     } on GuessNetworkError {
       rethrow;
     } on TimeoutException {
@@ -100,7 +111,7 @@ class ArtistGuesser {
     } on HttpException {
       throw const GuessNetworkError();
     } on FormatException {
-      return null;
+      return <String>[];
     } finally {
       client.close(force: true);
     }

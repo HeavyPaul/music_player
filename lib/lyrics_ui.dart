@@ -10,6 +10,7 @@ import 'artist_guess.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
+import 'guess_ui.dart';
 import 'i18n.dart';
 import 'lyric_card.dart';
 import 'lyrics_logic.dart';
@@ -232,16 +233,16 @@ Future<void> _toolSplit(BuildContext context, SongModel song) async {
 
 bool _toolGuessBusy = false;
 
-/// 用歌名去查歌手，找到就直接套用（會員功能；沒網路或找不到會告訴你）。
+/// 用歌名去查歌手，找到後讓你挑一位再套用（會員功能；沒網路或找不到會告訴你）。
 Future<void> _toolGuess(BuildContext context, SongModel song) async {
   if (_toolGuessBusy) return;
   if (!requireVip(context, Feature.guess)) return;
   _toolGuessBusy = true;
   showToast(context, context.tr('tool_guess_working'));
-  String? found;
+  List<String> names = <String>[];
   bool offline = false;
   try {
-    found = await ArtistGuesser.guess(song.title, song.duration);
+    names = await ArtistGuesser.candidates(song.title, song.duration);
   } on GuessNetworkError {
     offline = true;
   } finally {
@@ -250,10 +251,12 @@ Future<void> _toolGuess(BuildContext context, SongModel song) async {
   if (!context.mounted) return;
   if (offline) {
     showToast(context, context.tr('guess_offline'));
-  } else if (found == null) {
+  } else if (names.isEmpty) {
     showToast(context, context.tr('guess_none'));
   } else {
-    await app.editSong(song, artist: found);
+    final String? pick = await chooseGuessedArtist(context, names);
+    if (pick == null) return;
+    await app.editSong(song, artist: pick);
     if (context.mounted) showToast(context, context.tr('tool_saved'));
   }
 }

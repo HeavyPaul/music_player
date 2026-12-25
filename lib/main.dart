@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
 import 'account.dart';
+import 'activity.dart';
 import 'alarm.dart';
 import 'billing.dart';
 import 'entitlements.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   await vip.load();
   await account.load();
   await alarms.load();
+  await ActivityLog.instance.load();
   // 向 Google Play 確認訂閱（不會擋住啟動，出錯也只是不能購買）。
   unawaited(billing.init());
   widgetSync.start();

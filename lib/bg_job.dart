@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'activity.dart';
 import 'alarm.dart' show rootNavKey;
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -13,6 +14,7 @@ import 'util.dart';
 /// 背景工作（合併、剪影片、存成新歌）做完時，如果 App 還開著，就跳一則提示。
 /// 系統通知是原生端另外發的，所以 App 關掉了使用者也會收到。
 void bgToast(String message) {
+  ActivityLog.instance.add(ActKind.job, message);
   final BuildContext? c = rootNavKey.currentContext;
   if (c != null && c.mounted) showToast(c, message);
 }
@@ -57,6 +59,9 @@ class BgJobs extends ChangeNotifier {
       <BgJob>[for (final BgJob j in _jobs) if (j.kind == kind) j];
 
   bool get any => _jobs.isNotEmpty;
+
+  /// 目前所有背景工作（給「活動」頁顯示）。
+  List<BgJob> get all => List<BgJob>.of(_jobs);
 
   /// 登記一個新工作。把回傳的 [BgJob.id] 交給原生端，做完（或失敗）再呼叫 [finish]。
   BgJob start(BgJobKind kind, String label) {

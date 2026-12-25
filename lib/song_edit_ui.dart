@@ -7,6 +7,7 @@ import 'entitlements.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artist_guess.dart';
+import 'guess_ui.dart';
 import 'artwork.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -61,10 +62,10 @@ class _EditSongSheetState extends State<_EditSongSheet> {
     if (_guessing) return;
     if (!requireVip(context, Feature.guess)) return;
     setState(() => _guessing = true);
-    String? a;
+    List<String> names = <String>[];
     bool net = false;
     try {
-      a = await ArtistGuesser.guess(_title.text, widget.song.duration);
+      names = await ArtistGuesser.candidates(_title.text, widget.song.duration);
     } on GuessNetworkError {
       net = true;
     }
@@ -72,10 +73,11 @@ class _EditSongSheetState extends State<_EditSongSheet> {
     setState(() => _guessing = false);
     if (net) {
       showToast(context, context.tr('guess_offline'));
-    } else if (a == null) {
+    } else if (names.isEmpty) {
       showToast(context, context.tr('guess_none'));
     } else {
-      setState(() => _artist.text = a!);
+      final String? pick = await chooseGuessedArtist(context, names);
+      if (pick != null && mounted) setState(() => _artist.text = pick);
     }
   }
 

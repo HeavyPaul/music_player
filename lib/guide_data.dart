@@ -16,6 +16,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|⋮ next to a song = more options (queue, playlist, ringtone, edit, delete).',
       'select|Long-press a song = select many songs at once.',
       'search|Search your songs.',
+      'bell|Bell = activity: running jobs, alarms, new and deleted songs, and your listening history.',
       'account|Your picture (top left) = account, VIP and backup.',
     ]),
     GuideSection('player', 'Player buttons', <String>[
@@ -60,6 +61,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|歌曲旁的 ⋮ = 更多功能（佇列、歌單、鈴聲、編輯、刪除）。',
       'select|長按一首歌 = 一次選很多首。',
       'search|搜尋歌曲。',
+      'bell|鈴鐺 = 活動：進行中的工作、鬧鐘、新增和刪除的歌，還有聽歌歷史記錄。',
       'account|左上角頭像 = 帳號、VIP、備份。',
     ]),
     GuideSection('player', '播放畫面的按鈕', <String>[
@@ -104,6 +106,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|歌曲旁的 ⋮ = 更多功能（队列、歌单、铃声、编辑、删除）。',
       'select|长按一首歌 = 一次选很多首。',
       'search|搜索歌曲。',
+      'bell|铃铛 = 活动：进行中的工作、闹钟、新增和删除的歌，还有听歌历史记录。',
       'account|左上角头像 = 账号、VIP、备份。',
     ]),
     GuideSection('player', '播放画面的按钮', <String>[

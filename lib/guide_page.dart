@@ -24,6 +24,7 @@ class GuidePage extends StatelessWidget {
     'more': Icons.more_vert_rounded,
     'select': Icons.checklist_rounded,
     'search': Icons.search_rounded,
+    'bell': Icons.notifications_none_rounded,
     'account': Icons.account_circle_outlined,
     'heart': Icons.favorite_rounded,
     'shuffle': Icons.shuffle_rounded,

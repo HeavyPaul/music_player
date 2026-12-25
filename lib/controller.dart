@@ -12,7 +12,9 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'activity.dart';
 import 'backup.dart';
+import 'bg_job.dart';
 import 'config.dart';
 import 'eq_controller.dart';
 import 'i18n.dart';
@@ -797,6 +799,7 @@ class AppController extends ChangeNotifier {
       }
       _pruneTrash();
       _rebuildDerived();
+      unawaited(_noteNewSongs());
       loading = false;
       denied = false;
       error = null;
@@ -970,6 +973,8 @@ class AppController extends ChangeNotifier {
     if (s.id <= -1000) return; // radio / podcast (online.dart): not part of the library
     if (_lastRecordedId == s.id) return;
     _lastRecordedId = s.id;
+    final String who = s.artist ?? '';
+    ActivityLog.instance.addPlay(s.id, s.title, who == '<unknown>' ? '' : who);
     _counts[s.id] = (_counts[s.id] ?? 0) + 1;
     _recent.remove(s.id);
     _recent.insert(0, s.id);
@@ -1196,6 +1201,12 @@ class AppController extends ChangeNotifier {
       );
       _gone.add(s.id);
     }
+    ActivityLog.instance.add(
+      ActKind.deleted,
+      list.length == 1
+          ? trNow('act_deleted', <String, String>{'name': list.first.title})
+          : trNow('act_deleted_n', <String, String>{'n': '${list.length}'}),
+    );
     // 正在播的那首被刪了：馬上換下一首（沒有下一首就暫停）。
     final QEntry? cur = currentEntry;
     if (cur != null && _gone.contains(cur.songId)) {
@@ -1210,6 +1221,23 @@ class AppController extends ChangeNotifier {
     unawaited(_save());
     await loadLibrary(silent: true);
     return MediaOutcome.ok;
+  }
+
+  /// 有新歌放進手機（下載、複製進來）就記一則通知。做歌／合併進行中的不記（做好時另外會有通知）。
+  Future<void> _noteNewSongs() async {
+    final List<int> fresh = await ActivityLog.instance.noteLibrary(<int>[for (final SongModel s in songs) s.id]);
+    if (fresh.isEmpty || BgJobs.instance.any) return;
+    final List<String> names = <String>[
+      for (final int i in fresh.take(3))
+        if (_byId[i] != null) _byId[i]!.title,
+    ];
+    if (names.isEmpty) return;
+    ActivityLog.instance.add(
+      ActKind.added,
+      fresh.length == 1
+          ? trNow('act_new_song', <String, String>{'name': names.first})
+          : trNow('act_new_songs', <String, String>{'n': '${fresh.length}', 'names': names.join(', ')}),
+    );
   }
 
   /// 從垃圾桶還原。

@@ -1,0 +1,267 @@
+// 「活動」頁（右上角鈴鐺）：上面兩個分頁——「通知」和「歷史記錄」。
+//   通知：進行中的背景工作、已開的鬧鐘、最近發生的事（做好的片段／合併、新音樂、刪除的音樂）
+//   歷史記錄：聽過的歌和時間
+
+import 'package:flutter/material.dart';
+
+import 'activity.dart';
+import 'alarm.dart';
+import 'bg_job.dart';
+import 'i18n.dart';
+import 'theme.dart';
+
+void openActivity(BuildContext context) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (BuildContext c) => const ActivityPage()),
+  );
+}
+
+/// 這個鬧鐘下一次會響的時間（算不出來就是 null）。星期：bit0 = 星期一。
+DateTime? nextRing(AlarmItem a, DateTime now) {
+  for (int d = 0; d <= 7; d++) {
+    final DateTime t = DateTime(now.year, now.month, now.day + d, a.hour, a.minute);
+    if (!t.isAfter(now)) continue;
+    if (a.days == 0 || (a.days & (1 << (t.weekday - 1))) != 0) return t;
+  }
+  return null;
+}
+
+class ActivityPage extends StatefulWidget {
+  const ActivityPage({super.key});
+
+  @override
+  State<ActivityPage> createState() => _ActivityPageState();
+}
+
+class _ActivityPageState extends State<ActivityPage> {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ActivityLog.instance.markSeen();
+  }
+
+  Widget _chip(String label, int i) {
+    final bool on = _tab == i;
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: on,
+        showCheckmark: false,
+        onSelected: (bool v) => setState(() => _tab = i),
+        selectedColor: AppColors.violet,
+        backgroundColor: AppColors.glass,
+        labelStyle: TextStyle(
+          color: on ? Colors.white : AppColors.textMid,
+          fontWeight: FontWeight.w700,
+        ),
+        side: const BorderSide(color: AppColors.line),
+      ),
+    );
+  }
+
+  Widget _head(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: AppColors.violetSoft,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.6,
+        ),
+      ),
+    );
+  }
+
+  Widget _row(IconData icon, Color color, String text, {String? sub, Widget? extra}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: AppColors.glass,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, color: color, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  text,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppColors.textHi, fontSize: 14.5, height: 1.3),
+                ),
+                if (sub != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(sub, style: const TextStyle(color: AppColors.textLow, fontSize: 12.5)),
+                  ),
+                if (extra != null) extra,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _icon(ActKind k) {
+    switch (k) {
+      case ActKind.job:
+        return Icons.check_circle_outline_rounded;
+      case ActKind.added:
+        return Icons.library_add_outlined;
+      case ActKind.deleted:
+        return Icons.delete_outline_rounded;
+    }
+  }
+
+  Widget _notes(BuildContext context) {
+    final List<BgJob> jobs = BgJobs.instance.all;
+    final DateTime now = DateTime.now();
+    final List<MapEntry<AlarmItem, DateTime>> ring = <MapEntry<AlarmItem, DateTime>>[];
+    for (final AlarmItem a in alarms.items) {
+      if (!a.on) continue;
+      final DateTime? t = nextRing(a, now);
+      if (t != null) ring.add(MapEntry<AlarmItem, DateTime>(a, t));
+    }
+    ring.sort((MapEntry<AlarmItem, DateTime> a, MapEntry<AlarmItem, DateTime> b) => a.value.compareTo(b.value));
+    final List<ActEvent> ev = ActivityLog.instance.events;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      children: <Widget>[
+        if (jobs.isNotEmpty) ...<Widget>[
+          _head(context.tr('act_in_progress')),
+          for (final BgJob j in jobs)
+            _row(
+              Icons.hourglass_top_rounded,
+              AppColors.amber,
+              j.label,
+              sub: fmtStamp(j.startedAt.millisecondsSinceEpoch),
+              extra: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(
+                  value: j.percent < 0 ? null : j.percent / 100,
+                  color: AppColors.pink,
+                  backgroundColor: AppColors.line,
+                ),
+              ),
+            ),
+        ],
+        _head(context.tr('act_alarms')),
+        if (ring.isEmpty)
+          _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
+        else
+          for (final MapEntry<AlarmItem, DateTime> e in ring)
+            _row(
+              Icons.alarm_rounded,
+              AppColors.cyan,
+              '${two(e.key.hour)}:${two(e.key.minute)}',
+              sub: context.tr('act_next', <String, String>{'t': fmtStamp(e.value.millisecondsSinceEpoch).substring(0, 11)}),
+            ),
+        _head(context.tr('act_recent')),
+        if (ev.isEmpty)
+          _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))
+        else
+          for (final ActEvent e in ev)
+            _row(_icon(e.kind), e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink, e.text, sub: fmtStamp(e.at)),
+      ],
+    );
+  }
+
+  Widget _history(BuildContext context) {
+    final List<PlayRecord> list = ActivityLog.instance.plays;
+    if (list.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            context.tr('act_history_empty'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textLow, fontSize: 14, height: 1.4),
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      itemCount: list.length,
+      itemBuilder: (BuildContext c, int i) {
+        final PlayRecord r = list[i];
+        return _row(
+          Icons.music_note_rounded,
+          AppColors.violetSoft,
+          r.title,
+          sub: r.artist.isEmpty ? fmtStamp(r.at) : '${r.artist} · ${fmtStamp(r.at)}',
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.base,
+      body: AuroraBackground(
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance, alarms]),
+            builder: (BuildContext context, Widget? child) {
+              return Column(
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+                    child: Row(
+                      children: <Widget>[
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textHi, size: 20),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        Expanded(
+                          child: Text(
+                            context.tr('act_title'),
+                            style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            if (_tab == 0) {
+                              ActivityLog.instance.clearEvents();
+                            } else {
+                              ActivityLog.instance.clearPlays();
+                            }
+                          },
+                          child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Row(
+                      children: <Widget>[
+                        _chip(context.tr('act_tab_notes'), 0),
+                        _chip(context.tr('act_tab_history'), 1),
+                      ],
+                    ),
+                  ),
+                  Expanded(child: _tab == 0 ? _notes(context) : _history(context)),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
