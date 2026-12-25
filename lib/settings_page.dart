@@ -17,6 +17,7 @@ import 'eq_ui.dart';
 import 'fx_ui.dart';
 import 'guide_page.dart';
 import 'i18n.dart';
+import 'play_log.dart';
 import 'playback_fx.dart';
 import 'ringtone_ui.dart';
 import 'settings.dart';
@@ -300,6 +301,12 @@ class SettingsPage extends StatelessWidget {
                           subtitle:
                               '$kAppFullName  v$kAppVersion',
                           onTap: () => openAbout(context),
+                        ),
+                        _tile(
+                          icon: Icons.bug_report_outlined,
+                          title: context.tr('playlog_title'),
+                          subtitle: context.tr('playlog_sub'),
+                          onTap: () => openPlayLog(context),
                         ),
                         if (kShowTestPanel) ...<Widget>[
                           _section('Tester'),

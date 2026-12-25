@@ -425,7 +425,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                             .putString("title", wt == null ? "" : wt)
                             .putString("artist", wa == null ? "" : wa)
                             .putBoolean("playing", wp != null && wp.booleanValue())
-                            .putString("idle_title", wit == null ? "Soundlight" : wit)
+                            .putString("idle_title", wit == null ? "SoundLife" : wit)
                             .putString("idle_text", wix == null ? "" : wix)
                             .putBoolean("shuffle", wsh != null && wsh.booleanValue())
                             .putInt("repeat", wrp == null ? 0 : wrp.intValue())
@@ -1683,7 +1683,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
         String base = title == null ? "" : title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
         if (base.isEmpty()) {
-            base = "Soundlight";
+            base = "SoundLife";
         }
         if (base.length() > 60) {
             base = base.substring(0, 60).trim();
@@ -1926,7 +1926,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 it.addCategory(Intent.CATEGORY_OPENABLE);
                 it.setType("application/json");
                 it.putExtra(Intent.EXTRA_TITLE,
-                        (name == null || name.length() == 0) ? "Soundlight_backup.json" : name);
+                        (name == null || name.length() == 0) ? "SoundLife_backup.json" : name);
             } else {
                 pendingBytes = null;
                 it = new Intent(Intent.ACTION_OPEN_DOCUMENT);

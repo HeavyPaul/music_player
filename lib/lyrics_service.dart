@@ -88,7 +88,7 @@ class LyricsApi {
   LyricsApi._();
 
   static const String _host = 'lrclib.net';
-  static const String _userAgent = 'Soundlight/1.2.0 (Android music player)';
+  static const String _userAgent = 'SoundLife/1.2.0 (Android music player)';
 
   static Future<_Http> _get(Uri uri) async {
     final HttpClient client = HttpClient();

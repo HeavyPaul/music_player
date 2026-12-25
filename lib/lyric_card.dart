@@ -301,7 +301,7 @@ class _Card extends StatelessWidget {
                       ),
                     ),
                     const Text(
-                      'Soundlight',
+                      'SoundLife',
                       style: TextStyle(
                         color: Color(0x99FFFFFF),
                         fontSize: 12,

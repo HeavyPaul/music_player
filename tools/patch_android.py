@@ -8,7 +8,7 @@ import sys
 
 # 手機桌面上顯示的 App 名稱（太長會被桌面截斷，所以用短名字）。
 # 改名時，lib/theme.dart 裡的 kAppName 也要一起改。
-APP_NAME = "Soundlight"
+APP_NAME = "SoundLife"
 
 HERE = pathlib.Path(__file__).resolve().parent
 root = pathlib.Path("android")
@@ -307,7 +307,7 @@ if TOOLS and main_pkg:
     if "SoundlightWidget" not in _m:
         _w = (
             f'        <receiver android:name="{main_pkg}.SoundlightWidget" android:exported="true"\n'
-            '                  android:label="Soundlight">\n'
+            '                  android:label="SoundLife">\n'
             '            <intent-filter>\n'
             '                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>\n'
             '            </intent-filter>\n'

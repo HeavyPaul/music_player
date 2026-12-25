@@ -11,6 +11,7 @@ import 'config.dart';
 import 'controller.dart';
 import 'eq_controller.dart';
 import 'fx_ui.dart';
+import 'inline_rec.dart';
 import 'i18n.dart';
 import 'lyrics_service.dart';
 import 'lyrics_ui.dart';
@@ -165,6 +166,7 @@ class MiniPlayer extends StatelessWidget {
                         );
                       },
                     ),
+                    const RecIndicator(),
                     _miniBtn(Icons.skip_previous_rounded, context.tr('mini_prev'), app.previous),
                     _miniBtn(Icons.skip_next_rounded, context.tr('mini_next'), app.next),
                     FavButton(song: song, size: 22),
@@ -492,6 +494,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   ],
                 ),
               ),
+              const RecIndicator(),
               if (kNativeEnabled && song.id > -1000)
                 IconButton(
                   tooltip: context.tr('send_friend'),

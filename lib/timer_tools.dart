@@ -32,6 +32,9 @@ class CountdownController extends ChangeNotifier {
 
   bool get running => _endMs > 0;
 
+  /// 倒數幾點響（毫秒時間戳；沒在倒數是 0）。
+  int get endMs => _endMs;
+
   int get remainingMs {
     final int r = _endMs - _nowMs();
     return r < 0 ? 0 : r;

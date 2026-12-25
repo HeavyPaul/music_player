@@ -2,11 +2,13 @@
 // 入口有三個：播放頁下方的「播放設定」按鈕、播放頁右上角「⋮」選單最上面幾列、
 // 還有「設定」頁；淡入淡出和等化器在「設定」裡也能改。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'config.dart';
 import 'entitlements.dart';
-import 'record_ui.dart';
+import 'inline_rec.dart';
 import 'eq_controller.dart';
 import 'eq_ui.dart';
 import 'i18n.dart';
@@ -65,8 +67,12 @@ Future<void> showPlaybackOptions(BuildContext context) {
               if (kNativeEnabled)
                 MenuRow(
                   icon: Icons.mic_rounded,
-                  label: c.tr('rec_title'),
-                  onTap: () => openRecorder(c),
+                  color: inlineRec.recording ? AppColors.rose : null,
+                  label: c.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
+                  onTap: () {
+                    Navigator.of(c).pop();
+                    unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start());
+                  },
                 ),
               const SizedBox(height: 8),
             ],
@@ -127,10 +133,11 @@ List<Widget> playbackMenuRows(BuildContext context, BuildContext sheetContext) {
     if (kNativeEnabled)
       MenuRow(
         icon: Icons.mic_rounded,
-        label: sheetContext.tr('rec_title'),
+        color: inlineRec.recording ? AppColors.rose : null,
+        label: sheetContext.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
         onTap: () {
           Navigator.of(sheetContext).pop();
-          openRecorder(context);
+          unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start());
         },
       ),
   ];
@@ -459,11 +466,4 @@ Future<void> showFadeSheet(BuildContext context) {
       },
     );
   });
-}
-
-/// 從播放選單打開錄音頁（和「影片 > 錄音」是同一個頁面，錄音檔也放同一份清單）。
-Future<void> openRecorder(BuildContext context) {
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage(autoStart: true)),
-  );
 }

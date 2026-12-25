@@ -49,7 +49,7 @@ class ArtistGuesser {
       'country': country,
     });
     final HttpClient client = HttpClient();
-    client.userAgent = 'Soundlight/$kAppVersion (Android music player)';
+    client.userAgent = 'SoundLife/$kAppVersion (Android music player)';
     try {
       final HttpClientRequest req = await client.getUrl(uri).timeout(const Duration(seconds: 10));
       final HttpClientResponse res = await req.close().timeout(const Duration(seconds: 15));

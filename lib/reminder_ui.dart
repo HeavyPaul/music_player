@@ -46,6 +46,12 @@ class _ReminderEditorState extends State<ReminderEditor> {
   int _secs = 0;
   Timer? _tick;
 
+  /// 重複：0 = 只一次（要選日期）；1 = 每天；2 = 每週的指定星期。
+  int _rep = 0;
+
+  /// 每週重複的星期（bit0 = 星期一），至少留一天。
+  int _wdays = 0;
+
   String get _recName => 'rem_$_id';
   bool get _hasRec => _source.startsWith('rec:');
 
@@ -56,6 +62,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
     final DateTime d0 = widget.day ?? n;
     _day = DateTime(d0.year, d0.month, d0.day);
     _time = TimeOfDay(hour: n.hour, minute: n.minute);
+    _wdays = 1 << (_day.weekday - 1);
   }
 
   @override
@@ -163,20 +170,26 @@ class _ReminderEditorState extends State<ReminderEditor> {
     if (_busy) return;
     if (_recording) await _stopRec();
     if (!mounted) return;
-    final DateTime when = DateTime(_day.year, _day.month, _day.day, _time.hour, _time.minute);
-    if (!when.isAfter(DateTime.now().add(const Duration(seconds: 30)))) {
-      _toast('rem_past');
-      return;
+    final bool repeat = _rep != 0;
+    if (!repeat) {
+      final DateTime when = DateTime(_day.year, _day.month, _day.day, _time.hour, _time.minute);
+      if (!when.isAfter(DateTime.now().add(const Duration(seconds: 30)))) {
+        _toast('rem_past');
+        return;
+      }
     }
     await nativeTools.recPlayStop();
+    // 只一次：指定日期、days = 0；每天／每週：不指定日期，days 是星期的組合。
     final AlarmItem a = AlarmItem(
       id: _id,
       hour: _time.hour,
       minute: _time.minute,
+      days: _rep == 1 ? 127 : (_rep == 2 ? _wdays : 0),
       source: _source,
       gradual: false,
-      date: _day.year * 10000 + _day.month * 100 + _day.day,
+      date: repeat ? 0 : _day.year * 10000 + _day.month * 100 + _day.day,
       note: _note.text.trim(),
+      rem: true,
     );
     alarms.items.add(a);
     _saved = true;
@@ -215,6 +228,79 @@ class _ReminderEditorState extends State<ReminderEditor> {
     );
   }
 
+  /// 「重複」：只一次／每天／每週，每週時再選星期幾。
+  Widget _repeatPart(BuildContext context, DateTime first) {
+    final List<String> names = MaterialLocalizations.of(context).narrowWeekdays;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _head(context.tr('alarm_repeat')),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: <Widget>[
+            for (final MapEntry<String, int> e in <String, int>{
+              'alarm_once': 0,
+              'alarm_every_day': 1,
+              'rem_rep_weekly': 2,
+            }.entries)
+              ChoiceChip(
+                label: Text(context.tr(e.key)),
+                selected: _rep == e.value,
+                onSelected: (_) => setState(() => _rep = e.value),
+              ),
+          ],
+        ),
+        if (_rep == 2) ...<Widget>[
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              for (int bit = 0; bit < 7; bit++)
+                GestureDetector(
+                  onTap: () => setState(() {
+                    final int next = _wdays ^ (1 << bit);
+                    if (next != 0) _wdays = next; // 至少要留一天
+                  }),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: (_wdays & (1 << bit)) != 0 ? AppColors.violet : AppColors.glass,
+                    ),
+                    child: Text(
+                      names[(bit + 1) % 7],
+                      style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (_rep == 0)
+          _box(
+            CalendarDatePicker(
+              initialDate: _day.isBefore(first) ? first : _day,
+              firstDate: first,
+              lastDate: DateTime(first.year + 3, first.month, first.day),
+              onDateChanged: (DateTime d) => setState(() => _day = d),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+            child: Text(
+              context.tr('rem_rep_note'),
+              style: const TextStyle(color: AppColors.textLow, fontSize: 12.5, height: 1.35),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final DateTime today = DateTime.now();
@@ -246,14 +332,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   children: <Widget>[
-                    _box(
-                      CalendarDatePicker(
-                        initialDate: _day.isBefore(first) ? first : _day,
-                        firstDate: first,
-                        lastDate: DateTime(first.year + 3, first.month, first.day),
-                        onDateChanged: (DateTime d) => setState(() => _day = d),
-                      ),
-                    ),
+                    _repeatPart(context, first),
                     _box(
                       ListTile(
                         leading: const Icon(Icons.schedule_rounded, color: AppColors.cyan),

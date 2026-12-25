@@ -59,7 +59,7 @@ class WidgetSync {
         title: title,
         artist: artist,
         playing: playing,
-        idleTitle: 'Soundlight',
+        idleTitle: 'SoundLife',
         idleText: trNow('widget_idle'),
         shuffle: shuffle,
         repeat: repeat,

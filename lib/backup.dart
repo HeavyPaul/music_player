@@ -32,7 +32,7 @@ String fileBase(String path) {
 /// 備份檔的名字，例如 Soundlight_backup_2026-12-23.json。
 String backupFileName(DateTime now) {
   String two(int n) => n < 10 ? '0$n' : '$n';
-  return 'Soundlight_backup_${now.year}-${two(now.month)}-${two(now.day)}.json';
+  return 'SoundLife_backup_${now.year}-${two(now.month)}-${two(now.day)}.json';
 }
 
 /// 一首歌的「身分資料」。新手機上的歌曲編號會不一樣，所以要靠這些資料找回同一首。

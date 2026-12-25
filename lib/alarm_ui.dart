@@ -93,36 +93,7 @@ class _AlarmPageState extends State<AlarmPage> {
   /// 0 = 鬧鐘，1 = 倒數，2 = 碼錶。
   int _mode = 0;
 
-  Future<void> _edit(BuildContext context, AlarmItem? existing) async {
-    final bool isNew = existing == null;
-    // 改的是複本：按取消就不會動到原本的鬧鐘。
-    final AlarmItem draft = AlarmItem(
-      id: existing?.id ?? alarms.newId(),
-      hour: existing?.hour ?? 7,
-      minute: existing?.minute ?? 0,
-      days: existing?.days ?? 0,
-      source: existing?.source ?? 'tune:soundlight_sunrise',
-      gradual: existing?.gradual ?? true,
-      bg: existing?.bg ?? 'sunrise',
-    );
-    final bool? saved = await showAppSheet<bool>(
-      context,
-      (BuildContext c) => _AlarmEditor(draft: draft, isNew: isNew),
-    );
-    if (saved == true) {
-      draft.on = true;
-      final int at = alarms.items.indexWhere((AlarmItem e) => e.id == draft.id);
-      if (at >= 0) {
-        alarms.items[at] = draft;
-      } else {
-        alarms.items.add(draft);
-      }
-      await alarms.save();
-    } else if (saved == false && !isNew) {
-      alarms.items.removeWhere((AlarmItem e) => e.id == draft.id);
-      await alarms.save();
-    }
-  }
+  Future<void> _edit(BuildContext context, AlarmItem? existing) => openAlarmEditor(context, existing: existing);
 
   @override
   Widget build(BuildContext context) {
@@ -380,6 +351,8 @@ class _AlarmPageState extends State<AlarmPage> {
                   value: a.on,
                   onChanged: (bool v) {
                     a.on = v;
+                    // 指定日期的鬧鐘，日期已經過了又打開：改成「下一次」響。
+                    if (v && !a.stillAhead) a.date = 0;
                     unawaited(alarms.save());
                   },
                 ),
@@ -395,6 +368,40 @@ class _AlarmPageState extends State<AlarmPage> {
 // =====================================================================
 // 新增／修改一個鬧鐘
 // =====================================================================
+
+/// 新增或修改一個鬧鐘。[day] 有給的話（從行事曆來），新的鬧鐘只在那一天響。
+Future<void> openAlarmEditor(BuildContext context, {AlarmItem? existing, DateTime? day}) async {
+  final bool isNew = existing == null;
+  // 改的是複本：按取消就不會動到原本的鬧鐘。
+  final AlarmItem draft = AlarmItem(
+    id: existing?.id ?? alarms.newId(),
+    hour: existing?.hour ?? 7,
+    minute: existing?.minute ?? 0,
+    days: existing?.days ?? 0,
+    source: existing?.source ?? 'tune:soundlight_sunrise',
+    gradual: existing?.gradual ?? true,
+    bg: existing?.bg ?? 'sunrise',
+    date: existing?.date ?? (day == null ? 0 : day.year * 10000 + day.month * 100 + day.day),
+  );
+  final bool? saved = await showAppSheet<bool>(
+    context,
+    (BuildContext c) => _AlarmEditor(draft: draft, isNew: isNew),
+  );
+  if (saved == true) {
+    draft.on = true;
+    if (draft.days != 0) draft.date = 0; // 有選重複，就不是「只響那一天」了
+    final int at = alarms.items.indexWhere((AlarmItem e) => e.id == draft.id);
+    if (at >= 0) {
+      alarms.items[at] = draft;
+    } else {
+      alarms.items.add(draft);
+    }
+    await alarms.save();
+  } else if (saved == false && !isNew) {
+    alarms.items.removeWhere((AlarmItem e) => e.id == draft.id);
+    await alarms.save();
+  }
+}
 
 /// 選聲音來源（內建音樂、手機鬧鈴、歌、歌單、片段）。回傳來源字串；沒選就是 null。鬧鐘和倒數都用這個。
 Future<String?> pickAlarmSource(BuildContext context) async {
@@ -724,7 +731,13 @@ class _AlarmEditorState extends State<_AlarmEditor> {
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
+                onPressed: () {
+                  if (!a.stillAhead) {
+                    showToast(context, context.tr('rem_past'));
+                    return;
+                  }
+                  Navigator.of(context).pop(true);
+                },
                 child: Text(context.tr('save')),
               ),
             ],

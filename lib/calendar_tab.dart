@@ -7,6 +7,7 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import 'alarm.dart';
+import 'alarm_ui.dart' show openAlarmEditor;
 import 'calendar_logic.dart';
 import 'i18n.dart';
 import 'notes.dart';
@@ -112,7 +113,7 @@ class _CalendarTabState extends State<CalendarTab> {
   Widget _dayCell(DateTime day, DateTime now) {
     final bool sel = day == _picked;
     final bool today = day == DateTime(now.year, now.month, now.day);
-    final bool hasRing = alarms.items.any((AlarmItem a) => ringsOnDay(a, day, now));
+    final bool hasRing = anyRingOnDay(alarms.items, day, now);
     final bool hasNote = notes.onDay(day).isNotEmpty;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -294,16 +295,17 @@ class _CalendarTabState extends State<CalendarTab> {
                 a.isReminder ? Icons.event_rounded : Icons.alarm_rounded,
                 a.isReminder ? AppColors.amber : AppColors.pink,
                 a.isReminder ? (a.note.isEmpty ? c.tr('rem_default') : a.note) : c.tr('alarm_title'),
-                '${two(a.hour)}:${two(a.minute)}${a.isRec ? ' · ${c.tr('rem_voice')}' : ''}',
-                trailing: a.isReminder
-                    ? IconButton(
-                        icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                        onPressed: () {
-                          alarms.removeReminder(a);
-                          showToast(c, c.tr('rem_deleted'));
-                        },
-                      )
-                    : null,
+                '${two(a.hour)}:${two(a.minute)}${a.isRec ? ' · ${c.tr('rem_voice')}' : ''}${a.days != 0 ? ' · ${alarms.daysText(c, a)}' : ''}',
+                trailing: IconButton(
+                  icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+                  onPressed: () {
+                    alarms.removeReminder(a);
+                    showToast(
+                      c,
+                      a.isReminder ? c.tr('rem_deleted') : c.tr('act_deleted', <String, String>{'name': c.tr('alarm_title')}),
+                    );
+                  },
+                ),
               ),
             for (final NoteItem n in dayNotes) NoteCard(key: ValueKey<int>(n.id), note: n),
             const SizedBox(height: 4),
@@ -312,6 +314,12 @@ class _CalendarTabState extends State<CalendarTab> {
                 _addBtn(c.tr('rem_add'), () => unawaited(openReminderEditor(c, day: _picked))),
                 const SizedBox(width: 8),
                 _addBtn(c.tr('note_add'), () => unawaited(openNoteEditor(c, day: _picked))),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                _addBtn(c.tr('alarm_add'), () => unawaited(openAlarmEditor(c, day: _picked))),
               ],
             ),
           ],

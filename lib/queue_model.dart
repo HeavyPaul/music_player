@@ -7,7 +7,6 @@ import 'dart:math';
 /// 這首歌是怎麼進到佇列裡的。
 const int kKindContext = 0; // 來自清單（專輯、播放清單、搜尋結果…）
 const int kKindNext = 1; // 使用者按了「播放下一首」
-const int kKindAdded = 2; // 使用者按了「加到佇列」（排在最後面）
 
 /// 佇列裡的一格。建立之後不會再改。
 class QEntry {
@@ -123,12 +122,6 @@ class QueueModel {
     return pos;
   }
 
-  int insertNext(QEntry e) {
-    final int pos = nextInsertIndex();
-    entries.insert(pos, e);
-    return pos;
-  }
-
   /// 一次插入好幾首，維持給的順序。回傳第一首插入的位置。
   int insertNextMany(List<QEntry> list) {
     final int first = nextInsertIndex();
@@ -137,13 +130,6 @@ class QueueModel {
       entries.insert(pos, e);
       pos += 1;
     }
-    return first;
-  }
-
-  /// 加到最後面，回傳第一首的位置。
-  int addToEnd(List<QEntry> list) {
-    final int first = entries.length;
-    entries.addAll(list);
     return first;
   }
 

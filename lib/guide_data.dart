@@ -14,9 +14,9 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('basics', 'The basics', <String>[
       'play|Tap a song to play it.',
       'more|⋮ next to a song = more options (queue, playlist, ringtone, edit, delete).',
-      'select|Long-press a song = select many songs at once.',
+      'select|Long-press a song = select many songs at once (the heart there adds them to Favourites, or removes them if they are all in it).',
       'search|Search your songs.',
-      'bell|Bell = activity: running jobs, alarms (switch one off here), new and deleted songs, when alarms rang, and your history (songs, podcasts, radio; tap a podcast to resume, ✕ to delete one).',
+      'bell|Bell = activity: running jobs and countdown, alarms with a live countdown (tap one to edit it, or switch it off), new songs (tap to rename or open the folder), when alarms rang, and your history (songs, podcasts, radio; tap a podcast to resume). ✕ deletes one; the Deleted tab keeps it for 7 days so you can restore it.',
       'account|Your picture (top left) = account, VIP and backup.',
     ]),
     GuideSection('player', 'Player buttons', <String>[
@@ -24,7 +24,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'shuffle|Shuffle = random order.',
       'repeat|Repeat = tap to switch: all songs, this song, off.',
       'next|Next song. Left of Play = previous song.',
-      'speed|Playback = speed (0.1× to 5×; below 0.75× is VIP), sleep timer, fade, equalizer, voice recorder.',
+      'speed|Playback = speed (0.1× to 5×; below 0.75× is VIP), sleep timer, fade, equalizer, voice recorder (the music keeps playing; tap the red microphone on the player to stop).',
       'cut|Section = play or save just one part of a song.',
       'queue|Queue = what plays next. Drag to reorder.',
     ]),
@@ -47,7 +47,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('alarm', 'Alarm', <String>[
       'alarm|Alarm tab = add alarms. Free for everyone.',
       'timer|Sleep timer, Countdown and Stopwatch show a live number in the notification bar.',
-      'event|Bell > Calendar = live clock and month view with your alarms and reminders. Tap a day to add a reminder (your voice, deleted after it rings, or a song).',
+      'event|Bell > Calendar = live clock and month view with your reminders. Tap a day to add an alarm (just that day), a reminder (once, every day or on chosen weekdays; your voice, a song or a sound) or a note.',
       'note|Bell > Notes = write or record what happened and when.',
       'timer|Countdown and Stopwatch are in the same tab.',
     ]),
@@ -62,9 +62,9 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('basics', '基本操作', <String>[
       'play|點一首歌就會播放。',
       'more|歌曲旁的 ⋮ = 更多功能（佇列、歌單、鈴聲、編輯、刪除）。',
-      'select|長按一首歌 = 一次選很多首。',
+      'select|長按一首歌 = 一次選很多首（那裡的愛心可以一次加入我的最愛；全部都已經是最愛時，再按一次就是取消）。',
       'search|搜尋歌曲。',
-      'bell|鈴鐺 = 活動：進行中的工作、鬧鐘（可直接關掉）、新增和刪除的歌，鬧鐘什麼時候響了，還有歷史記錄（歌、Podcast、電台；點 Podcast 可接著聽，✕ 刪一筆）。',
+      'bell|鈴鐺 = 活動：進行中的工作和倒數、鬧鐘（會跳秒的倒數，點一下可修改，也可直接關掉）、新歌（點一下可改名字、打開資料夾）、鬧鐘什麼時候響了，還有歷史記錄（歌、Podcast、電台；點 Podcast 可接著聽）。✕ 刪一筆，刪掉的會放在「已刪除」分頁 7 天，可以復原。',
       'account|左上角頭像 = 帳號、VIP、備份。',
     ]),
     GuideSection('player', '播放畫面的按鈕', <String>[
@@ -72,7 +72,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'shuffle|隨機播放 = 亂數順序。',
       'repeat|重複 = 每按一下切換：整份清單、這首歌、不重複。',
       'next|下一首。播放鍵左邊 = 上一首。',
-      'speed|播放設定 = 速度（0.1～5 倍，慢過 0.75 倍要會員）、睡眠定時、淡入淡出、等化器、錄音。',
+      'speed|播放設定 = 速度（0.1～5 倍，慢過 0.75 倍要會員）、睡眠定時、淡入淡出、等化器、錄音（音樂照常播放；點播放畫面上的紅色麥克風就停止）。',
       'cut|選片段 = 只播放或儲存歌曲的某一段。',
       'queue|佇列 = 接下來要播什麼，可以拖曳換順序。',
     ]),
@@ -95,7 +95,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('alarm', '鬧鐘', <String>[
       'alarm|鬧鐘分頁 = 新增鬧鐘，所有人免費。',
       'timer|睡眠定時、倒數、碼表都會在通知欄顯示會跳的數字。',
-      'event|鈴鐺 > 行事曆 = 會跳秒的時鐘和月曆，顯示鬧鐘和提醒。點某一天可新增提醒（你錄的聲音響完自動刪掉，或一首歌）。',
+      'event|鈴鐺 > 行事曆 = 會跳秒的時鐘和月曆，顯示提醒。點某一天可新增鬧鐘（只響那一天）、提醒（只一次、每天或每週指定星期；用你錄的聲音、歌或內建聲音）或筆記。',
       'note|鈴鐺 > 筆記 = 記下什麼時候發生什麼事，可打字或錄聲音。',
       'timer|倒數和碼錶也在同一個分頁。',
     ]),
@@ -110,9 +110,9 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('basics', '基本操作', <String>[
       'play|点一首歌就会播放。',
       'more|歌曲旁的 ⋮ = 更多功能（队列、歌单、铃声、编辑、删除）。',
-      'select|长按一首歌 = 一次选很多首。',
+      'select|长按一首歌 = 一次选很多首（那里的爱心可以一次加入我的收藏；全部都已经收藏时，再点一下就是取消）。',
       'search|搜索歌曲。',
-      'bell|铃铛 = 活动：进行中的工作、闹钟（可直接关掉）、新增和删除的歌，闹钟什么时候响了，还有历史记录（歌、Podcast、电台；点 Podcast 可接着听，✕ 删一条）。',
+      'bell|铃铛 = 活动：进行中的工作和倒数、闹钟（会跳秒的倒数，点一下可修改，也可直接关掉）、新歌（点一下可改名字、打开文件夹）、闹钟什么时候响了，还有历史记录（歌、Podcast、电台；点 Podcast 可接着听）。✕ 删一条，删掉的会放在“已删除”分页 7 天，可以恢复。',
       'account|左上角头像 = 账号、VIP、备份。',
     ]),
     GuideSection('player', '播放画面的按钮', <String>[
@@ -120,7 +120,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'shuffle|随机播放 = 乱序。',
       'repeat|重复 = 每点一下切换：整份清单、这首歌、不重复。',
       'next|下一首。播放键左边 = 上一首。',
-      'speed|播放设置 = 速度（0.1～5 倍，慢过 0.75 倍要会员）、睡眠定时、淡入淡出、均衡器、录音。',
+      'speed|播放设置 = 速度（0.1～5 倍，慢过 0.75 倍要会员）、睡眠定时、淡入淡出、均衡器、录音（音乐照常播放；点播放画面上的红色麦克风就停止）。',
       'cut|选片段 = 只播放或保存歌曲的某一段。',
       'queue|队列 = 接下来要播什么，可以拖动换顺序。',
     ]),
@@ -143,7 +143,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('alarm', '闹钟', <String>[
       'alarm|闹钟分页 = 新增闹钟，所有人免费。',
       'timer|睡眠定时、倒数、码表都会在通知栏显示会跳的数字。',
-      'event|铃铛 > 日历 = 会跳秒的时钟和月历，显示闹钟和提醒。点某一天可新增提醒（你录的声音响完自动删掉，或一首歌）。',
+      'event|铃铛 > 日历 = 会跳秒的时钟和月历，显示提醒。点某一天可新增闹钟（只响那一天）、提醒（只一次、每天或每周指定星期；用你录的声音、歌或内置声音）或笔记。',
       'note|铃铛 > 笔记 = 记下什么时候发生什么事，可打字或录声音。',
       'timer|倒计时和秒表也在同一个分页。',
     ]),

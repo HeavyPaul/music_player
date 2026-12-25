@@ -8,16 +8,14 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'controller.dart';
 import 'i18n.dart';
+import 'inline_rec.dart';
 import 'native_tools.dart';
 import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
 class RecorderPage extends StatefulWidget {
-  const RecorderPage({super.key, this.embedded = false, this.autoStart = false});
-
-  /// true：一打開就直接開始錄（從播放選單進來時用）。
-  final bool autoStart;
+  const RecorderPage({super.key, this.embedded = false});
 
   /// true：放在首頁裡面（下面五個標籤還在，沒有自己的返回鍵和背景）。
   final bool embedded;
@@ -40,11 +38,6 @@ class _RecorderPageState extends State<RecorderPage> {
   void initState() {
     super.initState();
     unawaited(_reload());
-    if (widget.autoStart) {
-      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-        if (mounted && !_recording) unawaited(_start());
-      });
-    }
   }
 
   Future<void> _reload() async {
@@ -86,6 +79,10 @@ class _RecorderPageState extends State<RecorderPage> {
 
   Future<void> _start() async {
     if (_busy) return;
+    if (inlineRec.recording) {
+      showToast(context, context.tr('rec_inline_busy'));
+      return;
+    }
     setState(() => _busy = true);
     try {
       PermissionStatus st = await Permission.microphone.status;

@@ -47,6 +47,7 @@ class AlarmItem {
     this.bg = 'sunrise',
     this.date = 0,
     this.note = '',
+    this.rem = false,
   });
 
   final int id;
@@ -66,13 +67,24 @@ class AlarmItem {
   /// 鬧鐘響的時候的背景：'sunrise'、'sky'、'meadow'、'night'。
   String bg;
 
-  /// 行事曆提醒：只在這一天響（年月日，例如 20261231）；0 代表一般鬧鐘。
+  /// 只在這一天響（年月日，例如 20261231）；0 代表沒有指定日期（一般鬧鐘，或每天／每週重複的提醒）。
+  /// 鬧鐘和提醒都可以指定日期；有指定日期而且 [days] 是 0，就只響那一天。
   int date;
 
   /// 提醒的文字（只有行事曆提醒用）。
   String note;
 
-  bool get isReminder => date > 0;
+  /// 行事曆提醒（有文字、可以用自己錄的聲音）。鬧鐘頁只顯示不是提醒的。
+  /// 提醒可以只響一次（有 [date]）、每天或每週幾（[days] 不是 0，沒有 [date]）。
+  bool rem;
+
+  bool get isReminder => rem;
+
+  /// 指定了日期（只響那一天）的鬧鐘或提醒，那個時間還沒到嗎？沒有指定日期的一律 true。
+  bool get stillAhead {
+    if (date <= 0 || days != 0) return true;
+    return DateTime(date ~/ 10000, (date ~/ 100) % 100, date % 100, hour, minute).isAfter(DateTime.now());
+  }
 
   /// 用一段自己錄的聲音當提醒聲：source 是 'rec:錄音檔的完整路徑'。
   bool get isRec => source.startsWith('rec:');
@@ -108,6 +120,7 @@ class AlarmItem {
         'bg': bg,
         'date': date,
         'note': note,
+        'rem': rem,
       };
 
   Map<String, Object?> toNative() => <String, Object?>{
@@ -132,6 +145,9 @@ class AlarmItem {
     if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
     final Object? d = raw['days'];
     final Object? src = raw['source'];
+    final int day = raw['date'] is num && (raw['date'] as num).toInt() >= 20000101 && (raw['date'] as num).toInt() <= 99991231
+        ? (raw['date'] as num).toInt()
+        : 0;
     return AlarmItem(
       id: id.toInt(),
       hour: hh,
@@ -144,10 +160,9 @@ class AlarmItem {
               (kAlarmBgs.contains(raw['bg']) || (raw['bg'] as String).startsWith('photo:'))
           ? raw['bg'] as String
           : 'sunrise',
-      date: raw['date'] is num && (raw['date'] as num).toInt() >= 20000101 && (raw['date'] as num).toInt() <= 99991231
-          ? (raw['date'] as num).toInt()
-          : 0,
+      date: day,
       note: raw['note'] is String ? (raw['note'] as String).trim() : '',
+      rem: raw['rem'] is bool ? raw['rem'] as bool : day > 0, // 舊版存的提醒沒有這一欄：有日期的就是提醒
     );
   }
 }
@@ -304,8 +319,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
         changed = true;
       }
     }
-    // 響完（或過期）的行事曆提醒：從清單拿掉，錄的聲音也一起刪掉。
-    final List<AlarmItem> gone = items.where((AlarmItem a) => a.isReminder && !a.on && used.contains(a.id)).toList();
+    // 響完（或過期）的「指定日期」提醒和鬧鐘：從清單拿掉，錄的聲音也一起刪掉。
+    final List<AlarmItem> gone =
+        items.where((AlarmItem a) => a.date > 0 && a.days == 0 && !a.on && used.contains(a.id)).toList();
     for (final AlarmItem a in gone) {
       removeReminder(a, save: false);
       changed = true;
@@ -566,6 +582,10 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 清單上要顯示的「星期」文字，例如「一 二 三」；沒有重複就是「一次」。
   String daysText(BuildContext context, AlarmItem a) {
+    if (a.days == 0 && a.date > 0) {
+      String two(int v) => v.toString().padLeft(2, '0');
+      return context.tr('alarm_on_day', <String, String>{'d': '${two((a.date ~/ 100) % 100)}/${two(a.date % 100)}'});
+    }
     if (a.days == 0) return context.tr('alarm_once');
     if (a.days == 127) return context.tr('alarm_every_day');
     final List<String> names = MaterialLocalizations.of(context).narrowWeekdays;

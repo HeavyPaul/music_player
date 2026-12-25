@@ -157,6 +157,8 @@ class SelectionActionBar extends StatelessWidget {
       listenable: selection,
       builder: (BuildContext context, Widget? child) {
         final bool on = selection.count > 0;
+        // 選到的歌全部都已經是最愛：愛心變實心，再按一次就是全部取消最愛。
+        final bool allFav = on && _picked().every((SongModel s) => app.isFav(s.id));
         return Container(
           padding: EdgeInsets.fromLTRB(6, 8, 6, 8 + bottom),
           decoration: const BoxDecoration(
@@ -193,11 +195,20 @@ class SelectionActionBar extends StatelessWidget {
                 },
               ),
               _BarButton(
-                icon: Icons.favorite_border_rounded,
+                icon: allFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                color: allFav ? AppColors.pink : null,
                 label: context.tr('sel_favourite'),
                 enabled: on,
                 onTap: () {
                   final List<SongModel> list = _picked();
+                  if (list.isNotEmpty && list.every((SongModel s) => app.isFav(s.id))) {
+                    final int gone = app.removeFavourites(list);
+                    selection.exit();
+                    if (gone > 0) {
+                      showToast(context, context.trn('toast_fav_removed', gone));
+                    }
+                    return;
+                  }
                   final int n = app.addFavourites(list);
                   selection.exit();
                   if (n > 0) {
@@ -253,12 +264,16 @@ class _BarButton extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.locked = false,
+    this.color,
   });
 
   final IconData icon;
   final String label;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// 圖示的顏色（沒給就用預設的）。
+  final Color? color;
 
   /// 這個功能被鎖住（要 VIP）：變灰色，但還是可以點，點了才會提醒。
   final bool locked;
@@ -278,7 +293,7 @@ class _BarButton extends StatelessWidget {
               children: <Widget>[
                 Icon(
                   icon,
-                  color: locked ? AppColors.textLow : AppColors.textHi,
+                  color: locked ? AppColors.textLow : (color ?? AppColors.textHi),
                   size: 24,
                 ),
                 const SizedBox(height: 4),

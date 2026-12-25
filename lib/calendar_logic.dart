@@ -12,7 +12,7 @@ bool ringsOnDay(AlarmItem a, DateTime day, DateTime now) {
   if (d0.isBefore(today)) return false;
   final DateTime at = DateTime(d0.year, d0.month, d0.day, a.hour, a.minute);
   if (!at.isAfter(now)) return false;
-  if (a.isReminder) return a.date == dayKey(d0);
+  if (a.date > 0 && a.days == 0) return a.date == dayKey(d0); // 指定日期：只在那一天
   if (a.days == 0) {
     // 只響一次的鬧鐘：只在「下一次」那一天響。
     final DateTime todayAt = DateTime(today.year, today.month, today.day, a.hour, a.minute);
@@ -22,9 +22,16 @@ bool ringsOnDay(AlarmItem a, DateTime day, DateTime now) {
   return (a.days & (1 << (d0.weekday - 1))) != 0;
 }
 
-/// [day] 這一天會響的鬧鐘和提醒，依時間排好。
+/// 行事曆只列「提醒」和「指定某一天的鬧鐘」。一般鬧鐘（沒有指定日期）到通知頁看就好，這裡不列。
+bool listedInCalendar(AlarmItem a) => a.isReminder || a.date > 0;
+
+/// [day] 這一天在行事曆上有沒有東西會響（小圓點用）。
+bool anyRingOnDay(Iterable<AlarmItem> items, DateTime day, DateTime now) =>
+    items.any((AlarmItem a) => listedInCalendar(a) && ringsOnDay(a, day, now));
+
+/// [day] 這一天行事曆要列出的提醒和指定日期的鬧鐘，依時間排好。
 List<AlarmItem> ringsForDay(Iterable<AlarmItem> items, DateTime day, DateTime now) {
-  final List<AlarmItem> out = items.where((AlarmItem a) => ringsOnDay(a, day, now)).toList();
+  final List<AlarmItem> out = items.where((AlarmItem a) => listedInCalendar(a) && ringsOnDay(a, day, now)).toList();
   out.sort((AlarmItem x, AlarmItem y) => (x.hour * 60 + x.minute).compareTo(y.hour * 60 + y.minute));
   return out;
 }

@@ -20,6 +20,7 @@ import 'eq_controller.dart';
 import 'i18n.dart';
 import 'lyrics_service.dart';
 import 'native_tools.dart';
+import 'play_log.dart';
 import 'playback_fx.dart';
 import 'queue_model.dart';
 import 'start_guard.dart';
@@ -309,6 +310,9 @@ class AppController extends ChangeNotifier {
   Future<void> init() async {
     if (_started) return;
     _started = true;
+    unawaited(playLog.load());
+    playLog.add('app started');
+    _hookPlayLog();
     player.sequenceStateStream.listen(_onSequence);
     fx.attach(player, () => segment != null);
     unawaited(eq.attach(player));
@@ -322,6 +326,122 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
     await loadLibrary();
+  }
+
+  // =====================================================================
+  // 播放記錄，和「音樂卡住」的自動恢復
+  // =====================================================================
+
+  Timer? _watchdog;
+  int _wdPos = -1;
+  int _wdBadSince = 0;
+  bool _recovering = false;
+  final List<int> _recoverTimes = <int>[];
+
+  /// 把播放器的狀態變化和錯誤寫進播放記錄（設定 > 播放記錄），並開始每 3 秒看一次有沒有卡住。
+  void _hookPlayLog() {
+    ProcessingState lastPs = player.processingState;
+    bool lastPlaying = player.playing;
+    player.playerStateStream.listen(
+      (PlayerState st) {
+        if (st.processingState == lastPs && st.playing == lastPlaying) return;
+        lastPs = st.processingState;
+        lastPlaying = st.playing;
+        playLog.add('player: playing=${st.playing} ${st.processingState.name} pos=${player.position.inMilliseconds}ms song=${current?.id}');
+      },
+      onError: (Object e, StackTrace st) => playLog.add('player state error: $e'),
+    );
+    player.playbackEventStream.listen(
+      (PlaybackEvent e) {},
+      onError: (Object e, StackTrace st) => playLog.add('PLAYER ERROR: $e'),
+    );
+    _watchdog ??= Timer.periodic(const Duration(seconds: 3), (Timer t) => _watchTick());
+  }
+
+  /// 在播放中，但「載入中／轉圈／沒有前進」連續超過 12 秒（只看手機裡的歌）：重新載入這一首，接回原本的位置。
+  void _watchTick() {
+    if (!player.playing || _recovering) {
+      _wdBadSince = 0;
+      _wdPos = player.position.inMilliseconds;
+      return;
+    }
+    final SongModel? s = current;
+    if (s == null || s.id <= -1000) {
+      _wdBadSince = 0; // 電台、Podcast 靠網路，慢一點是正常的
+      return;
+    }
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final int pos = player.position.inMilliseconds;
+    final ProcessingState ps = player.processingState;
+    final bool moved = pos != _wdPos;
+    _wdPos = pos;
+    final bool bad = ps == ProcessingState.idle ||
+        ps == ProcessingState.loading ||
+        ps == ProcessingState.buffering ||
+        (ps == ProcessingState.ready && !moved);
+    if (!bad) {
+      _wdBadSince = 0;
+      return;
+    }
+    if (_wdBadSince == 0) {
+      _wdBadSince = now;
+      return;
+    }
+    if (now - _wdBadSince < 12000) return;
+    _wdBadSince = 0;
+    unawaited(recoverPlayback(resume: true, why: 'stuck ${ps.name} for 12s'));
+  }
+
+  /// 重新載入現在這一首，接回原本的位置（[resume] 為 true 才會接著播）。5 分鐘內最多試 3 次，免得一直重來。
+  Future<void> recoverPlayback({required bool resume, required String why}) async {
+    if (_recovering) return;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    _recoverTimes.removeWhere((int t) => now - t > 300000);
+    if (_recoverTimes.length >= 3) {
+      playLog.add('recover skipped ($why): already tried 3 times in 5 minutes');
+      return;
+    }
+    final int at = _q.curIndex;
+    if (at < 0 || at >= _q.entries.length) return;
+    _recoverTimes.add(now);
+    _recovering = true;
+    try {
+      final int posMs = player.position.inMilliseconds;
+      playLog.add('recover ($why): song=${current?.id} pos=${posMs}ms resume=$resume');
+      final SongModel? s = current;
+      if (s != null) unawaited(playLog.addSongInfo(s));
+      await _startFromModel(at, retry: true, recovered: true, startMs: posMs, autoPlay: resume);
+      playLog.add('recover done: playing=${player.playing} ${player.processingState.name}');
+    } catch (e) {
+      playLog.add('recover failed: $e');
+    } finally {
+      _recovering = false;
+    }
+  }
+
+  /// 錄音開始或結束的時候：音樂本來在播，卻被系統停掉或卡住，就接回來（最多看 3 次，每次隔 1.5 秒）。
+  Future<void> keepPlaying(String why) async {
+    final SongModel? s = current;
+    if (s == null) return;
+    for (int round = 1; round <= 3; round++) {
+      final int p0 = player.position.inMilliseconds;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      final ProcessingState ps = player.processingState;
+      if (ps == ProcessingState.completed) return;
+      final bool moved = player.position.inMilliseconds != p0;
+      if (player.playing && ps == ProcessingState.ready && moved) return; // 一切正常
+      playLog.add('$why: round $round: music is not running (playing=${player.playing} ${ps.name} moved=$moved)');
+      if (round < 3 && ps != ProcessingState.idle) {
+        try {
+          await player.play();
+        } catch (e) {
+          playLog.add('$why: play() failed: $e');
+        }
+      } else {
+        if (s.id > -1000) await recoverPlayback(resume: true, why: why);
+        return;
+      }
+    }
   }
 
   LoopMode _savedLoop = LoopMode.off;
@@ -932,6 +1052,22 @@ class AppController extends ChangeNotifier {
     unawaited(_save());
   }
 
+  /// 一次把很多首從我的最愛拿掉，回傳拿掉了幾首。
+  int removeFavourites(List<SongModel> list) {
+    int removed = 0;
+    for (final SongModel s in list) {
+      if (_favSet.remove(s.id)) {
+        _favOrder.remove(s.id);
+        removed += 1;
+      }
+    }
+    if (removed > 0) {
+      notifyListeners();
+      unawaited(_save());
+    }
+    return removed;
+  }
+
   /// 一次把很多首加進我的最愛，回傳新加了幾首。
   int addFavourites(List<SongModel> list) {
     int added = 0;
@@ -1256,6 +1392,7 @@ class AppController extends ChangeNotifier {
       fresh.length == 1
           ? trNow('act_new_song', <String, String>{'name': names.first})
           : trNow('act_new_songs', <String, String>{'n': '${fresh.length}', 'names': names.join(', ')}),
+      songIds: fresh.take(20).toList(),
     );
   }
 
@@ -1360,11 +1497,6 @@ class AppController extends ChangeNotifier {
     for (final SongModel s in list) {
       if (s.uri != null) _known[s.id] = s;
     }
-  }
-
-  int _upBase() {
-    final int ci = _q.curIndex;
-    return ci < 0 ? 0 : ci + 1;
   }
 
   /// 讓所有「排隊」的工作一個接一個做，不會互相打架。
@@ -1821,6 +1953,8 @@ class AppController extends ChangeNotifier {
     int start, {
     bool retry = false,
     bool recovered = false,
+    int startMs = 0,
+    bool autoPlay = true,
   }) async {
     _dropSegment();
     notifyListeners();
@@ -1834,6 +1968,7 @@ class AppController extends ChangeNotifier {
     _armGuard(seq, target, recovered);
     final int askedAt = DateTime.now().millisecondsSinceEpoch;
     bool ok = false;
+    playLog.add('load: song=${target.songId} index=$start of ${snapshot.length} retry=$retry recovered=$recovered');
     await _enqueue(() async {
       final int waited = DateTime.now().millisecondsSinceEpoch - askedAt;
       ConcatenatingAudioSource? loaded;
@@ -1851,13 +1986,17 @@ class AppController extends ChangeNotifier {
               .timeout(loadLimit);
           loaded = src;
         } catch (e) {
+          playLog.add('load attempt $attempt failed (song=${target.songId}): $e');
           if (attempt == 1) {
+            final SongModel? bad = _known[target.songId];
+            if (bad != null) unawaited(playLog.addSongInfo(bad));
             await Future<void>.delayed(const Duration(milliseconds: 400));
           }
         }
       }
       final ConcatenatingAudioSource? done = loaded;
       if (done == null) {
+        playLog.add('load failed twice (song=${target.songId}): shown as not playing');
         // 兩次都載不起來：畫面如實顯示「點的那一首、沒在播」，再按 ▶ 會重新載入。
         if (seq == _startSeq) {
           final SongModel? s = _known[target.songId];
@@ -1876,8 +2015,16 @@ class AppController extends ChangeNotifier {
         } catch (e) {
         }
       }
+      if (startMs > 1000) {
+        try {
+          await player.seek(Duration(milliseconds: startMs));
+        } catch (e) {
+          playLog.add('seek after load failed: $e');
+        }
+      }
       if (_guardSeq == seq) _guardOkAt = DateTime.now().millisecondsSinceEpoch;
-      unawaited(player.play());
+      playLog.add('load ok (song=${target.songId}) autoPlay=$autoPlay');
+      if (autoPlay) unawaited(player.play());
     });
     if (ok) _watchStart(seq, target, retry);
     unawaited(_save());

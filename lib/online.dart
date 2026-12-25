@@ -360,7 +360,7 @@ class OnlineApi {
   static Future<String?> _get(Uri uri, {int maxChars = 1500000}) async {
     final HttpClient client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 8);
-    client.userAgent = 'Soundlight/$kAppVersion (Android music player)';
+    client.userAgent = 'SoundLife/$kAppVersion (Android music player)';
     try {
       final HttpClientRequest req = await client.getUrl(uri).timeout(const Duration(seconds: 10));
       req.headers.set(HttpHeaders.acceptHeader, '*/*');
