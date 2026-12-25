@@ -269,6 +269,28 @@ String fmtStamp(int ms) {
   return '${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
 }
 
+/// 「時:分」（通知頁已經用「今天／昨天」分組了，每一列只要顯示幾點）。
+String fmtClock(int ms) {
+  final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(d.hour)}:${two(d.minute)}';
+}
+
+/// 這個時間是哪一天（年月日合成一個數字，同一天一樣大）。
+int dayKeyOf(int ms) {
+  final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return d.year * 10000 + d.month * 100 + d.day;
+}
+
+/// 差幾個「日曆天」：今天＝0，昨天＝1，更早＝更大（時鐘調快、時間在未來也當作 0）。
+/// 用 UTC 算，所以跨夏令時間的那一天也不會差一天。
+int dayDiff(int nowMs, int ms) {
+  final DateTime a = DateTime.fromMillisecondsSinceEpoch(nowMs);
+  final DateTime b = DateTime.fromMillisecondsSinceEpoch(ms);
+  final int n = DateTime.utc(a.year, a.month, a.day).difference(DateTime.utc(b.year, b.month, b.day)).inDays;
+  return n < 0 ? 0 : n;
+}
+
 class ActivityLog extends ChangeNotifier {
   ActivityLog._();
 
@@ -292,6 +314,10 @@ class ActivityLog extends ChangeNotifier {
   /// 「歷史記錄」分頁上次看是幾點（點進去就更新）。
   int _hSeenAt = 0;
   bool _loaded = false;
+
+  /// 「通知」和「歷史記錄」上次看是幾點（通知頁打開的時候先記下來，用來把這次之後才新來的標出來）。
+  int get seenAt => _seenAt;
+  int get historySeenAt => _hSeenAt;
 
   /// 上次打開「通知」之後新增了幾則（自己整理最愛／歌單的紀錄不算，免得自己點一下愛心鈴鐺就亮紅點）。
   int get unread =>

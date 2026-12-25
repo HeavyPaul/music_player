@@ -490,6 +490,7 @@ const List<_Lang> _kLangs = <_Lang>[
   _Lang('portuguese', 'Português'),
   _Lang('russian', 'Русский'),
   _Lang('indonesian', 'Indonesia'),
+  _Lang('thai', 'ไทย'),
   _Lang('italian', 'Italiano'),
   _Lang('arabic', 'العربية'),
   _Lang('hindi', 'हिन्दी'),

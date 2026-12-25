@@ -1,5 +1,6 @@
 // 「活動」頁（右上角鈴鐺）：上面的分頁——通知、行事曆、筆記、歷史記錄、已刪除。
-//   通知：進行中的背景工作和倒數、已開的鬧鐘和接下來的提醒（每秒跳動的倒數）、最近發生的事（最多 7 天；點「鬧鐘響了」可以看貪睡明細）
+//   通知：進行中的背景工作和倒數、已開的鬧鐘和接下來的提醒（每秒跳動的倒數）、最近發生的事（最多 1 天，之後只留在歷史記錄；點「鬧鐘響了」可以看貪睡明細）
+//     每個區塊有圖示和數量；最近發生的事照「今天／昨天」分組；上次打開之後才新來的，會有一圈淡淡的顏色
 //   歷史記錄：聽過的歌和時間，還有新放進來的歌（有小紅框；第一次點：改名字，存好就跳到那個資料夾、紅框消失；之後點：直接播那首歌），
 //     新錄好的錄音（有小紅框；點一下跳到錄音清單，紅框消失），
 //     新影片（有小紅框；第一次點：改名字，存好就跳到影片清單、紅框消失；之後點：跳到影片清單），
@@ -162,9 +163,16 @@ class _ActivityPageState extends State<ActivityPage> {
   int _hFilter = HistoryFilter.all;
   int _dFilter = HistoryFilter.all;
 
+  /// 打開這一頁的那一刻，「通知」和「歷史記錄」上次看是幾點：比這個晚的就是這次才新來的（列上有淡淡的顏色）。
+  /// 先記下來再標成已讀，所以這一頁開著的時候高亮不會消失，離開再進來就沒有了。
+  int _newSince = 0;
+  int _hNewSince = 0;
+
   @override
   void initState() {
     super.initState();
+    _newSince = ActivityLog.instance.seenAt; // 一定要在 markSeen 之前記下來
+    _hNewSince = ActivityLog.instance.historySeenAt;
     ActivityLog.instance.markSeen(); // 一開始在「通知」分頁；「歷史記錄」要點進去才算看過
     ActivityLog.instance.addListener(_seenWhileOpen);
     ActivityLog.instance.purgeTrash();
@@ -239,17 +247,119 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  Widget _head(String text) {
+  /// 區塊標題：左邊一個淡色圓角底的小圖示，後面是名字和數量，再往右一條細線。
+  Widget _head(String text, {IconData? icon, Color color = AppColors.violetSoft, int count = 0}) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+      padding: const EdgeInsets.fromLTRB(2, 18, 2, 9),
+      child: Row(
+        children: <Widget>[
+          if (icon != null) ...<Widget>[
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(color: color.withAlpha(40), borderRadius: BorderRadius.circular(9)),
+              child: Icon(icon, color: color, size: 16),
+            ),
+            const SizedBox(width: 9),
+          ],
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textHi,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          if (count > 0) ...<Widget>[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+              decoration: BoxDecoration(color: color.withAlpha(46), borderRadius: BorderRadius.circular(10)),
+              child: Text('$count', style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w800)),
+            ),
+          ],
+          const SizedBox(width: 12),
+          Expanded(child: Container(height: 1, color: AppColors.line)),
+        ],
+      ),
+    );
+  }
+
+  /// 「今天／昨天／月/日」的小標題（清單裡每換一天出現一次）。
+  Widget _dayHead(String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 6),
       child: Text(
         text,
         style: const TextStyle(
-          color: AppColors.violetSoft,
-          fontSize: 13,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.6,
+          color: AppColors.textLow,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.5,
         ),
+      ),
+    );
+  }
+
+  String _dayLabel(BuildContext context, int nowMs, int ms) {
+    final int n = dayDiff(nowMs, ms);
+    if (n == 0) return context.tr('act_today');
+    if (n == 1) return context.tr('act_yesterday');
+    final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(d.month)}/${two(d.day)}';
+  }
+
+  /// 清單裡每換一天就插一個日期標題（標題用 String 代表）。[onlyIfOlder]：全部都是今天的時候不插（沒必要）。
+  List<Object> _withDays(BuildContext context, List<Object> items, {bool onlyIfOlder = false}) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    int at(Object o) => o is PlayRecord ? o.at : (o as ActEvent).at;
+    if (onlyIfOlder && items.every((Object o) => dayDiff(now, at(o)) == 0)) return items;
+    final List<Object> out = <Object>[];
+    int last = -1;
+    for (final Object o in items) {
+      final int k = dayKeyOf(at(o));
+      if (k != last) {
+        out.add(_dayLabel(context, now, at(o)));
+        last = k;
+      }
+      out.add(o);
+    }
+    return out;
+  }
+
+  /// 這個分頁這次打開之後才新來的？（用來給那一列淡淡的顏色）
+  bool _isNewSince(int at) => at > (_tab >= 3 ? _hNewSince : _newSince);
+
+  /// 沒有東西的時候：一個大圓圈圖示加一句話。
+  Widget _emptyBlock(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 30, 24, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 76,
+            height: 76,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.violet.withAlpha(34),
+              border: Border.all(color: AppColors.violet.withAlpha(70)),
+            ),
+            child: Icon(icon, color: AppColors.violetSoft, size: 36),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textMid, fontSize: 14.5, height: 1.45),
+          ),
+        ],
       ),
     );
   }
@@ -277,18 +387,25 @@ class _ActivityPageState extends State<ActivityPage> {
     Widget? extra,
     Widget? trailing,
     bool fresh = false,
+    bool isNew = false,
   }) {
+    // isNew：這次打開之後才新來的，整列淡淡地染上圖示的顏色。
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
       decoration: BoxDecoration(
-        color: AppColors.glass,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.line),
+        color: isNew ? Color.alphaBlend(color.withAlpha(26), AppColors.glass) : AppColors.glass,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: isNew ? color.withAlpha(140) : AppColors.line),
       ),
       child: Row(
         children: <Widget>[
-          Icon(icon, color: color, size: 24),
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(13)),
+            child: Icon(icon, color: color, size: 23),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -543,19 +660,19 @@ class _ActivityPageState extends State<ActivityPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (ring.isNotEmpty) ...<Widget>[
-          _head(context.tr('act_alarms')),
+          _head(context.tr('act_alarms'), icon: Icons.alarm_rounded, color: AppColors.cyan, count: ring.length),
           for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value, now),
         ],
         if (rems.isNotEmpty) ...<Widget>[
-          _head(context.tr('act_reminders')),
+          _head(context.tr('act_reminders'), icon: Icons.event_rounded, color: AppColors.amber, count: rems.length),
           for (final MapEntry<AlarmItem, DateTime> e in rems) _reminderRow(context, e.key, e.value, now),
         ],
         if (stopwatchCtl.running || stopwatchCtl.paused) ...<Widget>[
-          _head(context.tr('alm_tab_stopwatch')),
+          _head(context.tr('alm_tab_stopwatch'), icon: Icons.timer_outlined, color: AppColors.cyan),
           _stopwatchRow(context),
         ],
         if (countdownCtl.running) ...<Widget>[
-          _head(context.tr('alm_tab_countdown')),
+          _head(context.tr('alm_tab_countdown'), icon: Icons.timer_rounded, color: AppColors.amber),
           _countdownRow(context),
         ],
       ],
@@ -585,7 +702,8 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 一則通知。有歌的（「新歌」）：還有紅框（第一次點）→ 改名字，存好就跳到那個資料夾，紅框消失；
   /// 已經讀過 → 點一下直接播那首歌；長按有「播放、改名字、打開資料夾」。
-  Widget _eventRow(BuildContext context, ActEvent e, {required Widget trailing, bool tappable = true}) {
+  Widget _eventRow(BuildContext context, ActEvent e,
+      {required Widget trailing, bool tappable = true, bool clockOnly = false}) {
     // 一般鬧鐘響的紀錄（有鬧鐘編號）：點一下看明細，右邊多一個小箭頭提示
     final bool ring = tappable && e.kind == ActKind.rang && e.ref != null;
     // 碼錶停止的紀錄：點一下看開始、暫停、繼續、停止的時間
@@ -598,7 +716,8 @@ class _ActivityPageState extends State<ActivityPage> {
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
       e.text,
-      sub: fmtStamp(e.at),
+      sub: clockOnly ? fmtClock(e.at) : fmtStamp(e.at),
+      isNew: tappable && _isNewSince(e.at),
       trailing: (ring || watch || countdown || toVideos)
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -941,15 +1060,49 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  /// 有沒有已開的鬧鐘、接下來的提醒、在跑的碼錶或倒數（跟 [_liveSection] 一樣的條件）。
+  bool _anyLive() {
+    final DateTime now = DateTime.now();
+    for (final AlarmItem a in alarms.items) {
+      if (a.on && nextRing(a, now) != null) return true;
+    }
+    return stopwatchCtl.running || stopwatchCtl.paused || countdownCtl.running;
+  }
+
+  /// 「最近」那一串：每換一天插一個日期標題（全部都是今天就不插）。
+  List<Widget> _recentRows(BuildContext context, List<ActEvent> ev) {
+    final List<Widget> out = <Widget>[];
+    for (final Object o in _withDays(context, ev, onlyIfOlder: true)) {
+      if (o is String) {
+        out.add(_dayHead(o));
+      } else if (o is ActEvent) {
+        out.add(
+          _eventRow(
+            context,
+            o,
+            clockOnly: true,
+            trailing: IconButton(
+              icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+              onPressed: () => ActivityLog.instance.removeFromRecent(o),
+            ),
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   Widget _notes(BuildContext context) {
     final List<BgJob> jobs = BgJobs.instance.all;
     // 新歌的通知放在「歷史記錄」，這裡不列。
     final List<ActEvent> ev = ActivityLog.instance.events.where((ActEvent e) => e.inRecent).toList();
+    // 什麼都沒有的時候整頁只放一個大圖示和一句話（不要再多一個空的「最近」標題）。
+    final bool nothing = ev.isEmpty && jobs.isEmpty && !_anyLive();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: <Widget>[
         if (jobs.isNotEmpty) ...<Widget>[
-          _head(context.tr('act_in_progress')),
+          _head(context.tr('act_in_progress'), icon: Icons.hourglass_top_rounded, color: AppColors.amber, count: jobs.length),
           for (final BgJob j in jobs)
             _row(
               Icons.hourglass_top_rounded,
@@ -970,19 +1123,15 @@ class _ActivityPageState extends State<ActivityPage> {
           onTick: countdownCtl.checkEnd,
           builder: _liveSection,
         ),
-        _head(context.tr('act_recent')),
-        if (ev.isEmpty)
-          _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))
-        else
-          for (final ActEvent e in ev)
-            _eventRow(
-              context,
-              e,
-              trailing: IconButton(
-                icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                onPressed: () => ActivityLog.instance.removeFromRecent(e),
-              ),
-            ),
+        if (nothing)
+          _emptyBlock(Icons.notifications_none_rounded, context.tr('act_empty'))
+        else ...<Widget>[
+          _head(context.tr('act_recent'), icon: Icons.notifications_rounded, color: AppColors.violetSoft, count: ev.length),
+          if (ev.isEmpty)
+            _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))
+          else
+            ..._recentRows(context, ev),
+        ],
       ],
     );
   }
@@ -1062,16 +1211,9 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  Widget _emptyNote(String text) {
+  Widget _emptyNote(String text, {IconData icon = Icons.history_rounded}) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: AppColors.textLow, fontSize: 14, height: 1.4),
-        ),
-      ),
+      child: SingleChildScrollView(child: _emptyBlock(icon, text)),
     );
   }
 
@@ -1089,8 +1231,16 @@ class _ActivityPageState extends State<ActivityPage> {
     return out;
   }
 
+  IconData _emptyIcon(int filter) {
+    if (filter == HistoryFilter.newMusic) return Icons.library_music_outlined;
+    if (filter == HistoryFilter.podcastRadio) return Icons.podcasts_rounded;
+    if (filter == HistoryFilter.lists) return Icons.favorite_border_rounded;
+    if (filter == HistoryFilter.alarmLog) return Icons.alarm_rounded;
+    return Icons.history_rounded;
+  }
+
   Widget _history(BuildContext context) {
-    final List<Object> list = _historyItems(_hFilter);
+    final List<Object> list = _withDays(context, _historyItems(_hFilter));
     final String empty = _hFilter == HistoryFilter.newMusic
         ? context.tr('act_empty_new')
         : (_hFilter == HistoryFilter.podcastRadio
@@ -1103,16 +1253,18 @@ class _ActivityPageState extends State<ActivityPage> {
         _filterBar(_hFilter, (int v) => setState(() => _hFilter = v), fresh: ActivityLog.instance.freshCount),
         Expanded(
           child: list.isEmpty
-              ? _emptyNote(empty)
+              ? _emptyNote(empty, icon: _emptyIcon(_hFilter))
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   itemCount: list.length,
                   itemBuilder: (BuildContext c, int i) {
                     final Object o = list[i];
+                    if (o is String) return _dayHead(o);
                     if (o is ActEvent) {
                       return _eventRow(
                         c,
                         o,
+                        clockOnly: true,
                         trailing: IconButton(
                           icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
                           onPressed: () => ActivityLog.instance.removeFromHistory(o),
@@ -1124,6 +1276,7 @@ class _ActivityPageState extends State<ActivityPage> {
                       c,
                       r,
                       canPlay: true,
+                      clockOnly: true,
                       trailing: IconButton(
                         icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
                         onPressed: () => ActivityLog.instance.removePlay(r),
@@ -1137,17 +1290,20 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   /// 一筆聽歌紀錄。Podcast／電台：幾點到幾點、聽了多久；[canPlay] 時點一下再播（Podcast 會跳回當時聽的位置）。
-  Widget _playRow(BuildContext context, PlayRecord r, {required Widget trailing, required bool canPlay}) {
+  Widget _playRow(BuildContext context, PlayRecord r,
+      {required Widget trailing, required bool canPlay, bool clockOnly = false}) {
     if (r.media == 0) {
+      final String when = clockOnly ? fmtClock(r.at) : fmtStamp(r.at);
       return _row(
         Icons.music_note_rounded,
         AppColors.violetSoft,
         r.title,
-        sub: r.artist.isEmpty ? fmtStamp(r.at) : '${r.artist} · ${fmtStamp(r.at)}',
+        sub: r.artist.isEmpty ? when : '${r.artist} · $when',
         trailing: trailing,
       );
     }
-    final String span = '${fmtStamp(r.at).substring(0, 11)}–${fmtStamp(r.endAt > 0 ? r.endAt : r.at).substring(6, 11)}'
+    final String from = clockOnly ? fmtClock(r.at) : fmtStamp(r.at).substring(0, 11);
+    final String span = '$from–${fmtStamp(r.endAt > 0 ? r.endAt : r.at).substring(6, 11)}'
         ' · ${_dur(r.listenedMs)}${r.media == 1 && r.startMs > 1000 ? ' · ▶ ${_dur(r.startMs)}' : ''}';
     final Widget row = _row(
       r.media == 1 ? Icons.podcasts_rounded : Icons.radio_rounded,

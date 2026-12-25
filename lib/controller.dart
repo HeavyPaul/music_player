@@ -23,6 +23,7 @@ import 'native_tools.dart';
 import 'play_log.dart';
 import 'playback_fx.dart';
 import 'queue_model.dart';
+import 'stall_guard.dart';
 import 'start_guard.dart';
 import 'wave_art.dart';
 import 'settings.dart';
@@ -338,6 +339,23 @@ class AppController extends ChangeNotifier {
   bool _recovering = false;
   final List<int> _recoverTimes = <int>[];
 
+  // ---- 卡住的快速補救（判斷條件在 stall_guard.dart）----
+  Timer? _stallTimer; // 轉圈超過 kStallFastMs 就叫醒我們
+  int _loadsInFlight = 0; // 正在載入中的「開始播」次數（載入慢的時候不算卡住）
+  int _loadStartedAt = 0; // 最近一次「開始播」是什麼時候要求的
+
+  /// 正在載入歌（最多算 60 秒；載入本身有 25／45 秒的時間限制，萬一哪裡真的卡死也不會讓看門狗一直失靈）。
+  bool get _loadingNow =>
+      _loadsInFlight > 0 && DateTime.now().millisecondsSinceEpoch - _loadStartedAt < 60000;
+  final List<int> _fastRecoverTimes = <int>[];
+  int _lastFixSong = -1; // 最近一次補救的是哪首
+  int _lastFixAt = 0;
+  int _sameSongFixes = 0; // 同一首兩分鐘內又卡住第幾次
+  StreamSubscription<Duration>? _handoffSub;
+  int _handoffIdx = -2; // 已經由 App 自己切過的那一格（-2＝還沒有）
+  int _cmdsSeenBySeq = 0; // 上一次換歌的時候，我們下過幾次指令（用來分辨「自己接下去」和「按的」）
+  SongModel? _prevSong; // 換歌之前播的那一首（寫進播放記錄用）
+
   /// 把播放器的狀態變化和錯誤寫進播放記錄（設定 > 播放記錄），並開始每 3 秒看一次有沒有卡住。
   void _hookPlayLog() {
     ProcessingState lastPs = player.processingState;
@@ -348,6 +366,7 @@ class AppController extends ChangeNotifier {
         lastPs = st.processingState;
         lastPlaying = st.playing;
         playLog.add('player: playing=${st.playing} ${st.processingState.name} pos=${player.position.inMilliseconds}ms song=${current?.id}');
+        _stallWatch(st);
       },
       onError: (Object e, StackTrace st) => playLog.add('player state error: $e'),
     );
@@ -356,11 +375,73 @@ class AppController extends ChangeNotifier {
       onError: (Object e, StackTrace st) => playLog.add('PLAYER ERROR: $e'),
     );
     _watchdog ??= Timer.periodic(const Duration(seconds: 3), (Timer t) => _watchTick());
+    _handoffSub ??= player.positionStream.listen(_onHandoffPos);
+  }
+
+  /// 播放中卻「載入中／轉圈」：計時，超過 [kStallFastMs] 還在轉就馬上重新載入這一首
+  /// （只看手機裡的歌；電台、Podcast 靠網路，慢一點是正常的）。狀態一恢復就取消計時。
+  void _stallWatch(PlayerState st) {
+    final bool waiting = st.playing &&
+        (st.processingState == ProcessingState.buffering || st.processingState == ProcessingState.loading);
+    if (!waiting) {
+      _stallTimer?.cancel();
+      _stallTimer = null;
+      return;
+    }
+    if (_stallTimer != null) return; // 這一段轉圈已經在計時了
+    _stallTimer = Timer(const Duration(milliseconds: kStallFastMs), _stallFire);
+  }
+
+  void _stallFire() {
+    _stallTimer = null;
+    final SongModel? s = current;
+    if (!player.playing || s == null || s.id <= -1000) return;
+    final ProcessingState ps = player.processingState;
+    if (ps != ProcessingState.buffering && ps != ProcessingState.loading) return;
+    if (_recovering || _loadingNow) {
+      // 自己正在載入（可能是載入比較慢）：晚一點再看一次。
+      _stallTimer = Timer(const Duration(milliseconds: kStallFastMs), _stallFire);
+      return;
+    }
+    unawaited(recoverPlayback(resume: true, why: 'stuck ${ps.name} for ${kStallFastMs ~/ 1000}s', fast: true));
+  }
+
+  SongModel? _songOfChild(AudioSource c) {
+    if (c is! IndexedAudioSource) return null;
+    final Object? tag = c.tag;
+    if (tag is! MediaItem) return null;
+    final int? id = int.tryParse(tag.id);
+    return id == null ? null : _known[id];
+  }
+
+  /// 這一首快播完了，而且下一首的檔案格式跟這一首不一樣（例如 m4a 接 mp3）：
+  /// 播放器自己「無縫接歌」的時候偶爾會卡住不動，所以改由我們在最後半秒自己切到下一首
+  /// （跟按「下一首」一樣，那條路每次都很快）。格式一樣的照舊無縫接歌。
+  void _onHandoffPos(Duration pos) {
+    if (!player.playing || _recovering || _loadingNow || segment != null) return;
+    final Duration? d = player.duration;
+    if (d == null) return;
+    final int dur = d.inMilliseconds;
+    final int p = pos.inMilliseconds;
+    if (dur <= 0 || dur - p > 3000) return; // 還早，什麼都不用做
+    if (player.loopMode == LoopMode.one) return;
+    final ConcatenatingAudioSource? src = _src;
+    final int idx = player.currentIndex ?? -1;
+    if (src == null || idx < 0 || idx + 1 >= src.children.length || _handoffIdx == idx) return;
+    if (!shouldHandOff(posMs: p, durMs: dur, speed: player.speed)) return;
+    final SongModel? a = _songOfChild(src.children[idx]);
+    final SongModel? b = _songOfChild(src.children[idx + 1]);
+    if (a == null || b == null || a.id <= -1000 || b.id <= -1000) return;
+    if (!familyChanges(a.fileExtension, b.fileExtension)) return;
+    _handoffIdx = idx;
+    _userCmds++;
+    playLog.add('handoff: song ${a.id} (${a.fileExtension}) -> ${b.id} (${b.fileExtension}) at ${p}ms of ${dur}ms: the format changes, the app switches tracks itself');
+    unawaited(player.seek(Duration.zero, index: idx + 1));
   }
 
   /// 在播放中，但「載入中／轉圈／沒有前進」連續超過 12 秒（只看手機裡的歌）：重新載入這一首，接回原本的位置。
   void _watchTick() {
-    if (!player.playing || _recovering) {
+    if (!player.playing || _recovering || _loadingNow) {
       _wdBadSince = 0;
       _wdPos = player.position.inMilliseconds;
       return;
@@ -392,22 +473,46 @@ class AppController extends ChangeNotifier {
     unawaited(recoverPlayback(resume: true, why: 'stuck ${ps.name} for 12s'));
   }
 
-  /// 重新載入現在這一首，接回原本的位置（[resume] 為 true 才會接著播）。5 分鐘內最多試 3 次，免得一直重來。
-  Future<void> recoverPlayback({required bool resume, required String why}) async {
+  /// 重新載入現在這一首，接回原本的位置（[resume] 為 true 才會接著播）。
+  /// 一般的補救 5 分鐘內最多試 3 次；[fast]（轉圈 2 秒就補救）10 分鐘內最多 4 次，免得一直重來。
+  /// 同一首歌兩分鐘內重載了兩次還是卡住，第三次就直接跳到下一首（並告訴使用者）。
+  Future<void> recoverPlayback({required bool resume, required String why, bool fast = false}) async {
     if (_recovering) return;
     final int now = DateTime.now().millisecondsSinceEpoch;
-    _recoverTimes.removeWhere((int t) => now - t > 300000);
-    if (_recoverTimes.length >= 3) {
-      playLog.add('recover skipped ($why): already tried 3 times in 5 minutes');
+    final List<int> times = fast ? _fastRecoverTimes : _recoverTimes;
+    times.removeWhere((int t) => now - t > (fast ? 600000 : 300000));
+    final int cap = fast ? 4 : 3;
+    if (times.length >= cap) {
+      playLog.add('recover skipped ($why): already tried $cap times in ${fast ? 10 : 5} minutes');
       return;
     }
     final int at = _q.curIndex;
     if (at < 0 || at >= _q.entries.length) return;
-    _recoverTimes.add(now);
+    final SongModel? s0 = current;
+    if (s0 != null) {
+      if (s0.id == _lastFixSong && now - _lastFixAt < 120000) {
+        _sameSongFixes++;
+      } else {
+        _sameSongFixes = 0;
+      }
+      _lastFixSong = s0.id;
+      _lastFixAt = now;
+      if (fast && _sameSongFixes >= 2 && player.hasNext) {
+        // 重載兩次這首還是卡住：不再重載，換下一首，免得一直停在這裡。
+        _sameSongFixes = 0;
+        playLog.add('recover ($why): song ${s0.id} is still stuck after 2 reloads: skipping to the next song');
+        plainToast(trNow('play_stuck_skipped', <String, String>{'name': s0.title}));
+        _userCmds++;
+        unawaited(_skip(1));
+        return;
+      }
+    }
+    times.add(now);
     _recovering = true;
     try {
       final int posMs = player.position.inMilliseconds;
-      playLog.add('recover ($why): song=${current?.id} pos=${posMs}ms resume=$resume');
+      final SongModel? p0 = _prevSong;
+      playLog.add('recover ($why): song=${current?.id} pos=${posMs}ms resume=$resume previous=${p0?.id} (${p0?.fileExtension})');
       final SongModel? s = current;
       if (s != null) unawaited(playLog.addSongInfo(s));
       await _startFromModel(at, retry: true, recovered: true, startMs: posMs, autoPlay: resume);
@@ -1885,6 +1990,12 @@ class AppController extends ChangeNotifier {
     if (_q.curUid == uid && current?.id == song.id) return;
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
     if (_checkFalseSkip(uid, song, nowMs)) return;
+    final SongModel? before = current;
+    final bool byCmd = _userCmds != _cmdsSeenBySeq;
+    _cmdsSeenBySeq = _userCmds;
+    _prevSong = before;
+    _handoffIdx = -2;
+    playLog.add('track: ${before?.id} (${before?.fileExtension}) -> ${song.id} (${song.fileExtension}) by=${byCmd ? 'cmd' : 'auto'}');
     _q.curUid = uid;
     current = song;
     _podSwitched(song);
@@ -2024,6 +2135,9 @@ class AppController extends ChangeNotifier {
     final int askedAt = DateTime.now().millisecondsSinceEpoch;
     bool ok = false;
     playLog.add('load: song=${target.songId} index=$start of ${snapshot.length} retry=$retry recovered=$recovered');
+    _loadsInFlight++;
+    _loadStartedAt = askedAt;
+    try {
     await _enqueue(() async {
       final int waited = DateTime.now().millisecondsSinceEpoch - askedAt;
       ConcatenatingAudioSource? loaded;
@@ -2081,6 +2195,9 @@ class AppController extends ChangeNotifier {
       playLog.add('load ok (song=${target.songId}) autoPlay=$autoPlay');
       if (autoPlay) unawaited(player.play());
     });
+    } finally {
+      _loadsInFlight--;
+    }
     if (ok) _watchStart(seq, target, retry);
     unawaited(_save());
     return ok;

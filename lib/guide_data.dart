@@ -16,7 +16,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|⋮ next to a song = more options (queue, playlist, ringtone, edit, delete).',
       'select|Long-press a song = select many songs at once (the heart there adds them to Favourites, or removes them if they are all in it).',
       'search|Search your songs.',
-      'bell|Bell = activity: running jobs, countdown (tap a + chip to add time) and stopwatch (pause or stop it there; a stopped one goes to Recent, tap it to see every start, pause and stop time), alarms and coming reminders with a live countdown, and when alarms rang (tap one to see when you snoozed and stopped it, and to set it again; a finished countdown shows when it started, how long it was and how much time you added). The “History” tab has new songs, videos and recordings with a red NEW box (tap it once to rename and jump to the folder; later taps play the song or open the folder), songs you added to or removed from Favourites or playlists, and podcasts and radio (tap a podcast to resume). Alarms and timers that rang are in History too (the Alarms & timers chip). If you rename a song, its name changes in History as well. Use the chips on top to filter. ✕ deletes one. Alarm records leave Recent after 1 day but stay in History for 30 days; deleted things are kept for 30 days in the trash button inside History so you can restore them.',
+      'bell|Bell = activity: running jobs, countdown (tap a + chip to add time) and stopwatch (pause or stop it there; a stopped one goes to Recent, tap it to see every start, pause and stop time), alarms and coming reminders with a live countdown, and when alarms rang (tap one to see when you snoozed and stopped it, and to set it again; a finished countdown shows when it started, how long it was and how much time you added). The “History” tab has new songs, videos and recordings with a red NEW box (tap it once to rename and jump to the folder; later taps play the song or open the folder), songs you added to or removed from Favourites or playlists, and podcasts and radio (tap a podcast to resume). Alarms and timers that rang are in History too (the Alarms & timers chip). If you rename a song, its name changes in History as well. Use the chips on top to filter. Lists are grouped by Today / Yesterday, and things that arrived since you last opened this page have a soft colour glow. ✕ deletes one. Alarm records leave Recent after 1 day but stay in History for 30 days; deleted things are kept for 30 days in the trash button inside History so you can restore them.',
       'account|Your picture (top left) = account, VIP and backup.',
     ]),
     GuideSection('player', 'Player buttons', <String>[
@@ -64,7 +64,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|歌曲旁的 ⋮ = 更多功能（佇列、歌單、鈴聲、編輯、刪除）。',
       'select|長按一首歌 = 一次選很多首（那裡的愛心可以一次加入我的最愛；全部都已經是最愛時，再按一次就是取消）。',
       'search|搜尋歌曲。',
-      'bell|鈴鐺 = 活動：進行中的工作、倒數（點 + 按鈕可加時間）和碼錶（可在這裡暫停或停止，停止後會放在「最近」，點開看每次開始、暫停、停止的時間）、鬧鐘和接下來的提醒（會跳秒的倒數），還有鬧鐘什麼時候響了（點一下可看貪睡和停止的時間，也可再設定同樣的鬧鐘；倒數結束的記錄可看幾點開始、設多久、加了多少時間）。「歷史記錄」分頁有新歌、新影片、新錄音（有紅色小框，點一下可改名字並跳到資料夾，之後點歌是播放，點影片或錄音是打開資料夾）、加入或移出我的最愛和歌單的歌，還有 Podcast 和電台（點 Podcast 可接著聽）。鬧鐘、倒數、提醒響過的記錄在歷史記錄裡也看得到（「鬧鐘和計時」標籤）；歌改了名字，歷史記錄裡的名字也會跟著改。上面的小標籤可以篩選。✕ 刪一筆。鬧鐘紀錄在「最近」放 1 天，歷史記錄留 30 天；刪掉的東西放在歷史記錄裡的垃圾桶按鈕，保留 30 天，可以復原。',
+      'bell|鈴鐺 = 活動：進行中的工作、倒數（點 + 按鈕可加時間）和碼錶（可在這裡暫停或停止，停止後會放在「最近」，點開看每次開始、暫停、停止的時間）、鬧鐘和接下來的提醒（會跳秒的倒數），還有鬧鐘什麼時候響了（點一下可看貪睡和停止的時間，也可再設定同樣的鬧鐘；倒數結束的記錄可看幾點開始、設多久、加了多少時間）。「歷史記錄」分頁有新歌、新影片、新錄音（有紅色小框，點一下可改名字並跳到資料夾，之後點歌是播放，點影片或錄音是打開資料夾）、加入或移出我的最愛和歌單的歌，還有 Podcast 和電台（點 Podcast 可接著聽）。鬧鐘、倒數、提醒響過的記錄在歷史記錄裡也看得到（「鬧鐘和計時」標籤）；歌改了名字，歷史記錄裡的名字也會跟著改。上面的小標籤可以篩選。清單依今天、昨天分組，上次打開之後才新來的會有淡淡的顏色。✕ 刪一筆。鬧鐘紀錄在「最近」放 1 天，歷史記錄留 30 天；刪掉的東西放在歷史記錄裡的垃圾桶按鈕，保留 30 天，可以復原。',
       'account|左上角頭像 = 帳號、VIP、備份。',
     ]),
     GuideSection('player', '播放畫面的按鈕', <String>[
@@ -112,7 +112,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|歌曲旁的 ⋮ = 更多功能（队列、歌单、铃声、编辑、删除）。',
       'select|长按一首歌 = 一次选很多首（那里的爱心可以一次加入我的收藏；全部都已经收藏时，再点一下就是取消）。',
       'search|搜索歌曲。',
-      'bell|铃铛 = 活动：进行中的工作、倒数（点 + 按钮可加时间）和秒表（可在这里暂停或停止，停止后会放在“最近”，点开看每次开始、暂停、停止的时间）、闹钟和接下来的提醒（会跳秒的倒数），还有闹钟什么时候响了（点一下可看贪睡和停止的时间，也可再设定同样的闹钟；倒计时结束的记录可看几点开始、设多久、加了多少时间）。“历史记录”分页有新歌、新视频、新录音（有红色小框，点一下可改名字并跳到文件夹，之后点歌是播放，点视频或录音是打开文件夹）、加入或移出我的收藏和歌单的歌，还有 Podcast 和电台（点 Podcast 可接着听）。闹钟、倒计时、提醒响过的记录在历史记录里也看得到（“闹钟和计时”标签）；歌改了名字，历史记录里的名字也会跟着改。上面的小标签可以筛选。✕ 删一条。闹钟记录在“最近”放 1 天，历史记录留 30 天；删掉的东西放在历史记录里的垃圾桶按钮，保留 30 天，可以恢复。',
+      'bell|铃铛 = 活动：进行中的工作、倒数（点 + 按钮可加时间）和秒表（可在这里暂停或停止，停止后会放在“最近”，点开看每次开始、暂停、停止的时间）、闹钟和接下来的提醒（会跳秒的倒数），还有闹钟什么时候响了（点一下可看贪睡和停止的时间，也可再设定同样的闹钟；倒计时结束的记录可看几点开始、设多久、加了多少时间）。“历史记录”分页有新歌、新视频、新录音（有红色小框，点一下可改名字并跳到文件夹，之后点歌是播放，点视频或录音是打开文件夹）、加入或移出我的收藏和歌单的歌，还有 Podcast 和电台（点 Podcast 可接着听）。闹钟、倒计时、提醒响过的记录在历史记录里也看得到（“闹钟和计时”标签）；歌改了名字，历史记录里的名字也会跟着改。上面的小标签可以筛选。清单按今天、昨天分组，上次打开之后才新来的会有淡淡的颜色。✕ 删一条。闹钟记录在“最近”放 1 天，历史记录留 30 天；删掉的东西放在历史记录里的垃圾桶按钮，保留 30 天，可以恢复。',
       'account|左上角头像 = 账号、VIP、备份。',
     ]),
     GuideSection('player', '播放画面的按钮', <String>[
