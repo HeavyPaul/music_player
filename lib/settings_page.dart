@@ -22,6 +22,7 @@ import 'playback_fx.dart';
 import 'ringtone_ui.dart';
 import 'settings.dart';
 import 'sheets.dart';
+import 'update_notes_page.dart';
 import 'theme.dart';
 import 'video_library.dart';
 import 'vip_ui.dart';
@@ -245,6 +246,12 @@ class SettingsPage extends StatelessWidget {
                           subtitle:
                               '$kAppFullName  v$kAppVersion',
                           onTap: () => openAbout(context),
+                        ),
+                        _tile(
+                          icon: Icons.new_releases_outlined,
+                          title: context.tr('settings_updates'),
+                          subtitle: context.tr('settings_updates_sub'),
+                          onTap: () => openUpdateNotes(context),
                         ),
                         _tile(
                           icon: Icons.bug_report_outlined,

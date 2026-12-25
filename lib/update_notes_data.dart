@@ -1,0 +1,204 @@
+// 更新紀錄的內容（自動產生，請不要直接修改）。
+// 要改內容：改 v4dev/update_notes_src.py，再執行 python3 gen_notes.py。
+
+class UpdateNote {
+  const UpdateNote(this.version, this.date, this.users, this.dev);
+  final String version;
+  final String date;
+  final Map<String, List<String>> users;
+  final List<String> dev;
+}
+
+const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.7.12', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'New “Update notes” page in Settings: see what changed in every version.',
+    ],
+    'zh_TW': <String>[
+      '設定裡新增「更新紀錄」頁：可以看每個版本改了什麼。',
+    ],
+    'zh_CN': <String>[
+      '设置里新增“更新记录”页：可以看每个版本改了什么。',
+    ],
+  }, <String>[
+    '新增 update_notes_page.dart（頁面）、update_notes_data.dart（自動產生，不要直接改）。',
+    '內容來源是 v4dev/update_notes_src.py：每次發版先在 NOTES 最前面加一筆（users 給使用者、dev 給你），再跑 python3 gen_notes.py。',
+    '入口在 設定 > 更新紀錄（Playback log 上面）。「給開發者看」分頁目前所有人都看得到；之後要只給你看，加一個開關即可。',
+    '新增 test_notes.py：目前版本沒有更新紀錄就打包失敗，避免忘記寫。',
+    '還沒在手機上測。',
+  ]),
+  UpdateNote('2.7.11', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Notifications “Recent” now keeps things for 1 day. Alarm, countdown, reminder and stopwatch records move on to History automatically.',
+    ],
+    'zh_TW': <String>[
+      '通知的「最近」只留 1 天；鬧鐘、倒數、提醒、碼錶的記錄會自動留在歷史記錄裡。',
+    ],
+    'zh_CN': <String>[
+      '通知的“最近”只留 1 天；闹钟、倒数、提醒、秒表的记录会自动留在历史记录里。',
+    ],
+  }, <String>[
+    'activity.dart：recentDays 7 → 1。鬧鐘類（rang/watch）超過 1 天只設 hideRecent，歷史記錄留 keepDays=30 天；job/deleted 通知超過 1 天進已刪除（trash）。',
+    '使用說明 bell 那一行同步改成 1 天。',
+  ]),
+  UpdateNote('2.7.10', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'The “Deleted” tab moved into History (trash button, top right).',
+      'The four tabs now fit the screen, so the History dot is always visible.',
+    ],
+    'zh_TW': <String>[
+      '「已刪除」搬進歷史記錄裡面（右上角垃圾桶按鈕）。',
+      '上面四個分頁剛好排滿螢幕，History 的小紅點一定看得到。',
+    ],
+    'zh_CN': <String>[
+      '“已删除”搬进历史记录里面（右上角垃圾桶按钮）。',
+      '上面四个分页刚好排满屏幕，History 的小红点一定看得到。',
+    ],
+  }, <String>[
+    'activity_page.dart：_tab==4 仍是「已刪除」畫面，但沒有分頁標籤；History 右上角垃圾桶設 _tab=4，左上角箭頭與返回鍵（WillPopScope）先回 _tab=3。',
+    '分頁 chip 改成 Row + Expanded + FittedBox(scaleDown)，字 13.5。_tab>=3 都算看歷史記錄（dispose 標已讀）。',
+  ]),
+  UpdateNote('2.7.9', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Deleting an alarm/countdown/reminder/stopwatch record from Recent keeps it in History (and the other way round).',
+      'Empty sections (alarms, reminders, stopwatch, countdown) are hidden.',
+      '“Clear” now has an Undo button.',
+      'The bell dot disappears after one look; playing songs no longer lights it.',
+      'Tap a finished reminder to see its details; tap an upcoming reminder to see or delete it.',
+      'Tap “video saved” to jump to the video list.',
+      'Removed “Find lyrics automatically” from Settings.',
+    ],
+    'zh_TW': <String>[
+      '在「最近」刪掉鬧鐘、倒數、提醒、碼錶的記錄，歷史記錄裡還在（反過來也一樣）。',
+      '沒有內容的區塊（鬧鐘、提醒、碼錶、倒數）整塊隱藏。',
+      '「Clear」清除後可以按「復原」。',
+      '鈴鐺的小紅點看一次就消失；聽歌不會再讓它亮。',
+      '提醒響了可以點開看明細；接下來的提醒可以點開查看或刪除。',
+      '影片剪好或合併好的通知，點了直接跳到影片清單。',
+      '設定裡拿掉「自動找歌詞」。',
+    ],
+    'zh_CN': <String>[
+      '在“最近”删掉闹钟、倒数、提醒、秒表的记录，历史记录里还在（反过来也一样）。',
+      '没有内容的区块（闹钟、提醒、秒表、倒数）整块隐藏。',
+      '“Clear”清除后可以按“撤销”。',
+      '铃铛的小红点看一次就消失；听歌不会再让它亮。',
+      '提醒响了可以点开看明细；接下来的提醒可以点开查看或删除。',
+      '视频剪好或合并好的通知，点了直接跳到视频列表。',
+      '设置里拿掉“自动找歌词”。',
+    ],
+  }, <String>[
+    'ActEvent 新增 hideRecent / hideHist（JSON 欄位 h，位元 1/2）、remind（m）、go（g）。shared = rang/watch，同時出現在最近與歷史。',
+    'removeFromRecent / removeFromHistory：另一邊還在就只設旗標，另一邊也已拿掉才進 trash；restore 時兩個旗標清掉。',
+    'clearEvents / clearHistory 回傳 undo 函式（_snapshot 存 events、旗標、plays、trash）；showToast 新增 actionLabel/onAction。',
+    'unreadHistory 不再算 plays；鈴鐺和 History 分頁小紅點不再看 freshCount（紅框 NEW 還在列上）。',
+    '提醒響了：alarm.dart 寫 ref=提醒編號、remind=true；ring_detail_ui.dart 的提醒版沒有「再打開」，只有 Add reminder。',
+    'bgToast(go:) 讓影片完成通知可點（go=videos）。設定頁移除自動找歌詞開關（kOnlineLyrics 預設行為不變，使用者目前關不掉）。',
+    '新 i18n：act_rem_gone / act_rem_there / act_cleared / act_undo。新 test_v279.py。',
+  ]),
+  UpdateNote('2.7.8', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Notes in the Calendar day list no longer show the folder icon.',
+    ],
+    'zh_TW': <String>[
+      '行事曆當天的筆記不再顯示資料夾（分頁）圖示。',
+    ],
+    'zh_CN': <String>[
+      '日历当天的笔记不再显示文件夹（分页）图标。',
+    ],
+  }, <String>[
+    'NoteCard(showGroup: false) 只在 calendar_tab.dart 使用；Notes 分頁維持顯示。',
+  ]),
+  UpdateNote('2.7.7', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Small dots now work like this: Notifications tab = something new in Recent; History tab = something new in History. Open it once and the dot is gone.',
+    ],
+    'zh_TW': <String>[
+      '小紅點規則：Notifications 分頁＝「最近」有新東西；History 分頁＝歷史記錄有新東西。點進去看過就消失。',
+    ],
+    'zh_CN': <String>[
+      '小红点规则：Notifications 分页＝“最近”有新东西；History 分页＝历史记录有新东西。点进去看过就消失。',
+    ],
+  }, <String>[
+    '_hSeenAt（pref act_hseen，第一次執行＝現在）；unreadHistory；markHistorySeen；執行中的倒數、碼錶、背景工作不再亮點。',
+  ]),
+  UpdateNote('2.7.6', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Notifications order: Alarms, Reminders, Stopwatch, Countdown, then Recent.',
+      'Tap a finished countdown to see when it started, how much time was added and when it ended.',
+    ],
+    'zh_TW': <String>[
+      '通知順序：鬧鐘、提醒、碼錶、倒數，最後是最近發生的事。',
+      '倒數結束的記錄可以點開，看幾點開始、加了多少時間、幾點結束。',
+    ],
+    'zh_CN': <String>[
+      '通知顺序：闹钟、提醒、秒表、倒数，最后是最近发生的事。',
+      '倒数结束的记录可以点开，看几点开始、加了多少时间、几点结束。',
+    ],
+  }, <String>[
+    'countdownCtl.lastRunSteps / snapshotRun()；showCountdownDetail；步驟格式 ms:kind:elapsedMs（s/p/c/x）。舊的倒數記錄沒有明細。',
+  ]),
+  UpdateNote('2.7.5', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Renaming a song also renames it in History.',
+      'History has a new “Alarms & timers” filter.',
+    ],
+    'zh_TW': <String>[
+      '歌改名後，歷史記錄裡的名字也會跟著改。',
+      '歷史記錄新增「鬧鐘與計時」篩選。',
+    ],
+    'zh_CN': <String>[
+      '歌改名后，历史记录里的名字也会跟着改。',
+      '历史记录新增“闹钟与计时”筛选。',
+    ],
+  }, <String>[
+    'ActivityLog.songRenamed + AppController._syncLog；HistoryFilter.alarmLog=4（rang+watch）。',
+  ]),
+  UpdateNote('2.7.4', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Fade, Equalizer and Moving bars moved from Settings to the player’s Playback options.',
+      'Free: sleep timer and speed 0.75–2×. VIP: fade, equalizer, recording and other speeds (greyed out until VIP).',
+    ],
+    'zh_TW': <String>[
+      '淡入淡出、等化器、跳動長條從設定搬到播放頁的播放選項。',
+      '免費：睡眠定時、0.75～2 倍速。VIP：淡入淡出、等化器、錄音和其他速度（沒買會員是灰色的）。',
+    ],
+    'zh_CN': <String>[
+      '淡入淡出、均衡器、跳动长条从设置搬到播放页的播放选项。',
+      '免费：睡眠定时、0.75～2 倍速。VIP：淡入淡出、均衡器、录音和其他速度（没买会员是灰色的）。',
+    ],
+  }, <String>[
+    '新增 Feature.record；fx_ui.dart _lockedRows；kVipLockEnabled = kStoreBuild（只有上架版才鎖）；kFreeMinSpeed=0.75、kFreeMaxSpeed=2.0。',
+  ]),
+  UpdateNote('2.7.3', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'The bell dot only shows for new things.',
+    ],
+    'zh_TW': <String>[
+      '鈴鐺的小紅點只在有新東西時才亮。',
+    ],
+    'zh_CN': <String>[
+      '铃铛的小红点只在有新东西时才亮。',
+    ],
+  }, <String>[
+    'ActivityLog.unread 只算最近的新事件；markSeen 會跟著目前分頁。',
+  ]),
+  UpdateNote('2.7.2', '', <String, List<String>>{
+    'en': <String>[
+      'Activity page: History filters, notes groups, alarm ring details (ring, snooze, stop), countdown “+time” buttons, a Reminders section and reminder start dates.',
+      'Red NEW boxes for new songs, videos and recordings; favourites and playlist changes are logged.',
+      'Stopwatch card with pause/stop, and a detail page for each stopped stopwatch.',
+    ],
+    'zh_TW': <String>[
+      '活動頁：歷史記錄篩選、筆記分組、鬧鐘響鈴明細（響、貪睡、停止）、倒數「+時間」按鈕、提醒區塊和提醒開始日期。',
+      '新歌、新影片、新錄音會有紅色 NEW 框；最愛和歌單的變動也會記錄。',
+      '碼錶卡片可以暫停、停止，停止後的記錄可以點開看明細。',
+    ],
+    'zh_CN': <String>[
+      '活动页：历史记录筛选、笔记分组、闹钟响铃明细（响、贪睡、停止）、倒数“+时间”按钮、提醒区块和提醒开始日期。',
+      '新歌、新视频、新录音会有红色 NEW 框；最爱和歌单的变动也会记录。',
+      '秒表卡片可以暂停、停止，停止后的记录可以点开看明细。',
+    ],
+  }, <String>[
+    '大改版：ring_log.dart / ring_detail_ui.dart、watch_log.dart / watch_detail_ui.dart、start-date 提醒（原生 triggerOf + test_trigger.py）、notes groups、Recent 7 天 / Deleted 30 天（現已改 1 天，見 2.7.11）。',
+  ]),
+];
