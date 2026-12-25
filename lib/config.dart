@@ -17,6 +17,10 @@ const bool kNativeEnabled = true;
 /// VIP 限制會預設開啟、設定裡的測試區塊會隱藏。自己用 GitHub 做的測試版不加這個，維持全部功能開放。
 const bool kStoreBuild = bool.fromEnvironment('SOUNDLIGHT_STORE');
 
+/// 上架後先給朋友測試的版本（打包時再加 --dart-define=SOUNDLIGHT_FRIENDS=true）：
+/// 還是上架版（隱藏測試區塊），但 VIP 限制不開，全部功能都能用。開始收費時就不要加這個。
+const bool kFriendsBuild = bool.fromEnvironment('SOUNDLIGHT_FRIENDS');
+
 /// 是否有「VIP 訂閱」的購買功能（用 Google Play）。
 /// 精簡版（lite）會把它設成 false，同時不安裝購買外掛。
 const bool kBillingEnabled = true;

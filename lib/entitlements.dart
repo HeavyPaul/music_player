@@ -29,7 +29,7 @@ const int kFreeMergesPerDay = 1;
 const int kFreeClipSongs = 2;
 
 /// 是否預設啟用「要買 VIP 才能用」的限制。只有上架的正式版（kStoreBuild）是 true；測試版是 false＝全部開放。
-const bool kVipLockEnabled = kStoreBuild;
+const bool kVipLockEnabled = kStoreBuild && !kFriendsBuild;
 
 /// 免費版最高的播放速度。
 const double kFreeMaxSpeed = 2.0;

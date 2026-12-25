@@ -10,6 +10,20 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.4', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Changed: ready for the Google Play friends test version.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 準備好 Google Play 朋友測試版',
+    ],
+    'zh_CN': <String>[
+      '修改 - 准备好 Google Play 朋友测试版',
+    ],
+  }, <String>[
+    '套件名稱 com.ailume.soundlife（release.yml 的 SOUNDLIGHT_APP_ID）。新增 kFriendsBuild（--dart-define=SOUNDLIGHT_FRIENDS=true）：上架版但 VIP 鎖不開（kVipLockEnabled = kStoreBuild && !kFriendsBuild），開始收費時拿掉。',
+    '上傳金鑰另外給（4 個 GitHub Secrets）。App 功能沒變。',
+  ]),
   UpdateNote('2.8.3', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New: Notifications show the song that is playing now, with a play/pause button.',
