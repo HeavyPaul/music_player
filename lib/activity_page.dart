@@ -56,6 +56,7 @@ class ActivityBell extends StatelessWidget {
       builder: (BuildContext c, Widget? child) {
         // 紅點只說「有新的東西」，點進去看過一次就消失（歷史記錄裡還沒改名的紅框 NEW 還留在那一列上，但不會讓鈴鐺一直亮）。
         final bool dot = ActivityLog.instance.unread > 0 || ActivityLog.instance.unreadHistory > 0;
+        final bool working = BgJobs.instance.any;
         return IconButton(
           tooltip: c.tr('act_title'),
           icon: Stack(
@@ -70,6 +71,17 @@ class ActivityBell extends StatelessWidget {
                     width: 9,
                     height: 9,
                     decoration: const BoxDecoration(color: AppColors.pink, shape: BoxShape.circle),
+                  ),
+                ),
+              // 背景工作（做新歌、合併、剪影片、下載）進行中：鈴鐺右下角一個轉圈的小圓環，點進去看進度。
+              if (working)
+                const Positioned(
+                  right: -3,
+                  bottom: -3,
+                  child: SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.amber),
                   ),
                 ),
             ],

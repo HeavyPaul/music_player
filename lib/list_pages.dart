@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
-import 'bg_job.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'player_page.dart';
@@ -75,8 +74,6 @@ class _SongListPageState extends State<SongListPage> {
                       )
                     else
                       _topBar(context),
-                    if (widget.playlist?.name == AppController.kCutsPlaylistName)
-                      const BgJobBanner(kind: BgJobKind.song),
                     Expanded(
                       key: const ValueKey<String>('list-body'),
                       child: ListenableBuilder(

@@ -10,6 +10,24 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.7.13', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'While a new song, merge, clip or download is being made, a small spinning ring shows on the bell. Tap the bell to see the progress.',
+      'The progress bar on the Clip & Merge and Videos pages is gone.',
+    ],
+    'zh_TW': <String>[
+      '做新歌、合併、剪輯或下載的時候，鈴鐺右下角會出現一個轉動的小圓環，點鈴鐺就能看進度。',
+      'Clip & Merge 和影片頁上面的進度條拿掉了。',
+    ],
+    'zh_CN': <String>[
+      '做新歌、合并、剪辑或下载的时候，铃铛右下角会出现一个转动的小圆环，点铃铛就能看进度。',
+      'Clip & Merge 和视频页上面的进度条拿掉了。',
+    ],
+  }, <String>[
+    'ActivityBell（activity_page.dart）：BgJobs.instance.any 時在右下角畫 14px 的琥珀色 CircularProgressIndicator；和粉紅「有新東西」小點分開，可同時出現。',
+    'list_pages.dart、video_ui.dart 不再放 BgJobBanner（類別留在 bg_job.dart）。進度輪詢是 BgJobs 自己的 1 秒 Timer，不依賴橫幅，所以通知頁的進度條照常更新。',
+    'test_jobs.py 改成檢查橫幅已移除；test_v279.py 加鈴鐺轉圈的檢查。還沒在手機上測。',
+  ]),
   UpdateNote('2.7.12', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New “Update notes” page in Settings: see what changed in every version.',

@@ -8,7 +8,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import 'bg_job.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -635,7 +634,6 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
             if (_selecting) _selectHeader(context) else _header(context, list.length),
             if (_selecting && kNativeEnabled) _sameBar(context),
             if (videos.limited && !_selecting) _limitedBanner(context),
-            if (!_selecting) const BgJobBanner(kind: BgJobKind.video),
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.pink,
