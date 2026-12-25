@@ -18,31 +18,62 @@ void openGuide(BuildContext context) {
 class GuidePage extends StatelessWidget {
   const GuidePage({super.key});
 
-  Widget _line(String text) {
+  // 說明書每一行是「圖示名稱|說明」；圖示名稱對照在這裡。
+  static const Map<String, IconData> _icons = <String, IconData>{
+    'play': Icons.play_arrow_rounded,
+    'more': Icons.more_vert_rounded,
+    'select': Icons.checklist_rounded,
+    'search': Icons.search_rounded,
+    'account': Icons.account_circle_outlined,
+    'heart': Icons.favorite_rounded,
+    'shuffle': Icons.shuffle_rounded,
+    'repeat': Icons.repeat_rounded,
+    'next': Icons.skip_next_rounded,
+    'speed': Icons.speed_rounded,
+    'cut': Icons.content_cut_rounded,
+    'queue': Icons.playlist_play_rounded,
+    'lyrics': Icons.lyrics_outlined,
+    'edit': Icons.edit_outlined,
+    'share': Icons.share_outlined,
+    'split': Icons.call_split_rounded,
+    'guess': Icons.travel_explore_rounded,
+    'ringtone': Icons.ring_volume_rounded,
+    'delete': Icons.delete_outline_rounded,
+    'merge': Icons.merge_type_rounded,
+    'alarm': Icons.alarm_rounded,
+    'timer': Icons.timer_rounded,
+    'radio': Icons.radio_rounded,
+    'video': Icons.videocam_rounded,
+    'backup': Icons.cloud_upload_outlined,
+    'vip': Icons.workspace_premium_rounded,
+  };
+
+  Widget _line(String raw) {
+    final int bar = raw.indexOf('|');
+    final String name = bar < 0 ? '' : raw.substring(0, bar);
+    final String text = bar < 0 ? raw : raw.substring(bar + 1);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
-          const Padding(
-            padding: EdgeInsets.only(right: 9),
-            child: Text(
-              '•',
-              style: TextStyle(
-                color: AppColors.pink,
-                fontSize: 14,
-                height: 1.45,
-                fontWeight: FontWeight.w800,
-              ),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.glass,
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: Icon(_icons[name] ?? Icons.circle, color: AppColors.pink, size: 22),
           ),
+          const SizedBox(width: 14),
           Expanded(
             child: Text(
               text,
               style: const TextStyle(
-                color: AppColors.textMid,
-                fontSize: 14,
-                height: 1.45,
+                color: AppColors.textHi,
+                fontSize: 15,
+                height: 1.35,
               ),
             ),
           ),
@@ -51,39 +82,32 @@ class GuidePage extends StatelessWidget {
     );
   }
 
-  Widget _section(GuideSection s, bool open) {
+  Widget _section(GuideSection s) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
         decoration: BoxDecoration(
           color: AppColors.glass,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.line),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: ExpansionTile(
-            key: PageStorageKey<String>('guide_${s.id}'),
-            initiallyExpanded: open,
-            shape: const Border(),
-            collapsedShape: const Border(),
-            iconColor: AppColors.pink,
-            collapsedIconColor: AppColors.textMid,
-            tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            title: Text(
-              s.title,
-              style: const TextStyle(
-                color: AppColors.textHi,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                s.title,
+                style: const TextStyle(
+                  color: AppColors.textHi,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
-            children: <Widget>[
-              for (final String l in s.lines) _line(l),
-            ],
-          ),
+            for (final String l in s.lines) _line(l),
+          ],
         ),
       ),
     );
@@ -148,7 +172,7 @@ class GuidePage extends StatelessWidget {
                         ),
                       ),
                       for (int i = 0; i < sections.length; i++)
-                        _section(sections[i], i == 0),
+                        _section(sections[i]),
                       const SizedBox(height: 6),
                       const Center(
                         child: Text(

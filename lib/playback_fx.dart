@@ -127,6 +127,10 @@ class PlaybackFx extends ChangeNotifier {
     final AudioPlayer? p = _player;
     if (p == null) return;
     try {
+      // 有些手機從正常速度直接跳到 4～5 倍不會生效（先到 3 倍再往上就可以），所以先墊一步 3 倍。
+      if (v > 3.0 && p.speed < 3.0) {
+        await p.setSpeed(3.0);
+      }
       await p.setSpeed(v);
     } catch (_) {
       // 設定失敗就改回播放器實際的速度。

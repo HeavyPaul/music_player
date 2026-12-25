@@ -76,15 +76,6 @@ class UserPlaylist {
   }
 }
 
-/// 自動拆開「歌手 - 歌名」的一首歌。
-class SplitItem {
-  const SplitItem(this.song, this.artist, this.title);
-
-  final SongModel song;
-  final String artist;
-  final String title;
-}
-
 /// 拆開的結果。
 class SplitParts {
   const SplitParts(this.artist, this.title);
@@ -871,36 +862,6 @@ class AppController extends ChangeNotifier {
     }
     // 還原成原本的名字要重新讀歌庫才會變回來。
     if (restore) await loadLibrary(silent: true);
-  }
-
-  /// 沒有歌手、也還沒自己改過歌手的歌（剪出來的歌不算）。
-  List<SongModel> songsMissingArtist() {
-    final Set<int> cuts = cutSongIds;
-    final List<SongModel> out = <SongModel>[];
-    for (final SongModel s in songs) {
-      final String? a = s.artist;
-      final bool noArtist = a == null || a.trim().isEmpty || a == '<unknown>';
-      if (noArtist && !_artists.containsKey(s.id) && !cuts.contains(s.id)) out.add(s);
-    }
-    return out;
-  }
-
-  /// 一次把 [list] 裡的歌拆成歌手＋歌名。
-  Future<void> applySplit(List<SplitItem> list) async {
-    for (final SplitItem e in list) {
-      _artists[e.song.id] = e.artist;
-      _titles[e.song.id] = e.title;
-    }
-    try {
-      final SharedPreferences p = await SharedPreferences.getInstance();
-      Map<String, String> enc(Map<int, String> m) =>
-          m.map((int k, String v) => MapEntry<String, String>('$k', v));
-      await p.setString('song_titles', jsonEncode(enc(_titles)));
-      await p.setString('song_artists', jsonEncode(enc(_artists)));
-    } catch (_) {
-      // 存不到就算了。
-    }
-    await loadLibrary(silent: true);
   }
 
   void setSort(SongSort mode) {

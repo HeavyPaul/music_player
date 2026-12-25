@@ -10,7 +10,6 @@ import 'about_page.dart';
 import 'alarm_ui.dart';
 import 'account.dart';
 import 'config.dart';
-import 'artist_guess.dart';
 import 'controller.dart';
 import 'entitlements.dart';
 import 'eq_controller.dart';
@@ -269,15 +268,6 @@ class SettingsPage extends StatelessWidget {
                             app.loadLibrary();
                             if (kVideoEnabled) videos.load();
                             showToast(context, context.tr('settings_rescanning'));
-                          },
-                        ),
-                        _tile(
-                          icon: Icons.travel_explore_rounded,
-                          title: context.tr('guess_all'),
-                          subtitle: context.tr('guess_all_sub'),
-                          onTap: () {
-                            if (!requireVip(context, Feature.guess)) return;
-                            unawaited(showAppSheet<void>(context, (BuildContext c) => const GuessAllSheet()));
                           },
                         ),
                         if (kNativeEnabled)
