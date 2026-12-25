@@ -89,11 +89,7 @@ class _RecorderPageState extends State<RecorderPage> {
         return;
       }
       await _stopPlayback();
-      try {
-        await app.player.pause(); // 錄音時先暫停音樂，不然會錄進去
-      } catch (_) {
-        // 暫停失敗就算了。
-      }
+      // 開始錄音不動正在播的音樂（想讓它繼續播，麥克風就會一起錄到）。
       final String r = await nativeTools.recStart(
         trNow('rec_name', <String, String>{'date': _stamp()}),
       );
