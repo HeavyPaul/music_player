@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'config.dart';
 import 'entitlements.dart';
+import 'record_ui.dart';
 import 'eq_controller.dart';
 import 'eq_ui.dart';
 import 'i18n.dart';
@@ -61,6 +62,12 @@ Future<void> showPlaybackOptions(BuildContext context) {
                   trailing: _ValueText(eqSummary(c), on: eq.enabled),
                   onTap: () => showEqSheet(c),
                 ),
+              if (kNativeEnabled)
+                MenuRow(
+                  icon: Icons.mic_rounded,
+                  label: c.tr('rec_title'),
+                  onTap: () => openRecorder(c),
+                ),
               const SizedBox(height: 8),
             ],
           ),
@@ -115,6 +122,15 @@ List<Widget> playbackMenuRows(BuildContext context, BuildContext sheetContext) {
         onTap: () {
           Navigator.of(sheetContext).pop();
           showEqSheet(context);
+        },
+      ),
+    if (kNativeEnabled)
+      MenuRow(
+        icon: Icons.mic_rounded,
+        label: sheetContext.tr('rec_title'),
+        onTap: () {
+          Navigator.of(sheetContext).pop();
+          openRecorder(context);
         },
       ),
   ];
@@ -443,4 +459,11 @@ Future<void> showFadeSheet(BuildContext context) {
       },
     );
   });
+}
+
+/// 從播放選單打開錄音頁（和「影片 > 錄音」是同一個頁面，錄音檔也放同一份清單）。
+Future<void> openRecorder(BuildContext context) {
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage()),
+  );
 }
