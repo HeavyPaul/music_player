@@ -687,7 +687,10 @@ class SongsTab extends StatelessWidget {
       builder: (BuildContext context, Widget? child) {
         final Widget? gate = libraryGate(context);
         if (gate != null) return gate;
-        final List<SongModel> list = app.sorted;
+        final Set<int> cutIds = app.cutSongIds;
+        final List<SongModel> list = cutIds.isEmpty
+            ? app.sorted
+            : app.sorted.where((SongModel s) => !cutIds.contains(s.id)).toList();
         final int? playingId = app.current?.id;
         final bool selecting = selection.mode;
         return Column(

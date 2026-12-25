@@ -43,7 +43,7 @@ Future<bool> mergeSongsFlow(BuildContext context, List<SongModel> list) async {
     );
     return false;
   }
-  if (!requireVip(context, Feature.clipExport)) return false;
+  if (!requireMerge(context)) return false;
   final bool yes = await askConfirm(
     context,
     title: context.tr('merge_title'),
@@ -67,6 +67,7 @@ Future<bool> mergeSongsFlow(BuildContext context, List<SongModel> list) async {
   final List<int> ids = <int>[for (final SongModel s in list) s.id];
   // 在背景合併：不擋住畫面；做完原生端會發通知。
   showToast(context, context.tr('job_started'));
+  vip.noteMerge();
   unawaited(_mergeInBackground(ids, finalName, running));
   return true;
 }

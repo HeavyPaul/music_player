@@ -119,7 +119,7 @@ class _VipSheet extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 16),
-              for (final String line in c.tr('vip_features').split('\n'))
+              for (final String line in c.tr('vip_features2').split('\n'))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(

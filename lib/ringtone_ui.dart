@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
@@ -14,6 +15,7 @@ Future<void> ringtoneFlow(
   String? path,
   required String title,
 }) async {
+  if (!requireVip(context, Feature.ringtone)) return;
   final String? kind = await showAppSheet<String>(
     context,
     (BuildContext c) => Column(

@@ -34,7 +34,7 @@ Future<bool> mergeVideosFlow(BuildContext context, List<VideoItem> list) async {
     showToast(context, context.tr('vmerge_too_big', <String, String>{'n': '$kVideoMergeMaxGb'}));
     return false;
   }
-  if (!requireVip(context, Feature.clipExport)) return false;
+  if (!requireMerge(context)) return false;
   final bool yes = await askConfirm(
     context,
     title: context.tr('vmerge_title'),
@@ -57,6 +57,7 @@ Future<bool> mergeVideosFlow(BuildContext context, List<VideoItem> list) async {
   final String running = context.tr('vmerge_bg', <String, String>{'n': '${list.length}'});
   final List<int> ids = <int>[for (final VideoItem v in list) v.id];
   showToast(context, context.tr('job_started'));
+  vip.noteMerge();
   unawaited(_mergeVideosInBackground(ids, finalName, running));
   return true;
 }

@@ -59,13 +59,20 @@ Future<bool> exportClipFlow(
   bool asSong = false,
 }) async {
   if (!kNativeEnabled) return false;
-  if (!requireVip(context, Feature.clipExport)) return false;
   if (asSong) {
+    // 剪成新歌：免費版可以做 [kFreeClipSongs] 首（長度已經限 30 秒），再多要 VIP。
+    if (!vip.clipsUnlimited && app.clipSongCount >= kFreeClipSongs) {
+      if (context.mounted) {
+        unawaited(showVipSheet(context, fromLock: true, message: context.tr('clip_song_vip_msg')));
+      }
+      return false;
+    }
     // 存成新歌：在背景做，不擋住畫面；做完原生端會發通知。
     showToast(context, context.tr('clip_started'));
     unawaited(_saveClipSong(songId: songId, startMs: startMs, endMs: endMs, title: title, clipId: clipId));
     return true;
   }
+  if (!requireVip(context, Feature.clipExport)) return false;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -146,6 +153,7 @@ Future<void> _saveClipSong({
         await app.loadLibrary(silent: true);
         final SongModel? fresh = app.songById(made);
         if (fresh != null) app.addToCutsPlaylist(fresh);
+        app.noteClipSong(made);
       } catch (_) {
         // 畫面已經不在了也沒關係：新歌已經存好，下次打開 App 就會在音樂庫裡。
       }
@@ -383,7 +391,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
         context,
         title: context.tr('clip_replace_title'),
         message: context.tr(
-          'clip_replace_msg',
+          'clip_replace_msg2',
           <String, String>{'name': old.name},
         ),
         okLabel: context.tr('clip_replace_ok'),

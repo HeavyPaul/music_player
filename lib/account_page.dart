@@ -245,6 +245,7 @@ class AccountPage extends StatelessWidget {
       ),
     );
     if (v == 'pick') {
+      if (!requireVip(context, Feature.avatar)) return;
       final String path = await nativeTools.pickImage();
       if (path.isNotEmpty) await settings.setAvatarPath(path);
     } else if (v == 'cat') {

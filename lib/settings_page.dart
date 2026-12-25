@@ -10,6 +10,7 @@ import 'alarm_ui.dart';
 import 'account.dart';
 import 'backup_ui.dart';
 import 'config.dart';
+import 'artist_guess.dart';
 import 'controller.dart';
 import 'entitlements.dart';
 import 'eq_controller.dart';
@@ -235,6 +236,66 @@ class SettingsPage extends StatelessWidget {
                               );
                             },
                           ),
+                        _tile(
+                          icon: Icons.equalizer_rounded,
+                          title: context.tr('set_bars'),
+                          subtitle: context.tr('set_bars_sub'),
+                          trailing: Switch(
+                            value: settings.bars,
+                            onChanged: settings.setBars,
+                          ),
+                          onTap: () => settings.setBars(!settings.bars),
+                        ),
+                        if (kOnlineLyrics) ...<Widget>[
+                          _section(context.tr('settings_lyrics')),
+                          _tile(
+                            icon: Icons.lyrics_outlined,
+                            title: context.tr('settings_lyrics_auto'),
+                            subtitle: context.tr('settings_lyrics_auto_sub'),
+                            trailing: Switch(
+                              value: settings.lyricsAuto,
+                              onChanged: settings.setLyricsAuto,
+                            ),
+                            onTap: () =>
+                                settings.setLyricsAuto(!settings.lyricsAuto),
+                          ),
+                        ],
+                        _section(context.tr('settings_library')),
+                        _tile(
+                          icon: Icons.refresh_rounded,
+                          title: context.tr('settings_rescan'),
+                          subtitle: context.tr('settings_rescan_sub'),
+                          onTap: () {
+                            app.loadLibrary();
+                            if (kVideoEnabled) videos.load();
+                            showToast(context, context.tr('settings_rescanning'));
+                          },
+                        ),
+                        _tile(
+                          icon: Icons.travel_explore_rounded,
+                          title: context.tr('guess_all'),
+                          subtitle: context.tr('guess_all_sub'),
+                          onTap: () {
+                            if (!requireVip(context, Feature.guess)) return;
+                            unawaited(showAppSheet<void>(context, (BuildContext c) => const GuessAllSheet()));
+                          },
+                        ),
+                        if (kNativeEnabled)
+                          _tile(
+                            icon: Icons.ring_volume_rounded,
+                            title: context.tr('set_ringtone'),
+                            subtitle: context.tr('set_ringtone_sub'),
+                            onTap: () async {
+                              final int? id = await pickOneSong(context);
+                              if (id == null || !context.mounted) return;
+                              for (final SongModel s in app.songs) {
+                                if (s.id == id) {
+                                  await ringtoneFlow(context, songId: s.id, title: s.title);
+                                  return;
+                                }
+                              }
+                            },
+                          ),
                         if (kShowTestPanel) ...<Widget>[
                           _section('Tester'),
                           ListenableBuilder(
@@ -289,69 +350,6 @@ class SettingsPage extends StatelessWidget {
                             },
                           ),
                         ],
-                        if (kOnlineLyrics) ...<Widget>[
-                          _section(context.tr('settings_lyrics')),
-                          _tile(
-                            icon: Icons.lyrics_outlined,
-                            title: context.tr('settings_lyrics_auto'),
-                            subtitle: context.tr('settings_lyrics_auto_sub'),
-                            trailing: Switch(
-                              value: settings.lyricsAuto,
-                              onChanged: settings.setLyricsAuto,
-                            ),
-                            onTap: () =>
-                                settings.setLyricsAuto(!settings.lyricsAuto),
-                          ),
-                        ],
-                        _section(context.tr('settings_playback')),
-                        _tile(
-                          icon: Icons.headphones_rounded,
-                          title: context.tr('set_autoplay_bt'),
-                          subtitle: context.tr('set_autoplay_bt_sub'),
-                          trailing: Switch(
-                            value: settings.autoPlayHeadset,
-                            onChanged: settings.setAutoPlayHeadset,
-                          ),
-                          onTap: () => settings
-                              .setAutoPlayHeadset(!settings.autoPlayHeadset),
-                        ),
-                        _tile(
-                          icon: Icons.equalizer_rounded,
-                          title: context.tr('set_bars'),
-                          subtitle: context.tr('set_bars_sub'),
-                          trailing: Switch(
-                            value: settings.bars,
-                            onChanged: settings.setBars,
-                          ),
-                          onTap: () => settings.setBars(!settings.bars),
-                        ),
-                        _section(context.tr('settings_library')),
-                        _tile(
-                          icon: Icons.refresh_rounded,
-                          title: context.tr('settings_rescan'),
-                          subtitle: context.tr('settings_rescan_sub'),
-                          onTap: () {
-                            app.loadLibrary();
-                            if (kVideoEnabled) videos.load();
-                            showToast(context, context.tr('settings_rescanning'));
-                          },
-                        ),
-                        if (kNativeEnabled)
-                          _tile(
-                            icon: Icons.ring_volume_rounded,
-                            title: context.tr('set_ringtone'),
-                            subtitle: context.tr('set_ringtone_sub'),
-                            onTap: () async {
-                              final int? id = await pickOneSong(context);
-                              if (id == null || !context.mounted) return;
-                              for (final SongModel s in app.songs) {
-                                if (s.id == id) {
-                                  await ringtoneFlow(context, songId: s.id, title: s.title);
-                                  return;
-                                }
-                              }
-                            },
-                          ),
                         _section(context.tr('settings_about')),
                         _tile(
                           icon: Icons.info_outline_rounded,

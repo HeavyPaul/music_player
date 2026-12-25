@@ -395,6 +395,7 @@ class _SpeedChip extends StatelessWidget {
 // =====================================================================
 
 Future<void> showFadeSheet(BuildContext context) {
+  if (!requireVip(context, Feature.fadeFx)) return Future<void>.value();
   return showAppSheet<void>(context, (BuildContext sheetContext) {
     return ListenableBuilder(
       listenable: fx,

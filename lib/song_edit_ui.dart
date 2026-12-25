@@ -3,8 +3,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'entitlements.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'artist_guess.dart';
 import 'artwork.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -34,6 +36,7 @@ class _EditSongSheetState extends State<_EditSongSheet> {
   /// null = 沒動；'' = 拿掉自己選的封面；否則是新圖檔路徑。
   String? _cover;
   bool _busy = false;
+  bool _guessing = false;
 
   @override
   void dispose() {
@@ -44,12 +47,35 @@ class _EditSongSheetState extends State<_EditSongSheet> {
 
   Future<void> _pick() async {
     if (_busy) return;
+    if (!requireVip(context, Feature.cover)) return;
     _busy = true;
     try {
       final String path = await nativeTools.pickImage();
       if (path.isNotEmpty && mounted) setState(() => _cover = path);
     } finally {
       _busy = false;
+    }
+  }
+
+  Future<void> _guess() async {
+    if (_guessing) return;
+    if (!requireVip(context, Feature.guess)) return;
+    setState(() => _guessing = true);
+    String? a;
+    bool net = false;
+    try {
+      a = await ArtistGuesser.guess(_title.text, widget.song.duration);
+    } on GuessNetworkError {
+      net = true;
+    }
+    if (!mounted) return;
+    setState(() => _guessing = false);
+    if (net) {
+      showToast(context, context.tr('guess_offline'));
+    } else if (a == null) {
+      showToast(context, context.tr('guess_none'));
+    } else {
+      setState(() => _artist.text = a!);
     }
   }
 
@@ -152,6 +178,16 @@ class _EditSongSheetState extends State<_EditSongSheet> {
                   },
                   icon: const Icon(Icons.call_split_rounded),
                   label: Text(context.tr('split_one')),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _guessing ? null : () => unawaited(_guess()),
+                  icon: _guessing
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.travel_explore_rounded),
+                  label: Text(context.tr('guess_one')),
                 ),
               ),
               const SizedBox(height: 6),

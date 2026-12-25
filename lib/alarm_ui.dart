@@ -263,8 +263,6 @@ class _AlarmPageState extends State<AlarmPage> {
                         ),
                       ),
                     ),
-                  const _AlarmHealthCard(key: ValueKey<String>('alarm-health')),
-                  _testRow(context),
                 ],
               ),
             ),
@@ -334,58 +332,6 @@ class _AlarmPageState extends State<AlarmPage> {
             ),
           ],
         ],
-      ),
-    );
-  }
-
-  /// 「測試鬧鐘」：10 秒後用和真的鬧鐘一樣的方式響一次。
-  Widget _testRow(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Material(
-        color: AppColors.glass,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () async {
-            final bool ok = await alarms.startTest();
-            if (!context.mounted) return;
-            showToast(context, context.tr(ok ? 'alarm_test_started' : 'alarm_test_failed'));
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-            child: Row(
-              children: <Widget>[
-                const Icon(Icons.notifications_active_outlined, color: AppColors.amber),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        context.tr('alarm_test'),
-                        style: const TextStyle(
-                          color: AppColors.textHi,
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        context.tr('alarm_test_hint'),
-                        style: const TextStyle(
-                          color: AppColors.textMid,
-                          fontSize: 12.5,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

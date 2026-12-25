@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'entitlements.dart';
 
 import 'eq_controller.dart';
 import 'eq_logic.dart';
@@ -40,6 +41,7 @@ String eqSummary(BuildContext context) {
 }
 
 Future<void> showEqSheet(BuildContext context) {
+  if (!requireVip(context, Feature.equalizer)) return Future<void>.value();
   // 打開的時候順便重新接一次，這樣一定拿得到這支手機有幾段、範圍多大。
   unawaited(eq.refresh(force: true));
   return showAppSheet<void>(context, (BuildContext sheetContext) {

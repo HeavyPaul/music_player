@@ -324,6 +324,7 @@ class AppController extends ChangeNotifier {
     unawaited(eq.attach(player));
     await _loadPrefs();
     await _loadPodPos();
+    await _loadClipSongs();
     try {
       await player.setLoopMode(_savedLoop);
     } catch (_) {
@@ -908,6 +909,18 @@ class AppController extends ChangeNotifier {
     return out;
   }
 
+  /// 沒有歌手、也還沒自己改過歌手的歌（剪出來的歌不算）。
+  List<SongModel> songsMissingArtist() {
+    final Set<int> cuts = cutSongIds;
+    final List<SongModel> out = <SongModel>[];
+    for (final SongModel s in songs) {
+      final String? a = s.artist;
+      final bool noArtist = a == null || a.trim().isEmpty || a == '<unknown>';
+      if (noArtist && !_artists.containsKey(s.id) && !cuts.contains(s.id)) out.add(s);
+    }
+    return out;
+  }
+
   /// 一次把 [list] 裡的歌拆成歌手＋歌名。
   Future<void> applySplit(List<SplitItem> list) async {
     for (final SplitItem e in list) {
@@ -1162,6 +1175,15 @@ class AppController extends ChangeNotifier {
     return createPlaylist(kCutsPlaylistName);
   }
 
+  /// 在「Clip & Merge」歌單裡的歌：Songs 清單不顯示它們（歌單裡還在）。
+  Set<int> get cutSongIds {
+    final Set<int> out = <int>{};
+    for (final UserPlaylist p in playlists) {
+      if (p.name == kCutsPlaylistName) out.addAll(p.songIds);
+    }
+    return out;
+  }
+
   /// 剪出來、合併出來的新歌，自動放進專屬歌單。
   void addToCutsPlaylist(SongModel s) {
     addSongsToPlaylist(cutsPlaylist(), <SongModel>[s]);
@@ -1224,12 +1246,13 @@ class AppController extends ChangeNotifier {
   // 片段（存下來的「第幾秒到第幾秒」）
   // =====================================================================
 
-  /// 免費版目前留著的那一個片段（沒有就是 null）。
+  /// 免費版最多留幾個片段。
+  static const int kFreeClipKeep = 2;
+
+  /// 免費版再存一個片段時會被取代的那一個（最舊的）；還沒滿就是 null。
   SavedClip? get freeClip {
-    for (final SavedClip c in clips) {
-      if (c.free) return c;
-    }
-    return null;
+    final List<SavedClip> f = <SavedClip>[for (final SavedClip c in clips) if (c.free) c];
+    return f.length >= kFreeClipKeep ? f.last : null;
   }
 
   /// 存一個片段。[free] 是 true（免費版）的時候，只留一個：新的存進來，前一個免費片段就被取代；
@@ -1242,7 +1265,12 @@ class AppController extends ChangeNotifier {
     bool free = false,
   }) {
     if (free) {
-      clips.removeWhere((SavedClip e) => e.free);
+      int kept = 0;
+      clips.removeWhere((SavedClip e) {
+        if (!e.free) return false;
+        kept++;
+        return kept > kFreeClipKeep - 1;
+      });
     }
     final SavedClip c = SavedClip(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -1626,6 +1654,40 @@ class AppController extends ChangeNotifier {
     player.playingStream.listen((bool playing) {
       if (!playing) unawaited(_savePodPos());
     });
+  }
+
+  // 「剪成新歌」做出來的歌（免費版最多同時留 2 首；刪掉就空出一個名額）。
+  final Set<int> _clipSongs = <int>{};
+
+  /// 現在還在手機裡的「剪成新歌」的歌有幾首。
+  int get clipSongCount => _clipSongs.where(_byId.containsKey).length;
+
+  void noteClipSong(int id) {
+    _clipSongs.add(id);
+    unawaited(_saveClipSongs());
+  }
+
+  Future<void> _saveClipSongs() async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setString('clip_songs', jsonEncode(_clipSongs.toList()));
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
+
+  Future<void> _loadClipSongs() async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      final Object? t = jsonDecode(p.getString('clip_songs') ?? '[]');
+      if (t is List) {
+        for (final Object? v in t) {
+          if (v is num) _clipSongs.add(v.toInt());
+        }
+      }
+    } catch (_) {
+      // 壞掉就當作沒記過。
+    }
   }
 
   Future<void> _loadPodPos() async {

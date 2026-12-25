@@ -16,10 +16,17 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'config.dart';
+import 'i18n.dart';
 import 'vip_ui.dart';
 
 /// 以後可能要收費的功能。
-enum Feature { queue, fastSpeed, lyricImage, clipExport }
+enum Feature { queue, fastSpeed, lyricImage, clipExport, ringtone, equalizer, fadeFx, cover, avatar, guess }
+
+/// 免費版每天可以合併幾次（音樂、影片合計）。
+const int kFreeMergesPerDay = 1;
+
+/// 免費版最多可以同時留幾首「剪成新歌」做出來的歌。
+const int kFreeClipSongs = 2;
 
 /// 是否預設啟用「要買 VIP 才能用」的限制。只有上架的正式版（kStoreBuild）是 true；測試版是 false＝全部開放。
 const bool kVipLockEnabled = kStoreBuild;
@@ -87,7 +94,44 @@ class VipState extends ChangeNotifier {
     Feature.fastSpeed,
     Feature.lyricImage,
     Feature.clipExport,
+    Feature.ringtone,
+    Feature.equalizer,
+    Feature.fadeFx,
+    Feature.cover,
+    Feature.avatar,
+    Feature.guess,
   };
+
+  int _mergeDay = 0;
+  int _mergeCount = 0;
+
+  static int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+
+  /// 今天還能不能合併：VIP（或沒開限制）不限；免費版每天 [kFreeMergesPerDay] 次。
+  bool get mergeAllowed =>
+      !lockOn || unlocked || _mergeDay != _dayKey(DateTime.now()) || _mergeCount < kFreeMergesPerDay;
+
+  /// 合併真的開始做之後呼叫，記一次今天的次數。
+  void noteMerge() {
+    if (!lockOn || unlocked) return;
+    final int k = _dayKey(DateTime.now());
+    if (_mergeDay != k) {
+      _mergeDay = k;
+      _mergeCount = 0;
+    }
+    _mergeCount++;
+    unawaited(_saveMerge());
+  }
+
+  Future<void> _saveMerge() async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setInt('merge_day', _mergeDay);
+      await p.setInt('merge_n', _mergeCount);
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
 
   /// 目前訂閱的方案：'monthly'、'yearly'，不知道就是空字串。只用來在「帳號」頁顯示。
   String plan = '';
@@ -178,6 +222,8 @@ class VipState extends ChangeNotifier {
         plan = p.getString('vip_plan') ?? '';
         sinceMs = p.getInt('vip_since') ?? 0;
       }
+      _mergeDay = p.getInt('merge_day') ?? 0;
+      _mergeCount = p.getInt('merge_n') ?? 0;
       if (kShowTestPanel) {
         lockOn = p.getBool('vip_lock') ?? lockOn;
       }
@@ -202,6 +248,14 @@ final VipState vip = VipState();
 
 /// 檢查現在能不能用某個功能。可以用就回傳 true；
 /// 不能用的話，跳出「這是進階功能」的提示並回傳 false。
+/// 合併前檢查：免費版今天用完了就跳 VIP 頁面。
+bool requireMerge(BuildContext context) {
+  if (vip.mergeAllowed) return true;
+  if (!context.mounted) return false;
+  unawaited(showVipSheet(context, fromLock: true, message: context.tr('merge_vip_msg')));
+  return false;
+}
+
 bool requireVip(BuildContext context, Feature f) {
   if (vip.can(f)) return true;
   if (!context.mounted) return false;
