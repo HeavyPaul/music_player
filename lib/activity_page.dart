@@ -10,6 +10,7 @@ import 'activity.dart';
 import 'alarm.dart';
 import 'bg_job.dart';
 import 'i18n.dart';
+import 'reminder_ui.dart';
 import 'theme.dart';
 
 void openActivity(BuildContext context) {
@@ -174,6 +175,52 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  DateTime _reminderTime(AlarmItem r) =>
+      DateTime(r.date ~/ 10000, (r.date ~/ 100) % 100, r.date % 100, r.hour, r.minute);
+
+  /// 一個行事曆提醒：文字、響的日期時間；右邊的 ✕ 把它刪掉（錄的聲音也一起刪）。
+  Widget _reminderRow(BuildContext context, AlarmItem r) {
+    final String when = fmtStamp(_reminderTime(r).millisecondsSinceEpoch).substring(0, 11);
+    return _row(
+      Icons.event_rounded,
+      AppColors.amber,
+      r.note.isEmpty ? context.tr('rem_default') : r.note,
+      sub: r.isRec ? '$when · ${context.tr('rem_voice')}' : when,
+      trailing: IconButton(
+        icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+        onPressed: () {
+          alarms.removeReminder(r);
+          plainToast(context.tr('rem_deleted'));
+        },
+      ),
+    );
+  }
+
+  /// 「新增提醒」按鈕列。
+  Widget _addRow(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: AppColors.glass,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => unawaited(openReminderEditor(context)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+            child: Row(
+              children: <Widget>[
+                const Icon(Icons.add_circle_outline_rounded, color: AppColors.pink, size: 24),
+                const SizedBox(width: 12),
+                Text(context.tr('rem_add'), style: const TextStyle(color: AppColors.textHi, fontSize: 14.5)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   IconData _icon(ActKind k) {
     switch (k) {
       case ActKind.job:
@@ -190,11 +237,14 @@ class _ActivityPageState extends State<ActivityPage> {
     final DateTime now = DateTime.now();
     final List<MapEntry<AlarmItem, DateTime>> ring = <MapEntry<AlarmItem, DateTime>>[];
     for (final AlarmItem a in alarms.items) {
-      if (!a.on) continue;
+      if (!a.on || a.isReminder) continue;
       final DateTime? t = nextRing(a, now);
       if (t != null) ring.add(MapEntry<AlarmItem, DateTime>(a, t));
     }
     ring.sort((MapEntry<AlarmItem, DateTime> a, MapEntry<AlarmItem, DateTime> b) => a.value.compareTo(b.value));
+    final List<AlarmItem> rem = alarms.reminders
+        .where((AlarmItem r) => r.on && _reminderTime(r).isAfter(now))
+        .toList();
     final List<ActEvent> ev = ActivityLog.instance.events;
     String two(int n) => n.toString().padLeft(2, '0');
     return ListView(
@@ -223,6 +273,9 @@ class _ActivityPageState extends State<ActivityPage> {
           _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
         else
           for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value),
+        _head(context.tr('act_reminders')),
+        for (final AlarmItem r in rem) _reminderRow(context, r),
+        _addRow(context),
         _head(context.tr('act_recent')),
         if (ev.isEmpty)
           _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))

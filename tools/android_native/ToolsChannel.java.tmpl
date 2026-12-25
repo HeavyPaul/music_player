@@ -850,6 +850,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         Object tune = m.get("tune");
         it.tune = tune == null ? "" : String.valueOf(tune).replaceAll("[^a-z0-9_]", "");
         it.gradual = !Boolean.FALSE.equals(m.get("gradual"));
+        Object date = m.get("date");
+        it.date = date instanceof Number ? ((Number) date).intValue() : 0;
         Object songs = m.get("songs");
         if (songs instanceof List) {
             it.songs = songsText((List<?>) songs);
@@ -993,7 +995,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 sb.append(((Number) so).longValue());
             } else if (so instanceof String) {
                 String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
-                if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")) {
+                if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")
+                        || cn.matches("rec_rem_[0-9]+\\.m4a")) {
                     if (sb.length() > 0) {
                         sb.append(',');
                     }

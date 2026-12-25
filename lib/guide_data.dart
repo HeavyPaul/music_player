@@ -46,6 +46,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     ]),
     GuideSection('alarm', 'Alarm', <String>[
       'alarm|Alarm tab = add alarms. Free for everyone.',
+      'event|Bell > Add reminder = pick a day on the calendar, then play your own voice recording (deleted after it rings) or a song.',
       'timer|Countdown and Stopwatch are in the same tab.',
     ]),
     GuideSection('more', 'More', <String>[
@@ -91,6 +92,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     ]),
     GuideSection('alarm', '鬧鐘', <String>[
       'alarm|鬧鐘分頁 = 新增鬧鐘，所有人免費。',
+      'event|鈴鐺 > 新增提醒 = 在日曆選日子，時間到播你錄的聲音（響完自動刪掉）或一首歌。',
       'timer|倒數和碼錶也在同一個分頁。',
     ]),
     GuideSection('more', '其他', <String>[
@@ -136,6 +138,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     ]),
     GuideSection('alarm', '闹钟', <String>[
       'alarm|闹钟分页 = 新增闹钟，所有人免费。',
+      'event|铃铛 > 新增提醒 = 在日历选日子，时间到播你录的声音（响完自动删掉）或一首歌。',
       'timer|倒计时和秒表也在同一个分页。',
     ]),
     GuideSection('more', '其他', <String>[

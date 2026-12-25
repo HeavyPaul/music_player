@@ -239,7 +239,7 @@ class _AlarmPageState extends State<AlarmPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 children: <Widget>[
-                  if (alarms.items.isEmpty)
+                  if (alarms.plain.isEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
                       child: Text(
@@ -251,8 +251,8 @@ class _AlarmPageState extends State<AlarmPage> {
                         ),
                       ),
                     ),
-                  for (final AlarmItem a in alarms.items) _card(context, a),
-                  if (alarms.items.isNotEmpty)
+                  for (final AlarmItem a in alarms.plain) _card(context, a),
+                  if (alarms.plain.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
                       child: Text(
@@ -1276,7 +1276,11 @@ class _AlarmRingPageState extends State<AlarmRingPage> with WidgetsBindingObserv
                   Text(
                     timer
                         ? context.tr('cd_note_title')
-                        : (test ? context.tr('alarm_test') : alarms.sourceLabel(context, a.source)),
+                        : (test
+                            ? context.tr('alarm_test')
+                            : (a.isReminder
+                                ? (a.note.isEmpty ? context.tr('rem_default') : a.note)
+                                : alarms.sourceLabel(context, a.source))),
                     style: const TextStyle(color: AppColors.textMid, fontSize: 16),
                   ),
                   const Spacer(),

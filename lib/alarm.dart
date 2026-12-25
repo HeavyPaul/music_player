@@ -44,6 +44,8 @@ class AlarmItem {
     this.source = 'tune:soundlight_sunrise',
     this.gradual = true,
     this.bg = 'sunrise',
+    this.date = 0,
+    this.note = '',
   });
 
   final int id;
@@ -62,6 +64,23 @@ class AlarmItem {
 
   /// 鬧鐘響的時候的背景：'sunrise'、'sky'、'meadow'、'night'。
   String bg;
+
+  /// 行事曆提醒：只在這一天響（年月日，例如 20261231）；0 代表一般鬧鐘。
+  int date;
+
+  /// 提醒的文字（只有行事曆提醒用）。
+  String note;
+
+  bool get isReminder => date > 0;
+
+  /// 用一段自己錄的聲音當提醒聲：source 是 'rec:錄音檔的完整路徑'。
+  bool get isRec => source.startsWith('rec:');
+
+  /// 錄音檔的名字（給原生找檔案用）。
+  String get recName {
+    final String p = isRec ? source.substring(4) : '';
+    return p.substring(p.lastIndexOf('/') + 1);
+  }
 
   /// 給原生用的內建音樂名稱（沒有就是空字串）。
   String get tune => source.startsWith('tune:') ? source.substring(5) : '';
@@ -86,6 +105,8 @@ class AlarmItem {
         'source': source,
         'gradual': gradual,
         'bg': bg,
+        'date': date,
+        'note': note,
       };
 
   Map<String, Object?> toNative() => <String, Object?>{
@@ -96,6 +117,7 @@ class AlarmItem {
         'on': on,
         'tune': tune,
         'gradual': gradual,
+        'date': date,
       };
 
   static AlarmItem? fromJson(Object? raw) {
@@ -121,6 +143,10 @@ class AlarmItem {
               (kAlarmBgs.contains(raw['bg']) || (raw['bg'] as String).startsWith('photo:'))
           ? raw['bg'] as String
           : 'sunrise',
+      date: raw['date'] is num && (raw['date'] as num).toInt() >= 20000101 && (raw['date'] as num).toInt() <= 99991231
+          ? (raw['date'] as num).toInt()
+          : 0,
+      note: raw['note'] is String ? (raw['note'] as String).trim() : '',
     );
   }
 }
@@ -277,13 +303,40 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
         changed = true;
       }
     }
+    // 響完（或過期）的行事曆提醒：從清單拿掉，錄的聲音也一起刪掉。
+    final List<AlarmItem> gone = items.where((AlarmItem a) => a.isReminder && !a.on && used.contains(a.id)).toList();
+    for (final AlarmItem a in gone) {
+      removeReminder(a, save: false);
+      changed = true;
+    }
     return changed;
+  }
+
+  /// 一般鬧鐘（不含行事曆提醒）：鬧鐘頁只顯示這些。
+  List<AlarmItem> get plain => items.where((AlarmItem a) => !a.isReminder).toList();
+
+  /// 行事曆提醒（依響的時間排）。
+  List<AlarmItem> get reminders {
+    final List<AlarmItem> r = items.where((AlarmItem a) => a.isReminder).toList();
+    r.sort((AlarmItem a, AlarmItem b) => (a.date * 10000 + a.hour * 100 + a.minute).compareTo(b.date * 10000 + b.hour * 100 + b.minute));
+    return r;
+  }
+
+  /// 刪掉一個行事曆提醒，錄的聲音也一起刪。save=false 時呼叫的人自己會存。
+  void removeReminder(AlarmItem a, {bool save = true}) {
+    items.removeWhere((AlarmItem e) => e.id == a.id);
+    if (a.isRec) {
+      unawaited(nativeTools.recDelete(a.source.substring(4)));
+    }
+    if (save) unawaited(this.save());
   }
 
   /// 給原生的資料：放自己音樂的鬧鐘，連歌曲編號一起交給它（響的時候原生自己播，不用打開 App）。
   Map<String, Object?> _nativeOf(AlarmItem a) {
     final Map<String, Object?> m = a.toNative();
-    if (a.isClip) {
+    if (a.isRec) {
+      m['songs'] = <String>['rec_${a.recName}'];
+    } else if (a.isClip) {
       // 不用先轉檔：原生直接播原本那首歌的這一段，播到尾巴就跳回頭重複。
       final String id = a.source.substring(5);
       final List<String> ref = <String>[];
@@ -531,6 +584,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       }
       return context.tr('alarm_sys');
     }
+    if (source.startsWith('rec:')) return context.tr('rem_voice');
     if (source.startsWith('song:')) {
       final int? sid = int.tryParse(source.substring(5));
       for (final SongModel s in app.songs) {

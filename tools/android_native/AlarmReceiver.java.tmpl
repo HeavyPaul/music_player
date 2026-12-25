@@ -336,6 +336,8 @@ public final class AlarmReceiver extends BroadcastReceiver {
         boolean gradual = true;
         /** Song ids (comma separated) for an alarm that plays the user's music; empty otherwise. */
         String songs = "";
+        /** A calendar reminder rings once on this day (yyyymmdd); 0 = an ordinary alarm. */
+        int date = 0;
     }
 
     static Item parseLine(String line) {
@@ -359,6 +361,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
             if (p.length > 7) {
                 it.songs = p[7].replaceAll("[^0-9A-Za-z_.,]", "");
             }
+            if (p.length > 8 && p[8].length() > 0) {
+                it.date = Integer.parseInt(p[8]);
+            }
             return it;
         } catch (NumberFormatException ignore) {
             return null; // a broken line is skipped
@@ -367,7 +372,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
 
     static String lineOf(Item it) {
         return it.id + "|" + it.hour + "|" + it.minute + "|" + it.days + "|" + (it.on ? "1" : "0")
-                + "|" + it.tune + "|" + (it.gradual ? "1" : "0") + "|" + it.songs;
+                + "|" + it.tune + "|" + (it.gradual ? "1" : "0") + "|" + it.songs + "|" + it.date;
     }
 
     static List<Item> readList(SharedPreferences sp) {
@@ -442,6 +447,18 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
         }
         return now + 24L * 3600L * 1000L;
+    }
+
+    /** When this item rings next: a calendar reminder rings on its own day (may be in the past), anything else by the weekly rule. */
+    static long triggerOf(Item it, long now) {
+        if (it.date > 0 && it.days == 0) {
+            Calendar c = Calendar.getInstance();
+            c.clear();
+            c.set(it.date / 10000, (it.date / 100) % 100 - 1, it.date % 100, it.hour, it.minute, 0);
+            c.set(Calendar.MILLISECOND, 0);
+            return c.getTimeInMillis();
+        }
+        return nextTrigger(it.hour, it.minute, it.days, now);
     }
 
     /** The latest moment (ms) at or before "now" when this repeating alarm should have rung (0 if none in the last 8 days). */
@@ -642,7 +659,16 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 }
                 sp.edit().putLong("done_" + it.id, planned).apply();
             }
-            if (!setAt(ctx, it.id, nextTrigger(it.hour, it.minute, it.days, now))) {
+            long when = triggerOf(it, now);
+            if (it.date > 0 && when <= now) {
+                // a calendar reminder whose day has gone by is used up
+                it.on = false;
+                changed = true;
+                markOnceOff(ctx, it.id);
+                cancel(ctx, it.id);
+                continue;
+            }
+            if (!setAt(ctx, it.id, when)) {
                 exact = false;
             }
         }
@@ -751,7 +777,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
                     if (!it.on) {
                         continue;
                     }
-                    long t = nextTrigger(it.hour, it.minute, it.days, now);
+                    long t = triggerOf(it, now);
+                    if (t <= now) {
+                        continue;
+                    }
                     if (best < 0 || t < best) {
                         best = t;
                     }

@@ -410,6 +410,12 @@ public final class AlarmService extends Service {
                 clipStartMs = Integer.parseInt(sp[2]);
                 clipEndMs = Integer.parseInt(sp[3]);
                 mp.setDataSource(this, Uri.parse("content://media/external/audio/media/" + sp[1]));
+            } else if (songRef.startsWith("rec_")) {
+                java.io.File rf = new java.io.File(getExternalFilesDir("recordings"), songRef.substring(4));
+                if (!rf.exists()) {
+                    throw new java.io.IOException("recording is missing");
+                }
+                mp.setDataSource(this, Uri.fromFile(rf));
             } else if (songRef.startsWith("clip_")) {
                 java.io.File cf = new java.io.File(new java.io.File(getFilesDir(), "clips"), songRef);
                 if (!cf.exists()) {
