@@ -1625,6 +1625,10 @@ class AppController extends ChangeNotifier {
     }());
   }
 
+  int _lastSeqAt = 0;
+  String _lastSeqTitle = '';
+  int _lastSeqDur = -1;
+
   void _onSequence(SequenceState? state) {
     _seqLen = state?.sequence.length ?? 0;
     _seqIndex = state?.currentIndex ?? -1;
@@ -1642,7 +1646,15 @@ class AppController extends ChangeNotifier {
     if (_q.curUid == uid && current?.id == song.id) return;
     _q.curUid = uid;
     current = song;
-    _plog('SEQ now idx=$_seqIndex "${song.title}"');
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int sinceMs = nowMs - _lastSeqAt;
+    if (_lastSeqAt > 0 && sinceMs < 4000 && player.playing) {
+      _plog('EARLY END: "$_lastSeqTitle" (says ${_lastSeqDur}s long) was left after ${sinceMs}ms');
+    }
+    _lastSeqAt = nowMs;
+    _lastSeqTitle = song.title;
+    _lastSeqDur = song.duration == null ? -1 : song.duration! ~/ 1000;
+    _plog('SEQ now idx=$_seqIndex "${song.title}" says=${_lastSeqDur}s player=${player.duration?.inSeconds}s');
     _podSwitched(song);
     if (_gone.isNotEmpty) _purgeGone();
     final AbSegment? seg = segment;

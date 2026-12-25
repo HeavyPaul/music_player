@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'i18n.dart';
 import 'theme.dart';
 
 /// 網路連不上或被擋（太頻繁）。
@@ -19,6 +20,25 @@ String _norm(String s) =>
 class ArtistGuesser {
   /// 回傳猜到的歌手；沒有把握就回傳 null；網路問題丟 [GuessNetworkError]。
   static Future<String?> guess(String title, int? lengthMs) async {
+    // 依歌名的文字挑 Apple 的商店地區，才拿得到原本語言的歌手名（不然中文歌手會變成英文名）。
+    final List<String> stores = <String>[];
+    if (RegExp(r'[\u3040-\u30ff]').hasMatch(title)) {
+      stores.add('JP');
+    } else if (RegExp(r'[\uac00-\ud7af]').hasMatch(title)) {
+      stores.add('KR');
+    } else if (RegExp(r'[\u4e00-\u9fff]').hasMatch(title)) {
+      stores.add(AppStrings.currentCode == 'zh_CN' ? 'CN' : 'TW');
+      stores.add(AppStrings.currentCode == 'zh_CN' ? 'TW' : 'CN');
+    }
+    stores.add('US');
+    for (final String c in stores) {
+      final String? a = await _lookup(title, lengthMs, c);
+      if (a != null) return a;
+    }
+    return null;
+  }
+
+  static Future<String?> _lookup(String title, int? lengthMs, String country) async {
     final String key = _norm(title);
     if (key.length < 2) return null;
     final Uri uri = Uri.https('itunes.apple.com', '/search', <String, String>{
@@ -26,6 +46,7 @@ class ArtistGuesser {
       'media': 'music',
       'entity': 'song',
       'limit': '15',
+      'country': country,
     });
     final HttpClient client = HttpClient();
     client.userAgent = 'Soundlight/$kAppVersion (Android music player)';
