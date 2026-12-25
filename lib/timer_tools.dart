@@ -35,8 +35,8 @@ class CountdownController extends ChangeNotifier {
 
   /// 開始倒數。成功回傳 true；原生排不出鬧鐘就回傳 false（畫面不要假裝在倒數）。
   /// 已經有一個倒數在跑的話，會換成新的（原生那邊也只留一個）。
-  Future<bool> start(int seconds, String title, String text) async {
-    final int end = await nativeTools.timerStart(seconds, title, text);
+  Future<bool> start(int seconds, String title, String text, {int songId = 0}) async {
+    final int end = await nativeTools.timerStart(seconds, title, text, songId: songId);
     if (end <= 0) return false;
     totalSec = seconds < kCountdownMinSec ? kCountdownMinSec : seconds;
     _endMs = end;

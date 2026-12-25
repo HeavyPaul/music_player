@@ -513,18 +513,6 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
     }
   }
 
-  Future<void> _photo() async {
-    final String r = await nativeTools.takePhoto();
-    if (!mounted) return;
-    if (r == 'ok') {
-      showToast(context, context.tr('photo_saved'));
-    } else if (r == 'old') {
-      showToast(context, context.tr('photo_old'));
-    } else if (r == 'error') {
-      showToast(context, context.tr('video_rec_failed'));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -549,15 +537,6 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
-                FloatingActionButton.extended(
-                  heroTag: null,
-                  onPressed: _photo,
-                  backgroundColor: AppColors.violet,
-                  foregroundColor: Colors.white,
-                  icon: const Icon(Icons.photo_camera_rounded),
-                  label: Text(context.tr('video_photo')),
-                ),
-                const SizedBox(height: 12),
                 FloatingActionButton.extended(
                   heroTag: null,
                   onPressed: _record,

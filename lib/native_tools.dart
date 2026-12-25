@@ -298,12 +298,12 @@ class NativeTools {
   }
 
   /// 倒數計時：[seconds] 秒後由原生鬧鐘響（手機鎖著、App 關掉也會響）。回傳「幾點響」（毫秒），排不出來回傳 0。
-  Future<int> timerStart(int seconds, String title, String text) async {
+  Future<int> timerStart(int seconds, String title, String text, {int songId = 0}) async {
     if (!kNativeEnabled) return 0;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>(
         'timerStart',
-        <String, Object?>{'seconds': seconds, 'title': title, 'text': text},
+        <String, Object?>{'seconds': seconds, 'title': title, 'text': text, 'songId': songId},
       );
       return raw is num ? raw.toInt() : 0;
     } catch (_) {

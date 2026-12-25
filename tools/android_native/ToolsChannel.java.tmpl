@@ -244,7 +244,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Integer tsecs = call.argument("seconds");
                 String ttitle = call.argument("title");
                 String ttext = call.argument("text");
-                result.success(Long.valueOf(timerStart(tsecs == null ? 0 : tsecs.intValue(), ttitle, ttext)));
+                Number tsong = call.argument("songId");
+                result.success(Long.valueOf(timerStart(tsecs == null ? 0 : tsecs.intValue(), ttitle, ttext,
+                        tsong == null ? 0L : tsong.longValue())));
             } else if ("timerCancel".equals(method)) {
                 timerCancel();
                 result.success(Boolean.TRUE);
@@ -972,7 +974,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
      * of 1 to 4 seconds is rung by the app itself at the right moment, and the system alarm stays as its back-up.
      * Returns the moment it will ring (ms since 1970), or 0 when it could not be set.
      */
-    private long timerStart(int seconds, String title, String text) {
+    private long timerStart(int seconds, String title, String text, long songId) {
         if (appContext == null || seconds < 1 || seconds > 24 * 3600) {
             return 0L;
         }
@@ -984,7 +986,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             it.on = true;
             it.gradual = false;
             it.tune = "soundlight_bright";
-            it.songs = "";
+            // a song the user picked for the countdown (if it cannot play, the built-in tune above takes over)
+            it.songs = songId > 0L ? String.valueOf(songId) : "";
             SharedPreferences sp = alarmPrefs();
             AlarmReceiver.putTimer(sp, it);
             long when = System.currentTimeMillis() + seconds * 1000L;

@@ -1,0 +1,262 @@
+// 影片頁上面的標籤：影片｜照片｜錄音。照片放在自己的資料夾（Pictures/Soundlight），和影片分開。
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'config.dart';
+import 'i18n.dart';
+import 'native_tools.dart';
+import 'record_ui.dart';
+import 'sheets.dart';
+import 'theme.dart';
+import 'video_ui.dart';
+import 'widgets.dart';
+
+/// 影片分頁：最上面三個標籤，下面各放各的內容（用到才建出來）。
+class MediaSection extends StatefulWidget {
+  const MediaSection({super.key});
+
+  @override
+  State<MediaSection> createState() => _MediaSectionState();
+}
+
+class _MediaSectionState extends State<MediaSection> {
+  int _tab = 0;
+  final Set<int> _opened = <int>{0};
+
+  Widget _chip(BuildContext context, int i, IconData icon, String label) {
+    final bool on = _tab == i;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: on ? AppColors.violet : AppColors.glass,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => setState(() {
+            _tab = i;
+            _opened.add(i);
+          }),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(icon, size: 17, color: on ? Colors.white : AppColors.textLow),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: on ? Colors.white : AppColors.textLow,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+          child: Row(
+            children: <Widget>[
+              _chip(context, 0, Icons.videocam_rounded, context.tr('media_videos')),
+              if (kNativeEnabled) ...<Widget>[
+                _chip(context, 1, Icons.photo_library_rounded, context.tr('media_photos')),
+                _chip(context, 2, Icons.mic_rounded, context.tr('media_recordings')),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _tab,
+            sizing: StackFit.expand,
+            children: <Widget>[
+              const VideosSection(),
+              _opened.contains(1) ? const PhotosSection() : const SizedBox.shrink(),
+              _tab == 2 ? const RecorderPage(embedded: true) : const SizedBox.shrink(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Photo {
+  _Photo(this.id, this.title, this.size);
+  final int id;
+  final String title;
+  final int size;
+}
+
+/// 照片：App 自己拍的照片（Pictures/Soundlight），點一下用手機的相簿打開。
+class PhotosSection extends StatefulWidget {
+  const PhotosSection({super.key});
+
+  @override
+  State<PhotosSection> createState() => _PhotosSectionState();
+}
+
+class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserver {
+  static const MethodChannel _ch = MethodChannel('soundlight/media');
+  static final Map<String, Uint8List?> _cache = <String, Uint8List?>{};
+
+  List<_Photo> _items = <_Photo>[];
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    List<_Photo> list = <_Photo>[];
+    try {
+      final List<dynamic>? raw = await _ch.invokeMethod<List<dynamic>>('listPhotos');
+      for (final dynamic e in raw ?? <dynamic>[]) {
+        if (e is Map) {
+          final Object? id = e['id'];
+          if (id is num) {
+            list.add(_Photo(id.toInt(), '${e['title'] ?? ''}', (e['size'] as num?)?.toInt() ?? 0));
+          }
+        }
+      }
+    } catch (_) {
+      list = <_Photo>[];
+    }
+    if (!mounted) return;
+    setState(() {
+      _items = list;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _take() async {
+    final String r = await nativeTools.takePhoto();
+    if (!mounted) return;
+    if (r == 'ok') {
+      showToast(context, context.tr('photo_saved'));
+      await _load();
+    } else if (r == 'old') {
+      showToast(context, context.tr('photo_old'));
+    } else if (r == 'error') {
+      showToast(context, context.tr('video_rec_failed'));
+    }
+  }
+
+  Future<Uint8List?> _thumb(int id) async {
+    final String key = '$id';
+    if (_cache.containsKey(key)) return _cache[key];
+    Uint8List? bytes;
+    try {
+      bytes = await _ch.invokeMethod<Uint8List>('photoThumb', <String, dynamic>{'id': id, 'w': 360});
+    } catch (_) {
+      bytes = null;
+    }
+    if (_cache.length > 300) _cache.clear();
+    _cache[key] = bytes;
+    return bytes;
+  }
+
+  Future<void> _open(_Photo p) async {
+    bool ok = false;
+    try {
+      ok = (await _ch.invokeMethod<bool>('viewPhoto', <String, dynamic>{'id': p.id})) ?? false;
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && mounted) showToast(context, context.tr('video_rec_failed'));
+  }
+
+  Widget _grid(BuildContext context) {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+      ),
+      itemCount: _items.length,
+      itemBuilder: (BuildContext c, int i) {
+        final _Photo p = _items[i];
+        return GestureDetector(
+          onTap: () => unawaited(_open(p)),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: FutureBuilder<Uint8List?>(
+              future: _thumb(p.id),
+              builder: (BuildContext c2, AsyncSnapshot<Uint8List?> s) {
+                final Uint8List? b = s.data;
+                if (b == null) {
+                  return const ColoredBox(
+                    color: AppColors.glass,
+                    child: Center(child: Icon(Icons.image_rounded, color: AppColors.textLow)),
+                  );
+                }
+                return Image.memory(b, fit: BoxFit.cover, gaplessPlayback: true);
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget body;
+    if (!_loaded) {
+      body = const Center(child: CircularProgressIndicator(color: AppColors.pink));
+    } else if (_items.isEmpty) {
+      body = EmptyState(
+        icon: Icons.photo_library_rounded,
+        title: context.tr('photos_empty'),
+        message: context.tr('photos_empty_sub'),
+      );
+    } else {
+      body = _grid(context);
+    }
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: body),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: FloatingActionButton.extended(
+            heroTag: null,
+            onPressed: () => unawaited(_take()),
+            backgroundColor: AppColors.violet,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.photo_camera_rounded),
+            label: Text(context.tr('video_photo')),
+          ),
+        ),
+      ],
+    );
+  }
+}

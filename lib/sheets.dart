@@ -575,6 +575,25 @@ Future<void> showSongMenu(
                 shareSongFlow(context, song);
               },
             ),
+          if (kNativeEnabled)
+            MenuRow(
+              icon: Icons.smart_display_rounded,
+              label: sheetContext.tr('menu_youtube'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                // 只是用歌名＋歌手去 YouTube 搜「official video」，不下載、不在 App 內播放。
+                final String artist = (song.artist ?? '').trim();
+                final String q = <String>[
+                  song.title,
+                  if (artist.isNotEmpty && !artist.startsWith('<')) artist,
+                  'official video',
+                ].join(' ');
+                final bool ok = await nativeTools.openUrl(
+                  'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent(q)}',
+                );
+                if (!ok && context.mounted) showToast(context, context.tr('youtube_failed'));
+              },
+            ),
           if (kNativeEnabled && !net)
             MenuRow(
               icon: Icons.ring_volume_rounded,

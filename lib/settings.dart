@@ -35,6 +35,9 @@ class AppSettings extends ChangeNotifier {
   /// 錄影直接存進 Movies/Soundlight Clips（預設開啟）。關掉就讓相機放在它自己的資料夾。
   bool videoOwnFolder = true;
 
+  /// 倒數時間到要響的歌（歌曲編號）。0 = App 內建的聲音。
+  int countdownSong = 0;
+
   /// 歌詞文字大小倍率（0.8 到 1.6）和目前這句的顏色編號（0 是預設白色）。
   double lyricScale = 1.0;
   int lyricColorIdx = 0;
@@ -64,6 +67,7 @@ class AppSettings extends ChangeNotifier {
       autoPlayHeadset = p.getBool('auto_headset') ?? false;
       bars = p.getBool('bars') ?? true;
       videoOwnFolder = p.getBool('video_own_folder') ?? true;
+      countdownSong = p.getInt('countdown_song') ?? 0;
       final double? sc = p.getDouble('lyric_scale');
       if (sc != null && sc >= 0.8 && sc <= 1.6) lyricScale = sc;
       final int? ci = p.getInt('lyric_color');
@@ -93,6 +97,17 @@ class AppSettings extends ChangeNotifier {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setBool('lyrics_auto', value);
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
+
+  Future<void> setCountdownSong(int id) async {
+    countdownSong = id < 0 ? 0 : id;
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setInt('countdown_song', countdownSong);
     } catch (_) {
       // 存不到就算了。
     }

@@ -3,6 +3,7 @@ package __PACKAGE__;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.net.Uri;
@@ -73,6 +74,19 @@ public final class MediaChannel implements MethodChannel.MethodCallHandler {
             int width = w == null ? 256 : w.intValue();
             int height = h == null ? 144 : h.intValue();
             thumb(id.longValue(), width, height, result);
+        } else if ("listPhotos".equals(method)) {
+            listPhotos(result);
+        } else if ("photoThumb".equals(method)) {
+            Number pid = call.argument("id");
+            Number pw = call.argument("w");
+            if (pid == null) {
+                result.success(null);
+                return;
+            }
+            photoThumb(pid.longValue(), pw == null ? 256 : pw.intValue(), result);
+        } else if ("viewPhoto".equals(method)) {
+            Number vid = call.argument("id");
+            result.success(Boolean.valueOf(vid != null && viewPhoto(vid.longValue())));
         } else if ("keepScreenOn".equals(method)) {
             Boolean on = call.argument("on");
             setKeepScreenOn(on != null && on.booleanValue());
@@ -226,6 +240,119 @@ public final class MediaChannel implements MethodChannel.MethodCallHandler {
         bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos);
         bmp.recycle();
         return bos.toByteArray();
+    }
+
+    // ---------------------------------------------------------------
+    // photos (the ones taken with the Photo button: Pictures/Soundlight)
+    // ---------------------------------------------------------------
+
+    private void listPhotos(final MethodChannel.Result result) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                List<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
+                try {
+                    list = queryPhotos();
+                } catch (Throwable t) {
+                    list = new ArrayList<Map<String, Object>>();
+                }
+                final List<Map<String, Object>> out = list;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        result.success(out);
+                    }
+                });
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private List<Map<String, Object>> queryPhotos() {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        ContentResolver cr = activity.getContentResolver();
+        Uri collection = Build.VERSION.SDK_INT >= 29
+                ? MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        String[] projection = new String[] {
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.DATE_ADDED
+        };
+        String where = Build.VERSION.SDK_INT >= 29
+                ? MediaStore.Images.Media.RELATIVE_PATH + " LIKE ?"
+                : MediaStore.Images.Media.DATA + " LIKE ?";
+        String arg = Build.VERSION.SDK_INT >= 29 ? "Pictures/Soundlight/%" : "%/Pictures/Soundlight/%";
+        Cursor c = cr.query(collection, projection, where, new String[] { arg },
+                MediaStore.Images.Media.DATE_ADDED + " DESC");
+        if (c == null) {
+            return out;
+        }
+        try {
+            int iId = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
+            int iName = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);
+            int iSize = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE);
+            int iAdded = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED);
+            while (c.moveToNext()) {
+                if (c.getLong(iSize) <= 0L) {
+                    continue;
+                }
+                String name = c.getString(iName);
+                Map<String, Object> m = new HashMap<String, Object>();
+                m.put("id", Long.valueOf(c.getLong(iId)));
+                m.put("title", name == null ? "" : name);
+                m.put("size", Long.valueOf(c.getLong(iSize)));
+                m.put("added", Long.valueOf(c.getLong(iAdded)));
+                out.add(m);
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    private void photoThumb(final long id, final int w, final MethodChannel.Result result) {
+        POOL.execute(new Runnable() {
+            @Override
+            public void run() {
+                byte[] bytes = null;
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        Uri uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+                        Bitmap bmp = activity.getContentResolver().loadThumbnail(uri, new Size(w, w), null);
+                        if (bmp != null) {
+                            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos);
+                            bmp.recycle();
+                            bytes = bos.toByteArray();
+                        }
+                    }
+                } catch (Throwable t) {
+                    bytes = null;
+                }
+                final byte[] fin = bytes;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        result.success(fin);
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean viewPhoto(long id) {
+        try {
+            Uri uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(uri, "image/*");
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(view);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     // ---------------------------------------------------------------

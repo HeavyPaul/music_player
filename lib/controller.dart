@@ -428,7 +428,7 @@ class AppController extends ChangeNotifier {
       );
       await p.setInt('sort', sortMode.index);
       await p.setBool('shuffle', shuffleOn);
-      await p.setInt('loop', player.loopMode.index);
+      await p.setInt('loop', repeatLeft > 0 ? LoopMode.off.index : player.loopMode.index);
     } catch (_) {
       // 存不到就算了，下次再存。
     }
@@ -1740,18 +1740,68 @@ class AppController extends ChangeNotifier {
     unawaited(_save());
   }
 
-  Future<void> cycleRepeat() async {
-    switch (player.loopMode) {
-      case LoopMode.off:
+  /// 「這首再聽幾次」還剩幾次（0 = 沒在數）。數的時候播放器是單曲循環，數到了就改回不重複。
+  int repeatLeft = 0;
+  Duration _lastPos = Duration.zero;
+  int _countIndex = -1;
+  bool _posHooked = false;
+
+  void _hookPosition() {
+    if (_posHooked) return;
+    _posHooked = true;
+    player.positionStream.listen(_onPos);
+  }
+
+  void _onPos(Duration pos) {
+    final Duration last = _lastPos;
+    _lastPos = pos;
+    if (repeatLeft <= 0) return;
+    // 換歌了（自己按下一首、或選了別首）：不再數。
+    if (_seqIndex != _countIndex) {
+      repeatLeft = 0;
+      unawaited(player.setLoopMode(LoopMode.off));
+      notifyListeners();
+      return;
+    }
+    final Duration? dur = player.duration;
+    if (dur == null || dur.inMilliseconds < 3000) return;
+    // 一輪播完、跳回開頭 = 又聽了一次。
+    final bool wrapped = last.inMilliseconds > dur.inMilliseconds - 2500 &&
+        pos.inMilliseconds < dur.inMilliseconds - 6000 &&
+        pos.inMilliseconds < last.inMilliseconds;
+    if (!wrapped) return;
+    repeatLeft -= 1;
+    if (repeatLeft <= 0) {
+      // 最後一次：播完這一遍就接著放下一首。
+      unawaited(player.setLoopMode(LoopMode.off));
+    }
+    notifyListeners();
+  }
+
+  /// 重複設定。[mode]：'off' 不重複、'all' 整份清單重複、'one' 這首一直重複、'times' 這首再聽 [times] 次。
+  Future<void> setRepeat(String mode, {int times = 0}) async {
+    _hookPosition();
+    repeatLeft = 0;
+    switch (mode) {
+      case 'all':
         await player.setLoopMode(LoopMode.all);
         break;
-      case LoopMode.all:
+      case 'one':
         await player.setLoopMode(LoopMode.one);
         break;
-      case LoopMode.one:
-        await player.setLoopMode(LoopMode.off);
+      case 'times':
+        if (times > 0 && _seqIndex >= 0) {
+          _countIndex = _seqIndex;
+          repeatLeft = times;
+          await player.setLoopMode(LoopMode.one);
+        } else {
+          await player.setLoopMode(LoopMode.off);
+        }
         break;
+      default:
+        await player.setLoopMode(LoopMode.off);
     }
+    // 「再聽幾次」不存起來：下次打開 App 回到不重複（存的是永久重複那種）。
     unawaited(_save());
     notifyListeners();
   }

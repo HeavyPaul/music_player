@@ -16,6 +16,7 @@ import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'list_pages.dart';
+import 'media_ui.dart';
 import 'online.dart';
 import 'online_ui.dart';
 import 'lyrics_service.dart';
@@ -264,7 +265,7 @@ class _HomePageState extends State<HomePage>
       sizing: StackFit.expand,
       children: <Widget>[
         music,
-        kVideoEnabled && _videosOpened ? const VideosSection() : const SizedBox.shrink(),
+        kVideoEnabled && _videosOpened ? const MediaSection() : const SizedBox.shrink(),
         _section == 2 ? const RecorderPage(embedded: true) : const SizedBox.shrink(),
         _section == 3 ? const AlarmPage(embedded: true) : const SizedBox.shrink(),
       ],
@@ -405,12 +406,14 @@ class _SectionNav extends StatelessWidget {
         onTap: onPlaylists,
       ),
       if (kNativeEnabled) ...<Widget>[
-        _NavItem(
-          icon: Icons.mic_rounded,
-          label: context.tr('nav_record'),
-          selected: index == 2,
-          onTap: () => onChanged(2),
-        ),
+        // 有影片分頁的版本：錄音放在影片分頁的「錄音」標籤裡，下面只剩四個。
+        if (!kVideoEnabled)
+          _NavItem(
+            icon: Icons.mic_rounded,
+            label: context.tr('nav_record'),
+            selected: index == 2,
+            onTap: () => onChanged(2),
+          ),
         _NavItem(
           icon: Icons.alarm_rounded,
           label: context.tr('nav_alarm'),

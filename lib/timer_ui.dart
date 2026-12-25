@@ -7,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'package:on_audio_query/on_audio_query.dart';
+import 'alarm_ui.dart';
+import 'controller.dart';
 import 'i18n.dart';
+import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'timer_tools.dart';
@@ -96,6 +100,77 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
     super.dispose();
   }
 
+  /// 選好的倒數歌曲（歌庫裡找得到才算；找不到就用內建聲音）。
+  SongModel? _chosen() {
+    final int id = settings.countdownSong;
+    if (id <= 0) return null;
+    for (final SongModel s in app.songs) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  Future<void> _pickSound() async {
+    final int? id = await pickOneSong(context);
+    if (id != null) await settings.setCountdownSong(id);
+    if (mounted) setState(() {});
+  }
+
+  Widget _soundRow(BuildContext context) {
+    final SongModel? s = _chosen();
+    return Material(
+      color: AppColors.glass,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => unawaited(_pickSound()),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          child: Row(
+            children: <Widget>[
+              const Icon(Icons.music_note_rounded, color: AppColors.violetSoft),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      context.tr('cd_sound'),
+                      style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      s == null ? context.tr('cd_sound_default') : s.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.textHi,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (s != null)
+                IconButton(
+                  tooltip: context.tr('cd_sound_default'),
+                  icon: const Icon(Icons.close_rounded, color: AppColors.textLow),
+                  onPressed: () async {
+                    await settings.setCountdownSong(0);
+                    if (mounted) setState(() {});
+                  },
+                )
+              else
+                const Icon(Icons.chevron_right_rounded, color: AppColors.textLow),
+              const SizedBox(width: 6),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _start(int seconds) async {
     if (_busy) return;
     _busy = true;
@@ -105,7 +180,12 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
       } catch (_) {
         // 問不到權限就算了，倒數還是會排程。
       }
-      final bool ok = await countdownCtl.start(seconds, trNow('cd_note_title'), trNow('cd_time_up'));
+      final bool ok = await countdownCtl.start(
+        seconds,
+        trNow('cd_note_title'),
+        trNow('cd_time_up'),
+        songId: _chosen()?.id ?? 0,
+      );
       if (!ok && mounted) showToast(context, context.tr('cd_failed'));
     } finally {
       _busy = false;
@@ -138,7 +218,9 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
           textAlign: TextAlign.center,
           style: const TextStyle(color: AppColors.textLow, fontSize: 13.5, height: 1.45),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 18),
+        _soundRow(context),
+        const SizedBox(height: 18),
         GridView.count(
           crossAxisCount: 4,
           shrinkWrap: true,

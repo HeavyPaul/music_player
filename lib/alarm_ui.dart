@@ -873,6 +873,19 @@ class _SourceSheetState extends State<_SourceSheet> {
   }
 }
 
+/// 從全部歌曲選一首（倒數用）。回傳歌曲編號；沒選就回傳 null。
+Future<int?> pickOneSong(BuildContext context) async {
+  final List<SongModel> songs =
+      alarms.songsFor(AlarmItem(id: 0, hour: 0, minute: 0, source: 'all'));
+  final String? picked = await showAppSheet<String>(
+    context,
+    (BuildContext c) => _SongPickSheet(songs: songs),
+  );
+  unawaited(_preview.stop());
+  if (picked == null || !picked.startsWith('song:')) return null;
+  return int.tryParse(picked.substring(5));
+}
+
 class _SongPickSheet extends StatefulWidget {
   const _SongPickSheet({required this.songs, this.whole});
 

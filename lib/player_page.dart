@@ -1,5 +1,7 @@
 // 這個檔案管「播放器畫面」：底部的迷你播放器，和點開後的全螢幕播放頁。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -9,6 +11,7 @@ import 'controller.dart';
 import 'eq_controller.dart';
 import 'fx_ui.dart';
 import 'i18n.dart';
+import 'lyrics_service.dart';
 import 'lyrics_ui.dart';
 import 'playback_fx.dart';
 import 'queue_page.dart';
@@ -20,7 +23,7 @@ import 'util.dart';
 import 'widgets.dart';
 
 /// 從下方滑出全螢幕播放頁。
-void openPlayer(BuildContext context) {
+void openPlayer(BuildContext context, {bool lyrics = false}) {
   Navigator.of(context).push<void>(
     PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 320),
@@ -30,7 +33,7 @@ void openPlayer(BuildContext context) {
         Animation<double> a,
         Animation<double> b,
       ) =>
-          const PlayerPage(),
+          PlayerPage(showLyrics: lyrics),
       transitionsBuilder: (
         BuildContext c,
         Animation<double> animation,
@@ -136,6 +139,35 @@ class MiniPlayer extends StatelessWidget {
                         ],
                       ),
                     ),
+                    // 找得到歌詞才顯示歌詞按鈕；找不到就不放。
+                    ListenableBuilder(
+                      listenable: lyricsCtl,
+                      builder: (BuildContext c, Widget? w) {
+                        if (!lyricsCtl.hasLyrics || lyricsCtl.songId != song.id) {
+                          return const SizedBox.shrink();
+                        }
+                        return IconButton(
+                          tooltip: c.tr('chip_lyrics'),
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(
+                            Icons.lyrics_outlined,
+                            color: AppColors.textMid,
+                            size: 24,
+                          ),
+                          onPressed: () => openPlayer(c, lyrics: true),
+                        );
+                      },
+                    ),
+                    IconButton(
+                      tooltip: context.tr('mini_next'),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.skip_next_rounded,
+                        color: AppColors.textMid,
+                        size: 26,
+                      ),
+                      onPressed: app.next,
+                    ),
                     IconButton(
                       tooltip: context.tr('queue_title'),
                       visualDensity: VisualDensity.compact,
@@ -195,14 +227,17 @@ class _MiniProgress extends StatelessWidget {
 // =====================================================================
 
 class PlayerPage extends StatefulWidget {
-  const PlayerPage({super.key});
+  const PlayerPage({super.key, this.showLyrics = false});
+
+  /// 一打開就顯示歌詞（從小播放器的歌詞按鈕進來）。
+  final bool showLyrics;
 
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
 class _PlayerPageState extends State<PlayerPage> {
-  bool _showLyrics = false;
+  late bool _showLyrics = widget.showLyrics;
 
   @override
   Widget build(BuildContext context) {
@@ -490,7 +525,13 @@ class _PlayerPageState extends State<PlayerPage> {
                   Icons.shuffle_rounded,
                   color: app.shuffleOn ? AppColors.pink : AppColors.textLow,
                 ),
-                onPressed: app.toggleShuffle,
+                onPressed: () {
+                  app.toggleShuffle();
+                  showToast(
+                    context,
+                    context.tr(app.shuffleOn ? 'shuffle_on_msg' : 'shuffle_off_msg'),
+                  );
+                },
               ),
               IconButton(
                 iconSize: 42,
@@ -516,6 +557,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   return IconButton(
                     iconSize: 26,
                     tooltip: context.tr('repeat'),
+                    // repeatLeft 在 app 裡；這裡跟著 loopMode 一起重畫
                     icon: Icon(
                       mode == LoopMode.one
                           ? Icons.repeat_one_rounded
@@ -524,7 +566,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           ? AppColors.textLow
                           : AppColors.pink,
                     ),
-                    onPressed: app.cycleRepeat,
+                    onPressed: () => unawaited(showRepeatSheet(context)),
                   );
                 },
               ),
@@ -752,4 +794,73 @@ class _SeekBarState extends State<SeekBar> {
       },
     );
   }
+}
+
+
+/// 點「重複」：選不重複、整份清單重複、這首再聽 1～5 次、或這首一直重複到取消。
+Future<void> showRepeatSheet(BuildContext context) async {
+  final LoopMode mode = app.player.loopMode;
+  final int left = app.repeatLeft;
+  Widget row(IconData icon, String label, bool on, String m, {int times = 0, String? toast}) {
+    return Builder(
+      builder: (BuildContext c) => ListTile(
+        leading: Icon(icon, color: on ? AppColors.pink : AppColors.textMid),
+        title: Text(
+          label,
+          style: TextStyle(
+            color: on ? AppColors.pink : AppColors.textHi,
+            fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+          ),
+        ),
+        trailing: on ? const Icon(Icons.check_rounded, color: AppColors.pink) : null,
+        onTap: () {
+          Navigator.of(c).pop();
+          unawaited(app.setRepeat(m, times: times));
+          showToast(context, toast ?? label);
+        },
+      ),
+    );
+  }
+
+  await showAppSheet<void>(context, (BuildContext c) {
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                c.tr('repeat'),
+                style: const TextStyle(
+                  color: AppColors.textHi,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          row(Icons.repeat_rounded, c.tr('rep_off'), mode == LoopMode.off && left == 0, 'off'),
+          row(Icons.repeat_rounded, c.tr('rep_all'), mode == LoopMode.all, 'all'),
+          for (int n = 1; n <= 5; n++)
+            row(
+              Icons.repeat_one_rounded,
+              c.tr('rep_times', <String, String>{'n': '$n'}),
+              left == n,
+              'times',
+              times: n,
+              toast: c.tr('rep_times_msg', <String, String>{'n': '$n'}),
+            ),
+          row(
+            Icons.repeat_one_rounded,
+            c.tr('rep_forever'),
+            mode == LoopMode.one && left == 0,
+            'one',
+          ),
+          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  });
 }
