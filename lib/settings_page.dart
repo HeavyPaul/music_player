@@ -205,20 +205,6 @@ class SettingsPage extends StatelessWidget {
                           ),
                           onTap: () => showLanguageSheet(context),
                         ),
-                        if (kOnlineLyrics) ...<Widget>[
-                          _section(context.tr('settings_lyrics')),
-                          _tile(
-                            icon: Icons.lyrics_outlined,
-                            title: context.tr('settings_lyrics_auto'),
-                            subtitle: context.tr('settings_lyrics_auto_sub'),
-                            trailing: Switch(
-                              value: settings.lyricsAuto,
-                              onChanged: settings.setLyricsAuto,
-                            ),
-                            onTap: () =>
-                                settings.setLyricsAuto(!settings.lyricsAuto),
-                          ),
-                        ],
                         _section(context.tr('settings_library')),
                         _tile(
                           icon: Icons.refresh_rounded,

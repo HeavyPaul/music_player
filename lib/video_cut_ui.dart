@@ -328,5 +328,5 @@ Future<void> _cutInBackground(int videoId, int startMs, int endMs, String name) 
   } finally {
     BgJobs.instance.finish(job);
   }
-  bgToast(trNow(ok ? 'vcut_saved' : 'vcut_failed'));
+  bgToast(trNow(ok ? 'vcut_saved' : 'vcut_failed'), go: ok ? 'videos' : null);
 }

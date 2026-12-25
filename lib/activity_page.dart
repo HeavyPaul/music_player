@@ -54,10 +54,8 @@ class ActivityBell extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance]),
       builder: (BuildContext c, Widget? child) {
-        // 紅點只說「有新的東西」，點進通知頁看過就消失；唯一會一直留著的是歷史記錄裡還沒點的紅框（新歌、新影片、新錄音）。
-        final bool dot = ActivityLog.instance.unread > 0 ||
-            ActivityLog.instance.unreadHistory > 0 ||
-            ActivityLog.instance.freshCount > 0;
+        // 紅點只說「有新的東西」，點進去看過一次就消失（歷史記錄裡還沒改名的紅框 NEW 還留在那一列上，但不會讓鈴鐺一直亮）。
+        final bool dot = ActivityLog.instance.unread > 0 || ActivityLog.instance.unreadHistory > 0;
         return IconButton(
           tooltip: c.tr('act_title'),
           icon: Stack(
@@ -171,26 +169,27 @@ class _ActivityPageState extends State<ActivityPage> {
   @override
   void dispose() {
     ActivityLog.instance.removeListener(_seenWhileOpen);
-    scheduleMicrotask(_tab == 3 ? ActivityLog.instance.markHistorySeen : ActivityLog.instance.markSeen);
+    scheduleMicrotask(_tab >= 3 ? ActivityLog.instance.markHistorySeen : ActivityLog.instance.markSeen);
     super.dispose();
   }
 
   /// 這個分頁有沒有還沒完成的東西（標籤上亮一個小紅點）：通知＝有工作、倒數、碼錶在跑；歷史記錄＝還有紅框沒處理。
   bool _pending(int i) {
-    // 通知：Recent 有新的才亮，點進去就沒有，直到下一則；歷史記錄：有新放進去的、或還有沒點的紅框就亮。
+    // 通知：Recent 有新的才亮，點進去就沒有，直到下一則；歷史記錄：有新放進去的才亮，點進去就沒有。
     if (i == 0) return ActivityLog.instance.unread > 0;
-    if (i == 3) return ActivityLog.instance.unreadHistory > 0 || ActivityLog.instance.freshCount > 0;
+    if (i == 3) return ActivityLog.instance.unreadHistory > 0;
     return false;
   }
 
   Widget _chip(String label, int i) {
-    final bool on = _tab == i;
+    // 「已刪除」是從歷史記錄裡面打開的（_tab == 4），這時候上面還是亮「歷史記錄」。
+    final bool on = _tab == i || (i == 3 && _tab == 4);
     final Widget text = _pending(i)
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Text(label),
-              const SizedBox(width: 7),
+              Flexible(child: Text(label, maxLines: 1)),
+              const SizedBox(width: 5),
               Container(
                 width: 9,
                 height: 9,
@@ -199,10 +198,15 @@ class _ActivityPageState extends State<ActivityPage> {
             ],
           )
         : Text(label);
-    return Padding(
-      padding: const EdgeInsets.only(right: 10),
+    // 四個分頁剛好排滿螢幕寬度：字會自己縮小，不用左右滑，每個分頁的小紅點都看得到。
+    return Expanded(
+      child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
       child: ChoiceChip(
-        label: text,
+        label: FittedBox(fit: BoxFit.scaleDown, child: text),
+        labelPadding: EdgeInsets.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        visualDensity: VisualDensity.compact,
         selected: on,
         showCheckmark: false,
         onSelected: (bool v) {
@@ -215,8 +219,10 @@ class _ActivityPageState extends State<ActivityPage> {
         labelStyle: TextStyle(
           color: on ? Colors.white : AppColors.textMid,
           fontWeight: FontWeight.w700,
+          fontSize: 13.5,
         ),
         side: const BorderSide(color: AppColors.line),
+      ),
       ),
     );
   }
@@ -353,11 +359,59 @@ class _ActivityPageState extends State<ActivityPage> {
     final String at = fmtStamp(next.millisecondsSinceEpoch).substring(0, 11);
     final String voice = a.isRec ? ' · ${context.tr('rem_voice')}' : '';
     final String repeat = a.days != 0 ? ' · ${alarms.daysText(context, a)}' : '';
-    return _row(
-      Icons.event_rounded,
-      AppColors.amber,
-      a.note.isEmpty ? context.tr('rem_default') : a.note,
-      sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at$voice$repeat',
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => unawaited(_reminderInfo(context, a, next)),
+      child: _row(
+        Icons.event_rounded,
+        AppColors.amber,
+        a.note.isEmpty ? context.tr('rem_default') : a.note,
+        sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at$voice$repeat',
+        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textLow),
+      ),
+    );
+  }
+
+  /// 點一個接下來的提醒：看備註、什麼時候響、怎麼重複，可以刪掉它。
+  Future<void> _reminderInfo(BuildContext context, AlarmItem a, DateTime next) {
+    final String title = a.note.isEmpty ? context.tr('rem_default') : a.note;
+    final String voice = a.isRec ? '\n${context.tr('rem_voice')}' : '';
+    final String repeat = a.days != 0 ? '\n${alarms.daysText(context, a)}' : '';
+    return showAppSheet<void>(
+      context,
+      (BuildContext sc) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const SheetHandle(),
+          SheetTitle(title),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
+            child: Text(
+              '${fmtStamp(next.millisecondsSinceEpoch).substring(0, 11)}$voice$repeat',
+              style: const TextStyle(color: AppColors.textMid, fontSize: 14.5, height: 1.4),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 6, 22, 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                OutlinedButton(onPressed: () => Navigator.of(sc).pop(), child: Text(sc.tr('close'))),
+                const SizedBox(width: 10),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(sc).pop();
+                    alarms.removeReminder(a);
+                    plainToast(trNow('rem_deleted'));
+                  },
+                  child: Text(sc.tr('delete')),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -472,30 +526,26 @@ class _ActivityPageState extends State<ActivityPage> {
       if (t != null) rems.add(MapEntry<AlarmItem, DateTime>(a, t));
     }
     rems.sort((MapEntry<AlarmItem, DateTime> a, MapEntry<AlarmItem, DateTime> b) => a.value.compareTo(b.value));
+    // 沒有東西的區塊整塊不顯示（標題和「沒有…」那一列都不出現）；有東西才出現。
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _head(context.tr('act_alarms')),
-        if (ring.isEmpty)
-          _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
-        else
+        if (ring.isNotEmpty) ...<Widget>[
+          _head(context.tr('act_alarms')),
           for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value, now),
-        _head(context.tr('act_reminders')),
-        if (rems.isEmpty)
-          _row(Icons.event_busy_rounded, AppColors.textLow, context.tr('act_no_reminders'))
-        else
+        ],
+        if (rems.isNotEmpty) ...<Widget>[
+          _head(context.tr('act_reminders')),
           for (final MapEntry<AlarmItem, DateTime> e in rems) _reminderRow(context, e.key, e.value, now),
-        // 碼錶和倒數沒在跑也留著這一區（寫「沒有在跑」），讓人知道這裡也看得到它們。
-        _head(context.tr('alm_tab_stopwatch')),
-        if (stopwatchCtl.running || stopwatchCtl.paused)
-          _stopwatchRow(context)
-        else
-          _row(Icons.timer_off_outlined, AppColors.textLow, context.tr('act_no_stopwatch')),
-        _head(context.tr('alm_tab_countdown')),
-        if (countdownCtl.running)
-          _countdownRow(context)
-        else
-          _row(Icons.hourglass_disabled_rounded, AppColors.textLow, context.tr('act_no_countdown')),
+        ],
+        if (stopwatchCtl.running || stopwatchCtl.paused) ...<Widget>[
+          _head(context.tr('alm_tab_stopwatch')),
+          _stopwatchRow(context),
+        ],
+        if (countdownCtl.running) ...<Widget>[
+          _head(context.tr('alm_tab_countdown')),
+          _countdownRow(context),
+        ],
       ],
     );
   }
@@ -530,12 +580,14 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool watch = tappable && e.kind == ActKind.watch && e.steps.isNotEmpty;
     // 倒數結束的紀錄（沒有鬧鐘編號、有開始和結束的時間）：點一下看從幾點開始、設多久、加了多少
     final bool countdown = tappable && e.kind == ActKind.rang && e.ref == null && e.steps.isNotEmpty;
+    // 影片做好了的通知：點一下跳到影片清單
+    final bool toVideos = tappable && e.kind == ActKind.job && e.go == 'videos';
     final Widget row = _row(
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
       e.text,
       sub: fmtStamp(e.at),
-      trailing: (ring || watch || countdown)
+      trailing: (ring || watch || countdown || toVideos)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -543,6 +595,13 @@ class _ActivityPageState extends State<ActivityPage> {
           : trailing,
       fresh: tappable && e.fresh,
     );
+    if (toVideos) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _openVideos,
+        child: row,
+      );
+    }
     if (ring) {
       return InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -873,7 +932,7 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _notes(BuildContext context) {
     final List<BgJob> jobs = BgJobs.instance.all;
     // 新歌的通知放在「歷史記錄」，這裡不列。
-    final List<ActEvent> ev = ActivityLog.instance.events.where((ActEvent e) => !e.inHistory).toList();
+    final List<ActEvent> ev = ActivityLog.instance.events.where((ActEvent e) => e.inRecent).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: <Widget>[
@@ -909,7 +968,7 @@ class _ActivityPageState extends State<ActivityPage> {
               e,
               trailing: IconButton(
                 icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                onPressed: () => ActivityLog.instance.removeEvent(e),
+                onPressed: () => ActivityLog.instance.removeFromRecent(e),
               ),
             ),
       ],
@@ -1011,7 +1070,7 @@ class _ActivityPageState extends State<ActivityPage> {
       for (final PlayRecord p in log.plays)
         if (HistoryFilter.playIn(filter, p)) p,
       for (final ActEvent e in log.events)
-        if (HistoryFilter.eventIn(filter, e)) e,
+        if (e.inHistoryView && HistoryFilter.eventIn(filter, e)) e,
     ];
     int at(Object o) => o is PlayRecord ? o.at : (o as ActEvent).at;
     out.sort((Object x, Object y) => at(y).compareTo(at(x)));
@@ -1044,7 +1103,7 @@ class _ActivityPageState extends State<ActivityPage> {
                         o,
                         trailing: IconButton(
                           icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                          onPressed: () => ActivityLog.instance.removeEvent(o),
+                          onPressed: () => ActivityLog.instance.removeFromHistory(o),
                         ),
                       );
                     }
@@ -1144,7 +1203,16 @@ class _ActivityPageState extends State<ActivityPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // 手機的返回鍵：在「已刪除」裡先回到歷史記錄，不是直接離開這一頁。
+    return WillPopScope(
+      onWillPop: () async {
+        if (_tab == 4) {
+          setState(() => _tab = 3);
+          return false;
+        }
+        return true;
+      },
+      child: Scaffold(
       backgroundColor: AppColors.base,
       body: AuroraBackground(
         child: SafeArea(
@@ -1159,22 +1227,39 @@ class _ActivityPageState extends State<ActivityPage> {
                       children: <Widget>[
                         IconButton(
                           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textHi, size: 20),
-                          onPressed: () => Navigator.of(context).maybePop(),
+                          onPressed: () {
+                            if (_tab == 4) {
+                              setState(() => _tab = 3); // 已刪除 → 回到歷史記錄
+                            } else {
+                              Navigator.of(context).maybePop();
+                            }
+                          },
                         ),
                         Expanded(
                           child: Text(
-                            context.tr('act_title'),
+                            _tab == 4 ? context.tr('act_tab_deleted') : context.tr('act_title'),
                             style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
                           ),
                         ),
+                        if (_tab == 3)
+                          IconButton(
+                            tooltip: context.tr('act_tab_deleted'),
+                            icon: const Icon(Icons.delete_outline_rounded, color: AppColors.textMid),
+                            onPressed: () => setState(() => _tab = 4),
+                          ),
                         if (_tab == 0 || _tab == 3)
                           TextButton(
                             onPressed: () {
-                              if (_tab == 0) {
-                                ActivityLog.instance.clearEvents();
-                              } else {
-                                ActivityLog.instance.clearHistory(_hFilter);
-                              }
+                              final VoidCallback? undo = _tab == 0
+                                  ? ActivityLog.instance.clearEvents()
+                                  : ActivityLog.instance.clearHistory(_hFilter);
+                              if (undo == null) return;
+                              showToast(
+                                context,
+                                context.tr('act_cleared'),
+                                actionLabel: context.tr('act_undo'),
+                                onAction: undo,
+                              );
                             },
                             child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
                           ),
@@ -1191,18 +1276,14 @@ class _ActivityPageState extends State<ActivityPage> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: <Widget>[
-                          _chip(context.tr('act_tab_notes'), 0),
-                          _chip(context.tr('act_tab_cal'), 1),
-                          _chip(context.tr('act_tab_memo'), 2),
-                          _chip(context.tr('act_tab_history'), 3),
-                          _chip(context.tr('act_tab_deleted'), 4),
-                        ],
-                      ),
+                    padding: const EdgeInsets.fromLTRB(13, 8, 13, 0),
+                    child: Row(
+                      children: <Widget>[
+                        _chip(context.tr('act_tab_notes'), 0),
+                        _chip(context.tr('act_tab_cal'), 1),
+                        _chip(context.tr('act_tab_memo'), 2),
+                        _chip(context.tr('act_tab_history'), 3),
+                      ],
                     ),
                   ),
                   Expanded(
@@ -1218,6 +1299,7 @@ class _ActivityPageState extends State<ActivityPage> {
           ),
         ),
       ),
+    ),
     );
   }
 }

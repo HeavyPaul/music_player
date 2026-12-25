@@ -107,9 +107,12 @@ Future<void> moveNoteSheet(BuildContext context, NoteItem n) {
 
 /// 一則筆記的卡片（筆記分頁和行事曆都用）。
 class NoteCard extends StatefulWidget {
-  const NoteCard({super.key, required this.note});
+  const NoteCard({super.key, required this.note, this.showGroup = true});
 
   final NoteItem note;
+
+  /// 右邊的「移到分頁」資料夾按鈕。筆記頁有，行事曆的那一天裡沒有。
+  final bool showGroup;
 
   @override
   State<NoteCard> createState() => _NoteCardState();
@@ -185,7 +188,8 @@ class _NoteCardState extends State<NoteCard> {
               ],
             ),
           ),
-          IconButton(
+          if (widget.showGroup)
+            IconButton(
             tooltip: context.tr('note_g_move'),
             icon: Icon(
               n.group == 0 ? Icons.folder_open_rounded : Icons.folder_rounded,

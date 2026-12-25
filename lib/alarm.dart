@@ -504,14 +504,14 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
           : (hit.isReminder
               ? trNow('act_rang_reminder', <String, String>{'note': hit.note.isEmpty ? trNow('rem_default') : hit.note})
               : trNow('act_rang_alarm', <String, String>{'t': '${two(hit.hour)}:${two(hit.minute)}'}));
-      // 一般鬧鐘記下編號：通知頁點那一則可以看響、貪睡、停止的明細（倒數、提醒沒有）。
-      final bool plainAlarm = hit.id != kTimerAlarmId && !hit.isReminder;
+      // 鬧鐘和提醒都記下編號：通知頁點那一則可以看響、貪睡、停止的明細（倒數另外有自己的明細）。
       final bool isTimer = hit.id == kTimerAlarmId;
       if (isTimer && countdownCtl.lastRunSteps.isEmpty) countdownCtl.snapshotRun();
       ActivityLog.instance.add(
         ActKind.rang,
         what,
-        ref: plainAlarm ? hit.id : null,
+        ref: isTimer ? null : hit.id,
+        remind: hit.isReminder,
         steps: isTimer ? countdownCtl.lastRunSteps : const <String>[],
       );
       if (isTimer) countdownCtl.lastRunSteps = const <String>[];

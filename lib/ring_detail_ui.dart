@@ -10,6 +10,7 @@ import 'activity.dart';
 import 'alarm.dart';
 import 'bg_job.dart' show plainToast;
 import 'i18n.dart';
+import 'reminder_ui.dart' show ReminderEditor;
 import 'ring_log.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -41,7 +42,7 @@ class _RingDetail extends StatelessWidget {
     final int? id = event.ref;
     if (id == null) return null;
     for (final AlarmItem a in alarms.items) {
-      if (a.id == id && !a.isReminder) return a;
+      if (a.id == id && a.isReminder == event.remind) return a;
     }
     return null;
   }
@@ -121,7 +122,25 @@ class _RingDetail extends StatelessWidget {
       child: Text(context.tr('close')),
     );
     final Widget ask;
-    if (a == null) {
+    if (event.remind) {
+      // 提醒：沒有「再打開」。想再提醒就新增一個。
+      ask = Column(
+        children: <Widget>[
+          _note(context.tr(a == null ? 'act_rem_gone' : 'act_rem_there')),
+          _buttons(<Widget>[
+            close,
+            FilledButton(
+              onPressed: () {
+                final NavigatorState nav = Navigator.of(context);
+                nav.pop();
+                unawaited(nav.push<void>(MaterialPageRoute<void>(builder: (BuildContext c) => const ReminderEditor())));
+              },
+              child: Text(context.tr('rem_add')),
+            ),
+          ]),
+        ],
+      );
+    } else if (a == null) {
       ask = Column(children: <Widget>[_note(context.tr('act_ring_gone')), _buttons(<Widget>[close])]);
     } else if (a.on) {
       ask = Column(children: <Widget>[_note(context.tr('act_ring_on_already')), _buttons(<Widget>[close])]);

@@ -23,6 +23,8 @@ void showToast(
   BuildContext context,
   String message, {
   bool queueLink = false,
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
   if (!context.mounted) return;
   final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
@@ -70,8 +72,14 @@ void showToast(
             .clamp(16.0, 4000.0)
             .toDouble(),
       ),
-      duration: Duration(milliseconds: navigator == null ? 1800 : 3500),
-      action: navigator == null
+      duration: Duration(milliseconds: (navigator == null && onAction == null) ? 1800 : 4500),
+      action: onAction != null
+          ? SnackBarAction(
+              label: actionLabel ?? '',
+              textColor: AppColors.pink,
+              onPressed: onAction,
+            )
+          : navigator == null
           ? null
           : SnackBarAction(
               label: linkLabel,

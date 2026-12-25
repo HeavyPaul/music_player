@@ -84,5 +84,5 @@ Future<void> _mergeVideosInBackground(List<int> ids, String name, String running
   } finally {
     BgJobs.instance.finish(job);
   }
-  bgToast(trNow(ok ? 'vmerge_saved' : 'vmerge_failed'));
+  bgToast(trNow(ok ? 'vmerge_saved' : 'vmerge_failed'), go: ok ? 'videos' : null);
 }

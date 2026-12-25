@@ -307,7 +307,7 @@ class _CalendarTabState extends State<CalendarTab> {
                   },
                 ),
               ),
-            for (final NoteItem n in dayNotes) NoteCard(key: ValueKey<int>(n.id), note: n),
+            for (final NoteItem n in dayNotes) NoteCard(key: ValueKey<int>(n.id), note: n, showGroup: false),
             const SizedBox(height: 4),
             Row(
               children: <Widget>[
