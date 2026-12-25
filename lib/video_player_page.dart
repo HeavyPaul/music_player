@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -50,6 +51,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _index = widget.index;
+    final ui.Size phone = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
+    _enteredPortrait = phone.height >= phone.width;
     // 看影片時先把音樂暫停。
     unawaited(app.player.pause());
     unawaited(videos.keepScreenOn(true));
@@ -84,8 +87,21 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     }
   }
 
+  /// 進來之前手機是直的還是橫的（退出時要回到這個方向）。
+  bool _enteredPortrait = true;
+
   Future<void> _resetOrientation() async {
     try {
+      // 先鎖回進來時的方向，等它轉好再放開，不然會卡在橫的。
+      await SystemChrome.setPreferredOrientations(
+        _enteredPortrait
+            ? <DeviceOrientation>[DeviceOrientation.portraitUp]
+            : <DeviceOrientation>[
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 700));
       await SystemChrome.setPreferredOrientations(<DeviceOrientation>[]);
     } catch (_) {
       try {
@@ -163,6 +179,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       await c.dispose();
       return;
     }
+    // 橫的影片自動把畫面翻成橫的，直的影片翻回直的（右上角的按鈕還是可以手動轉）。
+    final bool wide = c.value.aspectRatio > 1.0;
+    if (wide != _landscape) await _setLandscape(wide);
+    if (!mounted || token != _openToken) return;
     setState(() {
       _c = c;
     });
@@ -275,7 +295,13 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
   }
 
   Future<void> _toggleRotate() async {
-    _landscape = !_landscape;
+    await _setLandscape(!_landscape);
+    if (mounted) setState(() {});
+    _scheduleHide();
+  }
+
+  Future<void> _setLandscape(bool land) async {
+    _landscape = land;
     try {
       await SystemChrome.setPreferredOrientations(
         _landscape
@@ -288,8 +314,6 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     } catch (_) {
       // 轉不了就算了。
     }
-    if (mounted) setState(() {});
-    _scheduleHide();
   }
 
   String _speedLabel(double s) {
