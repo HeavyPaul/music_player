@@ -82,6 +82,17 @@ class MiniPlayer extends StatelessWidget {
     );
   }
 
+  Widget _miniBtn(IconData icon, String tip, VoidCallback onTap) {
+    return IconButton(
+      tooltip: tip,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 34, height: 40),
+      icon: Icon(icon, color: AppColors.textMid, size: 22),
+      onPressed: onTap,
+    );
+  }
+
   Widget _card(BuildContext context, SongModel song) {
     final BorderRadius br = BorderRadius.circular(24);
     return DecoratedBox(
@@ -140,47 +151,24 @@ class MiniPlayer extends StatelessWidget {
                         ],
                       ),
                     ),
-                    // 找得到歌詞才顯示歌詞按鈕；找不到就不放。
+                    // 找得到歌詞才顯示歌詞按鈕；找不到就不放。按鈕做小一點，歌名才看得到。
                     ListenableBuilder(
                       listenable: lyricsCtl,
                       builder: (BuildContext c, Widget? w) {
                         if (!lyricsCtl.hasLyrics || lyricsCtl.songId != song.id) {
                           return const SizedBox.shrink();
                         }
-                        return IconButton(
-                          tooltip: c.tr('chip_lyrics'),
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(
-                            Icons.lyrics_outlined,
-                            color: AppColors.textMid,
-                            size: 24,
-                          ),
-                          onPressed: () => openPlayer(c, lyrics: true),
+                        return _miniBtn(
+                          Icons.lyrics_outlined,
+                          c.tr('chip_lyrics'),
+                          () => openPlayer(c, lyrics: true),
                         );
                       },
                     ),
-                    IconButton(
-                      tooltip: context.tr('mini_next'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.skip_next_rounded,
-                        color: AppColors.textMid,
-                        size: 26,
-                      ),
-                      onPressed: app.next,
-                    ),
-                    IconButton(
-                      tooltip: context.tr('queue_title'),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.queue_music_rounded,
-                        color: AppColors.textMid,
-                        size: 24,
-                      ),
-                      onPressed: () => openQueue(context),
-                    ),
-                    FavButton(song: song, size: 24),
-                    const PlayPauseButton(size: 42),
+                    _miniBtn(Icons.skip_previous_rounded, context.tr('mini_prev'), app.previous),
+                    _miniBtn(Icons.skip_next_rounded, context.tr('mini_next'), app.next),
+                    FavButton(song: song, size: 22),
+                    const PlayPauseButton(size: 40),
                     const SizedBox(width: 4),
                   ],
                 ),

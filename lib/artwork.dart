@@ -1,11 +1,13 @@
 // 這個檔案管「封面圖」：向系統要封面、記在記憶體裡（捲動清單時才不會一直閃）、
 // 沒有封面時畫一個漸層底色。
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'controller.dart';
 import 'theme.dart';
 import 'wave_art.dart';
 
@@ -140,8 +142,20 @@ class _CoverArtState extends State<CoverArt> {
     final BorderRadius br =
         BorderRadius.circular(widget.circle ? size / 2 : widget.radius);
     final Uint8List? bytes = _bytes;
+    final String? own = widget.type == ArtworkType.AUDIO ? app.coverPathOf(widget.id) : null;
     Widget content;
-    if (bytes == null) {
+    if (own != null) {
+      final double dpr = MediaQuery.of(context).devicePixelRatio;
+      content = Image.file(
+        File(own),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        cacheWidth: (size * dpr).round(),
+        errorBuilder: (BuildContext c, Object e, StackTrace? st) => _placeholder(size),
+      );
+    } else if (bytes == null) {
       content = _placeholder(size);
     } else {
       final double dpr = MediaQuery.of(context).devicePixelRatio;

@@ -16,6 +16,7 @@ import 'native_tools.dart';
 import 'queue_page.dart';
 import 'segment_ui.dart';
 import 'ringtone_ui.dart';
+import 'song_edit_ui.dart';
 import 'theme.dart';
 
 void showToast(
@@ -30,27 +31,48 @@ void showToast(
   final NavigatorState? navigator =
       queueLink ? Navigator.maybeOf(context) : null;
   final String linkLabel = context.tr('queue_title');
-  // 首頁最下面多了一列「音樂／影片」切換，提示要再往上移一點，才不會蓋住迷你播放器。
-  final bool onHome =
-      (kVideoEnabled || kNativeEnabled) && (ModalRoute.of(context)?.isFirst ?? false);
-  final double nav =
-      onHome ? 52.0 + MediaQuery.of(context).padding.bottom : 0.0;
   messenger.hideCurrentSnackBar();
+  // 提示放在畫面上方（不會蓋住下面的按鈕），小小一條、半透明深色。
+  final MediaQueryData mq = MediaQuery.of(context);
   messenger.showSnackBar(
     SnackBar(
-      content: Text(message),
-      behavior: SnackBarBehavior.floating,
-      margin: EdgeInsets.fromLTRB(
-        16.0,
-        0.0,
-        16.0,
-        nav + (app.current == null ? 16.0 : 104.0),
+      content: Align(
+        alignment: Alignment.topCenter,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: const Color(0xE61E2140),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.line),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4)),
+            ],
+          ),
+          child: Text(
+            message,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: AppColors.textHi, fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+        ),
       ),
-      duration: Duration(seconds: navigator == null ? 2 : 4),
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      padding: EdgeInsets.zero,
+      margin: EdgeInsets.fromLTRB(
+        28.0,
+        0.0,
+        28.0,
+        (mq.size.height - mq.padding.top - 84.0).clamp(16.0, 4000.0).toDouble(),
+      ),
+      duration: Duration(milliseconds: navigator == null ? 1800 : 3500),
       action: navigator == null
           ? null
           : SnackBarAction(
               label: linkLabel,
+              textColor: AppColors.pink,
               onPressed: () {
                 navigator.push<void>(
                   MaterialPageRoute<void>(
@@ -598,18 +620,10 @@ Future<void> showSongMenu(
           if (!net)
             MenuRow(
               icon: Icons.edit_outlined,
-            label: sheetContext.tr('rename'),
-            onTap: () async {
+            label: sheetContext.tr('edit_info_title'),
+            onTap: () {
               Navigator.of(sheetContext).pop();
-              final String? name = await askText(
-                context,
-                title: context.tr('rename'),
-                initial: song.title,
-                hint: context.tr('name_hint'),
-                okLabel: context.tr('save'),
-                maxLength: 80,
-              );
-              if (name != null) await app.renameSong(song, name);
+              unawaited(showEditSong(context, song));
             },
           ),
           if (!net)

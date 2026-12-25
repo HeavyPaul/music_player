@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import 'package:on_audio_query/on_audio_query.dart';
+import 'alarm.dart';
 import 'alarm_ui.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -100,24 +100,14 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
     super.dispose();
   }
 
-  /// 選好的倒數歌曲（歌庫裡找得到才算；找不到就用內建聲音）。
-  SongModel? _chosen() {
-    final int id = settings.countdownSong;
-    if (id <= 0) return null;
-    for (final SongModel s in app.songs) {
-      if (s.id == id) return s;
-    }
-    return null;
-  }
-
   Future<void> _pickSound() async {
-    final int? id = await pickOneSong(context);
-    if (id != null) await settings.setCountdownSong(id);
+    final String? v = await pickAlarmSource(context);
+    if (v != null) await settings.setCountdownSource(v);
     if (mounted) setState(() {});
   }
 
   Widget _soundRow(BuildContext context) {
-    final SongModel? s = _chosen();
+    final String src = settings.countdownSource;
     return Material(
       color: AppColors.glass,
       borderRadius: BorderRadius.circular(16),
@@ -140,7 +130,7 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      s == null ? context.tr('cd_sound_default') : s.title,
+                      src.isEmpty ? context.tr('cd_sound_default') : alarms.sourceLabel(context, src),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -152,12 +142,12 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
                   ],
                 ),
               ),
-              if (s != null)
+              if (src.isNotEmpty)
                 IconButton(
                   tooltip: context.tr('cd_sound_default'),
                   icon: const Icon(Icons.close_rounded, color: AppColors.textLow),
                   onPressed: () async {
-                    await settings.setCountdownSong(0);
+                    await settings.setCountdownSource('');
                     if (mounted) setState(() {});
                   },
                 )
@@ -184,7 +174,7 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
         seconds,
         trNow('cd_note_title'),
         trNow('cd_time_up'),
-        songId: _chosen()?.id ?? 0,
+        source: settings.countdownSource,
       );
       if (!ok && mounted) showToast(context, context.tr('cd_failed'));
     } finally {

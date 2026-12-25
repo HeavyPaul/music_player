@@ -1,8 +1,10 @@
 // 這個檔案管「設定」頁：語言、自動找歌詞、重新掃描、關於。
 
 import 'package:flutter/material.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 
 import 'about_page.dart';
+import 'alarm_ui.dart';
 import 'account.dart';
 import 'backup_ui.dart';
 import 'config.dart';
@@ -13,6 +15,7 @@ import 'eq_ui.dart';
 import 'fx_ui.dart';
 import 'i18n.dart';
 import 'playback_fx.dart';
+import 'ringtone_ui.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -331,6 +334,22 @@ class SettingsPage extends StatelessWidget {
                             showToast(context, context.tr('settings_rescanning'));
                           },
                         ),
+                        if (kNativeEnabled)
+                          _tile(
+                            icon: Icons.ring_volume_rounded,
+                            title: context.tr('set_ringtone'),
+                            subtitle: context.tr('set_ringtone_sub'),
+                            onTap: () async {
+                              final int? id = await pickOneSong(context);
+                              if (id == null || !context.mounted) return;
+                              for (final SongModel s in app.songs) {
+                                if (s.id == id) {
+                                  await ringtoneFlow(context, songId: s.id, title: s.title);
+                                  return;
+                                }
+                              }
+                            },
+                          ),
                         if (kNativeEnabled && kVideoEnabled)
                           _tile(
                             icon: Icons.videocam_rounded,

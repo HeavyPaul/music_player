@@ -302,6 +302,18 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     return m;
   }
 
+  /// 倒數用：把選的聲音來源（''＝內建、'sys'、'tune:…'、歌、歌單、片段）變成原生要的 tune 和 songs。
+  Map<String, Object?> nativeSoundOf(String source) {
+    if (source.isEmpty) return <String, Object?>{'tune': null, 'songs': <Object>[]};
+    final AlarmItem a = AlarmItem(id: kTimerAlarmId, hour: 0, minute: 0, source: source);
+    final Map<String, Object?> m = _nativeOf(a);
+    final Object? songs = m['songs'];
+    return <String, Object?>{
+      'tune': a.tune,
+      'songs': songs is List ? List<Object>.from(songs.cast<Object>()) : <Object>[],
+    };
+  }
+
   /// 放自己音樂的鬧鐘用到的歌曲編號（給原生）。歌庫載入完、或最愛／歌單改變時要重新交給原生。
   String _signature() {
     final StringBuffer b = StringBuffer();

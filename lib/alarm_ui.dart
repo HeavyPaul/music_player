@@ -448,41 +448,15 @@ class _AlarmPageState extends State<AlarmPage> {
 // 新增／修改一個鬧鐘
 // =====================================================================
 
-class _AlarmEditor extends StatefulWidget {
-  const _AlarmEditor({required this.draft, required this.isNew});
-
-  final AlarmItem draft;
-  final bool isNew;
-
-  @override
-  State<_AlarmEditor> createState() => _AlarmEditorState();
-}
-
-class _AlarmEditorState extends State<_AlarmEditor> {
-  AlarmItem get a => widget.draft;
-
-  Future<void> _pickTime() async {
-    final TimeOfDay? t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: a.hour, minute: a.minute),
-    );
-    if (t != null) {
-      setState(() {
-        a.hour = t.hour;
-        a.minute = t.minute;
-      });
-    }
-  }
-
-  Future<void> _pickSource() async {
+/// 選聲音來源（內建音樂、手機鬧鈴、歌、歌單、片段）。回傳來源字串；沒選就是 null。鬧鐘和倒數都用這個。
+Future<String?> pickAlarmSource(BuildContext context) async {
     final String? v = await showAppSheet<String>(
       context,
       (BuildContext c) => const _SourceSheet(),
     );
-    if (v == null || !mounted) return;
+    if (v == null || !context.mounted) return null;
     if (v == 'sys' || v.startsWith('tune:')) {
-      setState(() => a.source = v);
-      return;
+      return v;
     }
     if (v == 'clip:pick') {
       final String? clip = await showAppSheet<String>(
@@ -538,8 +512,7 @@ class _AlarmEditorState extends State<_AlarmEditor> {
         ),
       );
       unawaited(_preview.stop());
-      if (clip != null && mounted) setState(() => a.source = clip);
-      return;
+      return clip;
     }
     // 點到「全部歌曲／我的最愛／歌單」：打開裡面的歌，可以選單獨一首，或整份歌單。
     final bool one = v == 'song:pick';
@@ -550,7 +523,38 @@ class _AlarmEditorState extends State<_AlarmEditor> {
       context,
       (BuildContext c) => _SongPickSheet(songs: songs, whole: one ? null : v),
     );
-    if (picked != null) setState(() => a.source = picked);
+    return picked;
+}
+
+class _AlarmEditor extends StatefulWidget {
+  const _AlarmEditor({required this.draft, required this.isNew});
+
+  final AlarmItem draft;
+  final bool isNew;
+
+  @override
+  State<_AlarmEditor> createState() => _AlarmEditorState();
+}
+
+class _AlarmEditorState extends State<_AlarmEditor> {
+  AlarmItem get a => widget.draft;
+
+  Future<void> _pickTime() async {
+    final TimeOfDay? t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: a.hour, minute: a.minute),
+    );
+    if (t != null) {
+      setState(() {
+        a.hour = t.hour;
+        a.minute = t.minute;
+      });
+    }
+  }
+
+  Future<void> _pickSource() async {
+    final String? v = await pickAlarmSource(context);
+    if (v != null && mounted) setState(() => a.source = v);
   }
 
   @override

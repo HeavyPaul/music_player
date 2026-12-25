@@ -5,16 +5,19 @@
 // 取消訂閱只能在 Google Play 做：這裡的按鈕會直接打開 Google Play 的訂閱管理頁。
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import 'account.dart';
+import 'cat_art.dart';
 import 'backup_ui.dart';
 import 'billing.dart';
 import 'config.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'vip_ui.dart';
@@ -61,7 +64,7 @@ class AccountAvatar extends StatelessWidget {
           ? const BoxDecoration(color: AppColors.surface)
           : const BoxDecoration(gradient: AppColors.accent),
       child: ini.isEmpty
-          ? Icon(Icons.person_rounded, color: AppColors.textMid, size: d * 0.62)
+          ? CatAvatar(size: d)
           : Text(
               ini,
               style: TextStyle(
@@ -74,6 +77,17 @@ class AccountAvatar extends StatelessWidget {
   }
 
   Widget _face(double d) {
+    // 自己選的頭像最優先，其次是 Google 的照片，再來是預設的貓咪。
+    final String own = settings.avatarPath;
+    if (own.isNotEmpty && File(own).existsSync()) {
+      return Image.file(
+        File(own),
+        width: d,
+        height: d,
+        fit: BoxFit.cover,
+        errorBuilder: (BuildContext c, Object e, StackTrace? st) => _fallback(d),
+      );
+    }
     final String url = account.photoUrl;
     if (url.isEmpty) return _fallback(d);
     return Image.network(
@@ -88,7 +102,7 @@ class AccountAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[account, vip]),
+      listenable: Listenable.merge(<Listenable>[account, vip, settings]),
       builder: (BuildContext c, Widget? child) {
         final bool isVip = vip.unlocked;
         const double ring = 2.5;
@@ -207,6 +221,37 @@ class AccountPage extends StatelessWidget {
     );
   }
 
+  /// 換頭像：從手機選一張圖，或換回預設的貓咪。
+  Future<void> _changeAvatar(BuildContext context) async {
+    final String? v = await showAppSheet<String>(
+      context,
+      (BuildContext c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.image_rounded, color: AppColors.textHi),
+              title: Text(c.tr('avatar_pick'), style: const TextStyle(color: AppColors.textHi)),
+              onTap: () => Navigator.of(c).pop('pick'),
+            ),
+            if (settings.avatarPath.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.pets_rounded, color: AppColors.textHi),
+                title: Text(c.tr('avatar_cat'), style: const TextStyle(color: AppColors.textHi)),
+                onTap: () => Navigator.of(c).pop('cat'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (v == 'pick') {
+      final String path = await nativeTools.pickImage();
+      if (path.isNotEmpty) await settings.setAvatarPath(path);
+    } else if (v == 'cat') {
+      await settings.setAvatarPath('');
+    }
+  }
+
   Future<void> _signIn(BuildContext context) async {
     final SignInResult r = await account.signIn();
     if (!context.mounted) return;
@@ -236,7 +281,14 @@ class AccountPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(22, 10, 22, 4),
           child: Column(
             children: <Widget>[
-              const AccountAvatar(size: 88),
+              GestureDetector(
+                onTap: () => unawaited(_changeAvatar(context)),
+                child: const AccountAvatar(size: 88),
+              ),
+              TextButton(
+                onPressed: () => unawaited(_changeAvatar(context)),
+                child: Text(context.tr('avatar_change')),
+              ),
               const SizedBox(height: 14),
               Text(
                 shown,

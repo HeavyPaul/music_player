@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The default cover and avatar: an original grey cat listening to music with pink headphones. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path android:fillColor="#FF8A62E8" android:pathData="M0,0h100v100h-100z" />
+    <path android:fillColor="#FF9096AD" android:pathData="M24,44 L28,12 L47,30 Z" />
+    <path android:fillColor="#FF9096AD" android:pathData="M76,44 L72,12 L53,30 Z" />
+    <path android:fillColor="#D9F472B6" android:pathData="M29,38 L31,20 L41,31 Z" />
+    <path android:fillColor="#D9F472B6" android:pathData="M71,38 L69,20 L59,31 Z" />
+    <path android:fillColor="#FF9096AD" android:pathData="M20,57 a30,27 0 1,0 60,0 a30,27 0 1,0 -60,0 Z" />
+    <path android:strokeColor="#FFF472B6" android:strokeWidth="6" android:strokeLineCap="round" android:pathData="M15,57 A35,35 0 0 1 85,57" />
+    <path android:fillColor="#FFF472B6" android:pathData="M16,46 h9 a6,6 0 0 1 6,6 v14 a6,6 0 0 1 -6,6 h-9 a6,6 0 0 1 -6,-6 v-14 a6,6 0 0 1 6,-6 Z" />
+    <path android:fillColor="#FFF472B6" android:pathData="M84,46 h-9 a6,6 0 0 0 -6,6 v14 a6,6 0 0 0 6,6 h9 a6,6 0 0 0 6,-6 v-14 a6,6 0 0 0 -6,-6 Z" />
+    <path android:strokeColor="#FF23264A" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M34,56 Q39,49 44,56" />
+    <path android:strokeColor="#FF23264A" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M56,56 Q61,49 66,56" />
+    <path android:fillColor="#FFF472B6" android:pathData="M46.5,61 L53.5,61 L50,65.5 Z" />
+    <path android:strokeColor="#FF23264A" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M50,65.5 Q46,71 42,67 M50,65.5 Q54,71 58,67" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M80.4,22 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z M86.4,8 h1.8 v14.5 h-1.8 Z" />
+</vector>

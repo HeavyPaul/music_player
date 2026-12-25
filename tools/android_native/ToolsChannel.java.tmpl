@@ -87,6 +87,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private final FlutterEngine engine;
 
     private MethodChannel channel;
+    private static volatile MethodChannel liveChannel;
     private Context appContext;
     private Activity activity;
     private ActivityPluginBinding binding;
@@ -117,6 +118,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     public void onAttachedToEngine(FlutterPluginBinding b) {
         appContext = b.getApplicationContext();
         channel = new MethodChannel(b.getBinaryMessenger(), CHANNEL);
+        liveChannel = channel;
         channel.setMethodCallHandler(this);
     }
 
@@ -126,6 +128,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             channel.setMethodCallHandler(null);
         }
         channel = null;
+        liveChannel = null;
         finishPending("cancel");
         recPlayStop();
         previewStop();
@@ -164,6 +167,24 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         } catch (Throwable ignored) {
             // no intent, nothing to note
         }
+    }
+
+    /** A widget button the media session cannot do (shuffle, repeat, favourite): tell the app, if it is running. */
+    static void widgetCommand(final String name) {
+        final MethodChannel ch = liveChannel;
+        if (ch == null) {
+            return;
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ch.invokeMethod("widgetCommand", name);
+                } catch (Throwable t) {
+                    // the app is going away: nothing to do
+                }
+            }
+        });
     }
 
     private static volatile boolean openAlarmsWanted = false;
@@ -244,9 +265,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Integer tsecs = call.argument("seconds");
                 String ttitle = call.argument("title");
                 String ttext = call.argument("text");
-                Number tsong = call.argument("songId");
+                String ttune = call.argument("tune");
+                List<?> tsongs = call.argument("songs");
                 result.success(Long.valueOf(timerStart(tsecs == null ? 0 : tsecs.intValue(), ttitle, ttext,
-                        tsong == null ? 0L : tsong.longValue())));
+                        ttune, tsongs)));
             } else if ("timerCancel".equals(method)) {
                 timerCancel();
                 result.success(Boolean.TRUE);
@@ -375,12 +397,22 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     Boolean wp = call.argument("playing");
                     String wit = call.argument("idleTitle");
                     String wix = call.argument("idleText");
+                    Boolean wsh = call.argument("shuffle");
+                    Number wrp = call.argument("repeat");
+                    Boolean wfv = call.argument("fav");
+                    Number wid = call.argument("songId");
+                    String wcp = call.argument("coverPath");
                     appContext.getSharedPreferences(SoundlightWidget.PREFS, Context.MODE_PRIVATE).edit()
                             .putString("title", wt == null ? "" : wt)
                             .putString("artist", wa == null ? "" : wa)
                             .putBoolean("playing", wp != null && wp.booleanValue())
                             .putString("idle_title", wit == null ? "Soundlight" : wit)
                             .putString("idle_text", wix == null ? "" : wix)
+                            .putBoolean("shuffle", wsh != null && wsh.booleanValue())
+                            .putInt("repeat", wrp == null ? 0 : wrp.intValue())
+                            .putBoolean("fav", wfv != null && wfv.booleanValue())
+                            .putLong("song_id", wid == null ? 0L : wid.longValue())
+                            .putString("cover_path", wcp == null ? "" : wcp)
                             .apply();
                     SoundlightWidget.refresh(appContext);
                 }
@@ -820,24 +852,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         it.gradual = !Boolean.FALSE.equals(m.get("gradual"));
         Object songs = m.get("songs");
         if (songs instanceof List) {
-            StringBuilder sb = new StringBuilder();
-            for (Object so : (List<?>) songs) {
-                if (so instanceof Number) {
-                    if (sb.length() > 0) {
-                        sb.append(',');
-                    }
-                    sb.append(((Number) so).longValue());
-                } else if (so instanceof String) {
-                    String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
-                    if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")) {
-                        if (sb.length() > 0) {
-                            sb.append(',');
-                        }
-                        sb.append(cn);
-                    }
-                }
-            }
-            it.songs = sb.toString();
+            it.songs = songsText((List<?>) songs);
         } else if (old != null) {
             // the app could not list the songs yet (library still loading): keep what we had
             for (AlarmReceiver.Item prev : old) {
@@ -967,6 +982,28 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    /** Turns the "songs" list from the app (song ids, or c_<song>_<from>_<to> clip references) into the stored text. */
+    private static String songsText(List<?> songs) {
+        StringBuilder sb = new StringBuilder();
+        for (Object so : songs) {
+            if (so instanceof Number) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(((Number) so).longValue());
+            } else if (so instanceof String) {
+                String cn = ((String) so).replaceAll("[^0-9A-Za-z_.]", "");
+                if ((cn.startsWith("clip_") && cn.endsWith(".m4a")) || cn.matches("c_[0-9]+_[0-9]+_[0-9]+")) {
+                    if (sb.length() > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(cn);
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     /**
      * Starts the countdown: when the time is up it rings through the real alarm path (AlarmManager, receiver, service), so it
      * works with the phone locked and the app closed. A built-in tune at full volume at once (the phone's own alarm sound
@@ -974,7 +1011,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
      * of 1 to 4 seconds is rung by the app itself at the right moment, and the system alarm stays as its back-up.
      * Returns the moment it will ring (ms since 1970), or 0 when it could not be set.
      */
-    private long timerStart(int seconds, String title, String text, long songId) {
+    private long timerStart(int seconds, String title, String text, String tune, List<?> songs) {
         if (appContext == null || seconds < 1 || seconds > 24 * 3600) {
             return 0L;
         }
@@ -985,9 +1022,14 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             it.days = 0;
             it.on = true;
             it.gradual = false;
-            it.tune = "soundlight_bright";
-            // a song the user picked for the countdown (if it cannot play, the built-in tune above takes over)
-            it.songs = songId > 0L ? String.valueOf(songId) : "";
+            // what the user picked for the countdown: a built-in tune, or songs (if they cannot play, the tune takes over);
+            // nothing picked = the bright built-in tune; the phone's own alarm sound = an empty tune and no songs
+            it.songs = songs == null ? "" : songsText(songs);
+            if (tune == null) {
+                it.tune = "soundlight_bright";
+            } else {
+                it.tune = tune.replaceAll("[^a-z0-9_]", "");
+            }
             SharedPreferences sp = alarmPrefs();
             AlarmReceiver.putTimer(sp, it);
             long when = System.currentTimeMillis() + seconds * 1000L;

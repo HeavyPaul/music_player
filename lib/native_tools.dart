@@ -298,12 +298,24 @@ class NativeTools {
   }
 
   /// 倒數計時：[seconds] 秒後由原生鬧鐘響（手機鎖著、App 關掉也會響）。回傳「幾點響」（毫秒），排不出來回傳 0。
-  Future<int> timerStart(int seconds, String title, String text, {int songId = 0}) async {
+  Future<int> timerStart(
+    int seconds,
+    String title,
+    String text, {
+    String? tune,
+    List<Object> songs = const <Object>[],
+  }) async {
     if (!kNativeEnabled) return 0;
     try {
       final Object? raw = await _channel.invokeMethod<Object?>(
         'timerStart',
-        <String, Object?>{'seconds': seconds, 'title': title, 'text': text, 'songId': songId},
+        <String, Object?>{
+          'seconds': seconds,
+          'title': title,
+          'text': text,
+          'tune': tune,
+          'songs': songs,
+        },
       );
       return raw is num ? raw.toInt() : 0;
     } catch (_) {
@@ -750,12 +762,28 @@ class NativeTools {
   }
 
   /// 告訴桌面小工具現在在播什麼。[title] 空白代表沒有在播。
+  /// 桌面小工具上的「隨機／重複／愛心」按鈕：原生那邊只能通知 App，這裡接到之後交給 [onCommand]。
+  void listenWidgetCommands(void Function(String name) onCommand) {
+    if (!kNativeEnabled) return;
+    _channel.setMethodCallHandler((MethodCall call) async {
+      if (call.method == 'widgetCommand' && call.arguments is String) {
+        onCommand(call.arguments as String);
+      }
+      return null;
+    });
+  }
+
   Future<void> widgetUpdate({
     required String title,
     required String artist,
     required bool playing,
     required String idleTitle,
     required String idleText,
+    bool shuffle = false,
+    int repeat = 0,
+    bool fav = false,
+    int songId = 0,
+    String coverPath = '',
   }) async {
     if (!kNativeEnabled) return;
     try {
@@ -765,6 +793,11 @@ class NativeTools {
         'playing': playing,
         'idleTitle': idleTitle,
         'idleText': idleText,
+        'shuffle': shuffle,
+        'repeat': repeat,
+        'fav': fav,
+        'songId': songId,
+        'coverPath': coverPath,
       });
     } catch (_) {
       // 小工具更新不了就算了，不影響播放。

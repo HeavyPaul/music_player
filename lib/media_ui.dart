@@ -183,14 +183,17 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
     return bytes;
   }
 
-  Future<void> _open(_Photo p) async {
-    bool ok = false;
-    try {
-      ok = (await _ch.invokeMethod<bool>('viewPhoto', <String, dynamic>{'id': p.id})) ?? false;
-    } catch (_) {
-      ok = false;
-    }
-    if (!ok && mounted) showToast(context, context.tr('video_rec_failed'));
+  /// 點照片：在 App 裡直接開大圖（左右滑看下一張），不再問要用哪個 App 開。
+  void _open(_Photo p) {
+    final int at = _items.indexOf(p);
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (BuildContext c) => _PhotoViewer(
+          ids: <int>[for (final _Photo e in _items) e.id],
+          index: at < 0 ? 0 : at,
+        ),
+      ),
+    );
   }
 
   Widget _grid(BuildContext context) {
@@ -205,7 +208,7 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
       itemBuilder: (BuildContext c, int i) {
         final _Photo p = _items[i];
         return GestureDetector(
-          onTap: () => unawaited(_open(p)),
+          onTap: () => _open(p),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: FutureBuilder<Uint8List?>(
@@ -257,6 +260,94 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
           ),
         ),
       ],
+    );
+  }
+}
+
+
+/// 全螢幕看照片：左右滑換下一張，兩指放大，右上角可以用別的 App 開。
+class _PhotoViewer extends StatefulWidget {
+  const _PhotoViewer({required this.ids, required this.index});
+
+  final List<int> ids;
+  final int index;
+
+  @override
+  State<_PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<_PhotoViewer> {
+  static const MethodChannel _ch = MethodChannel('soundlight/media');
+  late final PageController _pc = PageController(initialPage: widget.index);
+  late int _at = widget.index;
+  final Map<int, Future<Uint8List?>> _full = <int, Future<Uint8List?>>{};
+
+  @override
+  void dispose() {
+    _pc.dispose();
+    super.dispose();
+  }
+
+  Future<Uint8List?> _bytes(int id) {
+    return _full.putIfAbsent(id, () async {
+      try {
+        return await _ch.invokeMethod<Uint8List>('photoThumb', <String, dynamic>{'id': id, 'w': 2048});
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  Future<void> _external() async {
+    bool ok = false;
+    try {
+      ok = (await _ch.invokeMethod<bool>('viewPhoto', <String, dynamic>{'id': widget.ids[_at]})) ?? false;
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && mounted) showToast(context, context.tr('video_rec_failed'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('${_at + 1} / ${widget.ids.length}', style: const TextStyle(fontSize: 16)),
+        actions: <Widget>[
+          IconButton(
+            tooltip: context.tr('photo_open_other'),
+            icon: const Icon(Icons.open_in_new_rounded),
+            onPressed: () => unawaited(_external()),
+          ),
+        ],
+      ),
+      body: PageView.builder(
+        controller: _pc,
+        itemCount: widget.ids.length,
+        onPageChanged: (int i) => setState(() => _at = i),
+        itemBuilder: (BuildContext c, int i) {
+          return FutureBuilder<Uint8List?>(
+            future: _bytes(widget.ids[i]),
+            builder: (BuildContext c2, AsyncSnapshot<Uint8List?> snap) {
+              final Uint8List? b = snap.data;
+              if (snap.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator(color: AppColors.pink));
+              }
+              if (b == null) {
+                return const Center(child: Icon(Icons.broken_image_rounded, color: Colors.white54, size: 48));
+              }
+              return InteractiveViewer(
+                minScale: 1,
+                maxScale: 5,
+                child: Center(child: Image.memory(b, fit: BoxFit.contain, gaplessPlayback: true)),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

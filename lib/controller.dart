@@ -237,6 +237,13 @@ class AppController extends ChangeNotifier {
   /// 使用者自己改的歌名（只改 App 裡顯示的，不動手機裡的檔案）。
   final Map<int, String> _titles = <int, String>{};
 
+  /// 自己改的歌手名、自己選的封面圖（只存在 App 裡，不會改到手機裡的歌曲檔案）。
+  final Map<int, String> _artists = <int, String>{};
+  final Map<int, String> _covers = <int, String>{};
+
+  /// 這首歌自己選的封面圖檔路徑；沒選過就是 null。
+  String? coverPathOf(int id) => _covers[id];
+
   /// 看過的所有歌（不會清掉），讓佇列裡的歌隨時都找得到資料。
   final Map<int, SongModel> _known = <int, SongModel>{};
 
@@ -315,6 +322,24 @@ class AppController extends ChangeNotifier {
         }
       } catch (_) {
         // 壞掉就當作沒改過。
+      }
+
+      for (final List<Object> spec in <List<Object>>[
+        <Object>['song_artists', _artists],
+        <Object>['song_covers', _covers],
+      ]) {
+        try {
+          final Object? t = jsonDecode(p.getString(spec[0] as String) ?? '{}');
+          final Map<int, String> into = spec[1] as Map<int, String>;
+          if (t is Map) {
+            t.forEach((Object? k, Object? v) {
+              final int? id = int.tryParse('$k');
+              if (id != null && v is String && v.trim().isNotEmpty) into[id] = v;
+            });
+          }
+        } catch (_) {
+          // 壞掉就當作沒改過。
+        }
       }
 
       final List<String> fav = p.getStringList('fav') ?? <String>[];
@@ -734,9 +759,11 @@ class AppController extends ChangeNotifier {
 
   SongModel _withTitle(SongModel s) {
     final String? t = _titles[s.id];
-    if (t == null) return s;
+    final String? ar = _artists[s.id];
+    if (t == null && ar == null) return s;
     final Map<dynamic, dynamic> m = Map<dynamic, dynamic>.of(s.getMap);
-    m['title'] = t;
+    if (t != null) m['title'] = t;
+    if (ar != null) m['artist'] = ar;
     return SongModel(m);
   }
 
@@ -764,6 +791,53 @@ class AppController extends ChangeNotifier {
       // 存不到就算了。
     }
     if (t.isEmpty) await loadLibrary(silent: true);
+  }
+
+  /// 編輯歌曲資訊：歌名、歌手、封面。空白的歌名／歌手＝還原成原本的；[cover] 是圖檔路徑，空字串＝拿掉自己選的封面，null＝不改。
+  Future<void> editSong(SongModel s, {String? title, String? artist, String? cover}) async {
+    bool restore = false;
+    if (title != null) {
+      if (title.trim().isEmpty) {
+        if (_titles.remove(s.id) != null) restore = true;
+      } else {
+        _titles[s.id] = title.trim();
+      }
+    }
+    if (artist != null) {
+      if (artist.trim().isEmpty) {
+        if (_artists.remove(s.id) != null) restore = true;
+      } else {
+        _artists[s.id] = artist.trim();
+      }
+    }
+    if (cover != null) {
+      if (cover.isEmpty) {
+        _covers.remove(s.id);
+      } else {
+        _covers[s.id] = cover;
+      }
+    }
+    final SongModel n = _withTitle(s);
+    if (!restore) {
+      songs = songs.map((SongModel e) => e.id == s.id ? n : e).toList();
+      _byId[s.id] = n;
+      _known[s.id] = n;
+      if (current?.id == s.id) current = n;
+      _rebuildDerived();
+    }
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      Map<String, String> enc(Map<int, String> m) =>
+          m.map((int k, String v) => MapEntry<String, String>('$k', v));
+      await p.setString('song_titles', jsonEncode(enc(_titles)));
+      await p.setString('song_artists', jsonEncode(enc(_artists)));
+      await p.setString('song_covers', jsonEncode(enc(_covers)));
+    } catch (_) {
+      // 存不到就算了。
+    }
+    // 還原成原本的名字要重新讀歌庫才會變回來。
+    if (restore) await loadLibrary(silent: true);
   }
 
   void setSort(SongSort mode) {
