@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'entitlements.dart';
 import 'fx_logic.dart';
+import 'i18n.dart';
+import 'native_tools.dart';
 
 /// 整個 App 共用同一份播放小工具。
 final PlaybackFx fx = PlaybackFx();
@@ -152,6 +154,8 @@ class PlaybackFx extends ChangeNotifier {
     }
     _sleepEnd = DateTime.now().add(Duration(minutes: minutes));
     sleepLeftSec.value = minutes * 60;
+    final int endMs = _sleepEnd!.millisecondsSinceEpoch;
+    unawaited(nativeTools.liveNote(0, trNow('fx_sleep'), trNow('live_pause_at', <String, String>{'time': clockText(endMs)}), endMs: endMs));
     _syncTimer();
     notifyListeners();
   }
@@ -160,6 +164,7 @@ class PlaybackFx extends ChangeNotifier {
     if (_sleepEnd == null) return;
     _sleepEnd = null;
     sleepLeftSec.value = 0;
+    unawaited(nativeTools.liveClear(0));
     _syncTimer();
     notifyListeners();
   }
@@ -168,6 +173,7 @@ class PlaybackFx extends ChangeNotifier {
     final AudioPlayer? p = _player;
     _sleepEnd = null;
     sleepLeftSec.value = 0;
+    unawaited(nativeTools.liveClear(0));
     // 暫停完成之前，不要讓別的地方去改音量（不然會有一瞬間突然變大聲）。
     _sleepPausing = true;
     notifyListeners();

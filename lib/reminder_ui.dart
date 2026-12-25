@@ -17,14 +17,17 @@ import 'theme.dart';
 /// 錄音最長幾秒（到了自動停）。
 const int kReminderMaxSec = 60;
 
-Future<void> openReminderEditor(BuildContext context) {
+Future<void> openReminderEditor(BuildContext context, {DateTime? day}) {
   return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => const ReminderEditor()),
+    MaterialPageRoute<void>(builder: (BuildContext c) => ReminderEditor(day: day)),
   );
 }
 
 class ReminderEditor extends StatefulWidget {
-  const ReminderEditor({super.key});
+  const ReminderEditor({super.key, this.day});
+
+  /// 先選好的日期（從行事曆點進來時）。
+  final DateTime? day;
 
   @override
   State<ReminderEditor> createState() => _ReminderEditorState();
@@ -50,7 +53,8 @@ class _ReminderEditorState extends State<ReminderEditor> {
   void initState() {
     super.initState();
     final DateTime n = DateTime.now().add(const Duration(hours: 1));
-    _day = DateTime(n.year, n.month, n.day);
+    final DateTime d0 = widget.day ?? n;
+    _day = DateTime(d0.year, d0.month, d0.day);
     _time = TimeOfDay(hour: n.hour, minute: n.minute);
   }
 

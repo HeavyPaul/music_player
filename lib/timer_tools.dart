@@ -3,9 +3,12 @@
 // 碼錶：只在 App 裡計時，用「現在幾點」相減，所以手機休眠、App 放在背景都不會不準。
 // 畫面上的數字由畫面自己的 Ticker 更新（App 在背景時不會白白耗電），這裡不放計時器。
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'alarm.dart';
+import 'i18n.dart';
 import 'native_tools.dart';
 
 /// 倒數可以選的秒數（按鈕上 60 秒以上用「分」顯示）。
@@ -53,12 +56,20 @@ class CountdownController extends ChangeNotifier {
     if (end <= 0) return false;
     totalSec = seconds < kCountdownMinSec ? kCountdownMinSec : seconds;
     _endMs = end;
+    _note();
     notifyListeners();
     return true;
   }
 
+  /// 通知欄的倒數小卡。
+  void _note() {
+    unawaited(nativeTools.liveNote(1, trNow('alm_tab_countdown'),
+        trNow('live_rings_at', <String, String>{'time': clockText(_endMs)}), endMs: _endMs));
+  }
+
   Future<void> cancel() async {
     await nativeTools.timerCancel();
+    unawaited(nativeTools.liveClear(1));
     _endMs = 0;
     totalSec = 0;
     notifyListeners();
@@ -72,6 +83,7 @@ class CountdownController extends ChangeNotifier {
       if (end == _endMs) return;
       _endMs = end;
       totalSec = st[1];
+      _note();
     } else {
       if (_endMs == 0) return;
       _endMs = 0;
@@ -83,6 +95,7 @@ class CountdownController extends ChangeNotifier {
   /// 畫面每個畫格都會問一次：時間到了就結束倒數（只做一次），並通知 App 去看鬧鐘。
   void checkEnd() {
     if (_endMs > 0 && remainingMs <= 0) {
+      unawaited(nativeTools.liveClear(1));
       _endMs = 0;
       totalSec = 0;
       notifyListeners();
@@ -105,9 +118,22 @@ class StopwatchController extends ChangeNotifier {
 
   int get elapsedMs => _acc + (_since > 0 ? _nowMs() - _since : 0);
 
+  void _note() {
+    final bool on = running;
+    unawaited(nativeTools.liveNote(
+      2,
+      trNow('alm_tab_stopwatch'),
+      trNow(on ? 'live_running' : 'live_paused'),
+      down: false,
+      elapsedMs: elapsedMs,
+      running: on,
+    ));
+  }
+
   void start() {
     if (running) return;
     _since = _nowMs();
+    _note();
     notifyListeners();
   }
 
@@ -115,6 +141,7 @@ class StopwatchController extends ChangeNotifier {
     if (!running) return;
     _acc = elapsedMs;
     _since = 0;
+    _note();
     notifyListeners();
   }
 
@@ -122,6 +149,7 @@ class StopwatchController extends ChangeNotifier {
   void stop() {
     _acc = 0;
     _since = 0;
+    unawaited(nativeTools.liveClear(2));
     notifyListeners();
   }
 }

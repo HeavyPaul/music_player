@@ -404,6 +404,44 @@ class NativeTools {
     return <int>[];
   }
 
+  /// 通知欄的計時小卡（手機自己讓數字一秒一秒跳，App 關掉也會跳）。
+  /// [slot]：0 = 睡眠定時、1 = 倒數、2 = 碼表。[down] = true 是倒數到 [endMs]（幾點，毫秒），時間到通知自己消失；
+  /// false 是從 [elapsedMs] 往上數，[running] = false 就停在那個數字（碼表暫停）。
+  Future<void> liveNote(
+    int slot,
+    String title,
+    String text, {
+    bool down = true,
+    int endMs = 0,
+    int elapsedMs = 0,
+    bool running = true,
+  }) async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('liveNote', <String, Object?>{
+        'slot': slot,
+        'title': title,
+        'text': text,
+        'down': down,
+        'endMs': endMs,
+        'elapsedMs': elapsedMs,
+        'running': running,
+      });
+    } catch (_) {
+      // 通知放不出來不影響計時本身。
+    }
+  }
+
+  /// 把通知欄的計時小卡收掉。
+  Future<void> liveClear(int slot) async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('liveClear', <String, Object?>{'slot': slot});
+    } catch (_) {
+      // 收不掉就算了（倒數類的小卡時間到會自己消失）。
+    }
+  }
+
   /// 貪睡：[minutes] 分鐘後再響一次。
   Future<bool> alarmSnooze(int id, int minutes) async {
     if (!kNativeEnabled) return false;
@@ -923,3 +961,10 @@ class NativeTools {
 }
 
 const NativeTools nativeTools = NativeTools();
+
+/// 毫秒時間 → 「HH:mm」（通知小卡上寫幾點響用）。
+String clockText(int ms) {
+  final DateTime t = DateTime.fromMillisecondsSinceEpoch(ms);
+  String two(int v) => v < 10 ? '0$v' : '$v';
+  return '${two(t.hour)}:${two(t.minute)}';
+}

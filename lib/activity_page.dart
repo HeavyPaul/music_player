@@ -10,7 +10,9 @@ import 'activity.dart';
 import 'alarm.dart';
 import 'bg_job.dart';
 import 'i18n.dart';
-import 'reminder_ui.dart';
+import 'calendar_tab.dart';
+import 'notes.dart';
+import 'notes_ui.dart';
 import 'theme.dart';
 
 void openActivity(BuildContext context) {
@@ -79,6 +81,7 @@ class _ActivityPageState extends State<ActivityPage> {
   void initState() {
     super.initState();
     ActivityLog.instance.markSeen();
+    unawaited(notes.load());
   }
 
   Widget _chip(String label, int i) {
@@ -175,52 +178,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  DateTime _reminderTime(AlarmItem r) =>
-      DateTime(r.date ~/ 10000, (r.date ~/ 100) % 100, r.date % 100, r.hour, r.minute);
-
-  /// 一個行事曆提醒：文字、響的日期時間；右邊的 ✕ 把它刪掉（錄的聲音也一起刪）。
-  Widget _reminderRow(BuildContext context, AlarmItem r) {
-    final String when = fmtStamp(_reminderTime(r).millisecondsSinceEpoch).substring(0, 11);
-    return _row(
-      Icons.event_rounded,
-      AppColors.amber,
-      r.note.isEmpty ? context.tr('rem_default') : r.note,
-      sub: r.isRec ? '$when · ${context.tr('rem_voice')}' : when,
-      trailing: IconButton(
-        icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-        onPressed: () {
-          alarms.removeReminder(r);
-          plainToast(context.tr('rem_deleted'));
-        },
-      ),
-    );
-  }
-
-  /// 「新增提醒」按鈕列。
-  Widget _addRow(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppColors.glass,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => unawaited(openReminderEditor(context)),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-            child: Row(
-              children: <Widget>[
-                const Icon(Icons.add_circle_outline_rounded, color: AppColors.pink, size: 24),
-                const SizedBox(width: 12),
-                Text(context.tr('rem_add'), style: const TextStyle(color: AppColors.textHi, fontSize: 14.5)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   IconData _icon(ActKind k) {
     switch (k) {
       case ActKind.job:
@@ -242,9 +199,6 @@ class _ActivityPageState extends State<ActivityPage> {
       if (t != null) ring.add(MapEntry<AlarmItem, DateTime>(a, t));
     }
     ring.sort((MapEntry<AlarmItem, DateTime> a, MapEntry<AlarmItem, DateTime> b) => a.value.compareTo(b.value));
-    final List<AlarmItem> rem = alarms.reminders
-        .where((AlarmItem r) => r.on && _reminderTime(r).isAfter(now))
-        .toList();
     final List<ActEvent> ev = ActivityLog.instance.events;
     String two(int n) => n.toString().padLeft(2, '0');
     return ListView(
@@ -273,9 +227,6 @@ class _ActivityPageState extends State<ActivityPage> {
           _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
         else
           for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value),
-        _head(context.tr('act_reminders')),
-        for (final AlarmItem r in rem) _reminderRow(context, r),
-        _addRow(context),
         _head(context.tr('act_recent')),
         if (ev.isEmpty)
           _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))
@@ -340,29 +291,41 @@ class _ActivityPageState extends State<ActivityPage> {
                             style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
                           ),
                         ),
-                        TextButton(
-                          onPressed: () {
-                            if (_tab == 0) {
-                              ActivityLog.instance.clearEvents();
-                            } else {
-                              ActivityLog.instance.clearPlays();
-                            }
-                          },
-                          child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
-                        ),
+                        if (_tab == 0 || _tab == 3)
+                          TextButton(
+                            onPressed: () {
+                              if (_tab == 0) {
+                                ActivityLog.instance.clearEvents();
+                              } else {
+                                ActivityLog.instance.clearPlays();
+                              }
+                            },
+                            child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
+                          ),
                       ],
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Row(
-                      children: <Widget>[
-                        _chip(context.tr('act_tab_notes'), 0),
-                        _chip(context.tr('act_tab_history'), 1),
-                      ],
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: <Widget>[
+                          _chip(context.tr('act_tab_notes'), 0),
+                          _chip(context.tr('act_tab_cal'), 1),
+                          _chip(context.tr('act_tab_memo'), 2),
+                          _chip(context.tr('act_tab_history'), 3),
+                        ],
+                      ),
                     ),
                   ),
-                  Expanded(child: _tab == 0 ? _notes(context) : _history(context)),
+                  Expanded(
+                    child: _tab == 0
+                        ? _notes(context)
+                        : (_tab == 1
+                            ? const CalendarTab()
+                            : (_tab == 2 ? const NotesTab() : _history(context))),
+                  ),
                 ],
               );
             },

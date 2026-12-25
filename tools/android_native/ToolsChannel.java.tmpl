@@ -297,6 +297,25 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 Integer mins = call.argument("minutes");
                 result.success(Boolean.valueOf(alarmSnooze(aid == null ? -1 : aid.intValue(),
                         mins == null ? 10 : mins.intValue())));
+            } else if ("liveNote".equals(method)) {
+                Number lslot = call.argument("slot");
+                Number lend = call.argument("endMs");
+                Number lel = call.argument("elapsedMs");
+                Boolean ldown = call.argument("down");
+                Boolean lrun = call.argument("running");
+                if (appContext != null && lslot != null) {
+                    AlarmReceiver.liveNote(appContext, lslot.intValue(), (String) call.argument("title"),
+                            (String) call.argument("text"), ldown != null && ldown.booleanValue(),
+                            lend == null ? 0L : lend.longValue(), lel == null ? 0L : lel.longValue(),
+                            lrun == null || lrun.booleanValue());
+                }
+                result.success(Boolean.TRUE);
+            } else if ("liveClear".equals(method)) {
+                Number lcs = call.argument("slot");
+                if (appContext != null && lcs != null) {
+                    AlarmReceiver.liveClear(appContext, lcs.intValue());
+                }
+                result.success(Boolean.TRUE);
             } else if ("takeOpenAlarms".equals(method)) {
                 boolean want = openAlarmsWanted;
                 openAlarmsWanted = false;
