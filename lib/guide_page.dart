@@ -26,7 +26,6 @@ class GuidePage extends StatelessWidget {
     'search': Icons.search_rounded,
     'bell': Icons.notifications_none_rounded,
     'event': Icons.event_rounded,
-    'timer': Icons.timer_outlined,
     'note': Icons.edit_note_rounded,
     'account': Icons.account_circle_outlined,
     'heart': Icons.favorite_rounded,
