@@ -430,19 +430,39 @@ class OnlineApi {
   }
 
   /// 找 Podcast。null = 連不上；空清單 = 沒有。
-  static Future<List<PodcastShow>?> searchPodcasts(String q) async {
+  /// Apple 的目錄一次只查一個國家（沒指定就是美國），所以先查手機所在國家，再補查美國，兩邊的結果合在一起，
+  /// 同一個節目只留一個（國家的排前面）。其中一邊連不上也沒關係，只要有一邊有結果就用。
+  static Future<List<PodcastShow>?> searchPodcasts(String q, {String countryCode = ''}) async {
     final String t = q.trim();
     if (t.isEmpty) return <PodcastShow>[];
-    final String? body = await _get(
-      Uri.https('itunes.apple.com', '/search', <String, String>{
-        'media': 'podcast',
-        'entity': 'podcast',
-        'term': t,
-        'limit': '30',
-      }),
-    );
-    if (body == null) return null;
-    return parsePodcastSearch(body);
+    final String cc = countryCode.trim().toUpperCase();
+    final List<String> stores = <String>[];
+    if (cc.length == 2 && cc != 'US') stores.add(cc);
+    stores.add('US');
+    final List<Future<String?>> calls = <Future<String?>>[];
+    for (final String store in stores) {
+      calls.add(_get(
+        Uri.https('itunes.apple.com', '/search', <String, String>{
+          'media': 'podcast',
+          'entity': 'podcast',
+          'term': t,
+          'limit': '30',
+          'country': store,
+        }),
+      ));
+    }
+    final List<String?> bodies = await Future.wait(calls);
+    final List<PodcastShow> out = <PodcastShow>[];
+    final Set<String> seen = <String>{};
+    bool any = false;
+    for (final String? body in bodies) {
+      if (body == null) continue;
+      any = true;
+      for (final PodcastShow item in parsePodcastSearch(body)) {
+        if (seen.add(item.feedUrl)) out.add(item);
+      }
+    }
+    return any ? out : null;
   }
 
   /// 讀一個 Podcast 的 RSS。讀不到、或裡面沒有節目，就是 null。

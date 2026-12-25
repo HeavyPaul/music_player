@@ -545,7 +545,8 @@ class _PodcastTabState extends State<_PodcastTab> with AutomaticKeepAliveClientM
       _busy = true;
       _offline = false;
     });
-    final List<PodcastShow>? r = await OnlineApi.searchPodcasts(q);
+    final String cc = WidgetsBinding.instance.platformDispatcher.locale.countryCode ?? '';
+    final List<PodcastShow>? r = await OnlineApi.searchPodcasts(q, countryCode: cc);
     if (!mounted) return;
     setState(() {
       _busy = false;

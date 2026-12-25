@@ -14,6 +14,8 @@ import android.media.AudioManager;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.UserManager;
 import android.util.Log;
@@ -66,6 +68,10 @@ public final class AlarmReceiver extends BroadcastReceiver {
     static final String KEY_TIMER_TOTAL = "timer_total";
     static final String KEY_TIMER_TITLE = "timer_title";
     static final String KEY_TIMER_TEXT = "timer_text";
+    /** Set when the app rang a short countdown itself (see ringTimerEarly): the system alarm left behind must stay quiet. */
+    static final String KEY_TIMER_EARLY_DONE = "timer_early_done";
+    /** The system never rings an alarm sooner than about this long after it was set (a 1 second countdown rang after 5). */
+    static final long SYSTEM_MIN_MS = 5000L;
 
     /** The test alarm and the countdown are not alarms of the list: they never change it, never snooze, never leave a "missed" note. */
     static boolean isSpecial(int id) {
@@ -137,6 +143,12 @@ public final class AlarmReceiver extends BroadcastReceiver {
                 return;
             }
             SharedPreferences sp = prefs(ctx);
+            if (id == TIMER_ID && sp.getBoolean(KEY_TIMER_EARLY_DONE, false)) {
+                // the app already rang this countdown itself, on time: this is the system alarm that was set as its back-up
+                sp.edit().remove(KEY_TIMER_EARLY_DONE).apply();
+                alog(ctx, "RING SIGNAL id=" + id + " ignored: the countdown already rang");
+                return;
+            }
             boolean snoozeRing = id >= SNOOZE_BASE;
             int real = snoozeRing ? id - SNOOZE_BASE : id;
             Item hit = findItem(sp, real);
@@ -203,6 +215,73 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
         } catch (Throwable t) {
             Log.w(TAG, "onReceive failed", t);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // a countdown shorter than the system's minimum
+    // ---------------------------------------------------------------
+
+    private static Handler earlyHandler;
+    private static Runnable earlyTask;
+
+    /**
+     * The system holds every alarm back to about 5 seconds from now, so it cannot ring a countdown of 1 to 4 seconds on
+     * time. Such a countdown is rung by the app itself at the right moment (the countdown page is open in front while a
+     * few seconds are counted). The system alarm for the same moment stays as the back-up: when the app is closed, in
+     * the background or the phone is asleep, it rings at about 5 seconds, as before.
+     */
+    static synchronized void armEarlyTimer(Context ctx, final long end) {
+        disarmEarlyTimer();
+        final Context app = ctx;
+        if (earlyHandler == null) {
+            earlyHandler = new Handler(Looper.getMainLooper());
+        }
+        earlyTask = new Runnable() {
+            @Override
+            public void run() {
+                ringTimerEarly(app, end);
+            }
+        };
+        earlyHandler.postDelayed(earlyTask, Math.max(0L, end - System.currentTimeMillis()));
+    }
+
+    /** Forgets the early ring of a countdown (it was cancelled, replaced or is over). */
+    static synchronized void disarmEarlyTimer() {
+        if (earlyHandler != null && earlyTask != null) {
+            earlyHandler.removeCallbacks(earlyTask);
+        }
+        earlyTask = null;
+    }
+
+    /** The early ring: the same service start as a ring from the system alarm. Does nothing when it is not wanted any more. */
+    static void ringTimerEarly(Context ctx, long end) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            if (sp.getLong(KEY_TIMER_END, 0L) != end || findItem(sp, TIMER_ID) == null) {
+                return; // cancelled, replaced or already over
+            }
+            long now = System.currentTimeMillis();
+            alog(ctx, "RING SIGNAL id=" + TIMER_ID + " (by the app itself) late=" + (now - end) + "ms sdk=" + Build.VERSION.SDK_INT);
+            Intent svc = new Intent(ctx, AlarmService.class);
+            svc.putExtra("id", TIMER_ID);
+            Object started;
+            if (Build.VERSION.SDK_INT >= 26) {
+                started = ctx.startForegroundService(svc);
+            } else {
+                started = ctx.startService(svc);
+            }
+            alog(ctx, "ringing service requested, accepted=" + (started != null));
+            if (started == null) {
+                return; // the system alarm (set for the same moment) rings it
+            }
+            holdAwake(ctx, 60000L); // until the ringing service holds its own lock (the app is open, so the phone is awake anyway)
+            sp.edit().putInt(KEY_FIRED, TIMER_ID).putLong(KEY_FIRED_AT, now)
+                    .remove(KEY_TIMER_END).remove(KEY_TIMER_TOTAL).putBoolean(KEY_TIMER_EARLY_DONE, true).apply();
+            cancel(ctx, TIMER_ID); // the back-up must not ring it a second time
+        } catch (Throwable t) {
+            // not allowed from here (the app is in the background): the system alarm rings it, a little later
+            alog(ctx, "EARLY RING REFUSED: " + t + " (the system alarm rings the countdown)");
         }
     }
 
@@ -605,6 +684,11 @@ public final class AlarmReceiver extends BroadcastReceiver {
         if (timerEnd > now) {
             if (!setRaw(ctx, TIMER_ID, timerEnd)) {
                 exact = false;
+            }
+            if (timerEnd - now < SYSTEM_MIN_MS) {
+                // the system holds the alarm back to about 5 s from now (this call may be the one that pushes it back):
+                // the app rings the last seconds itself, on time
+                armEarlyTimer(ctx, timerEnd);
             }
         } else if (timerEnd > 0L) {
             sp.edit().remove(KEY_TIMER_END).remove(KEY_TIMER_TOTAL).apply();

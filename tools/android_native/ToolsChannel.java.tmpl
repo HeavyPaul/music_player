@@ -73,8 +73,6 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private static final int REQ_VIDEO = 7404;
     private static final int REQ_IMAGE = 7405;
     private static final int REQ_PHOTO = 7406;
-    /** The shortest countdown the system can ring (it holds every alarm back to at least ~5 seconds from now). */
-    private static final int TIMER_MIN_SEC = 5;
     private Uri videoUri;
     private Uri photoUri;
     /** Every video the app records, cuts or merges lives here. */
@@ -970,16 +968,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     /**
      * Starts the countdown: when the time is up it rings through the real alarm path (AlarmManager, receiver, service), so it
      * works with the phone locked and the app closed. A built-in tune at full volume at once (the phone's own alarm sound
-     * only when the tune is missing). The system never rings an alarm sooner than about 5 seconds from now (on a real phone a
-     * 1 second countdown rang after 5 seconds), so a shorter countdown is really 5 seconds, and the app shows it that way.
+     * only when the tune is missing). The system never rings an alarm sooner than about 5 seconds from now, so a countdown
+     * of 1 to 4 seconds is rung by the app itself at the right moment, and the system alarm stays as its back-up.
      * Returns the moment it will ring (ms since 1970), or 0 when it could not be set.
      */
     private long timerStart(int seconds, String title, String text) {
         if (appContext == null || seconds < 1 || seconds > 24 * 3600) {
             return 0L;
         }
-        int secs = Math.max(seconds, TIMER_MIN_SEC);
         try {
+            AlarmReceiver.disarmEarlyTimer();
             AlarmReceiver.Item it = new AlarmReceiver.Item();
             it.id = AlarmReceiver.TIMER_ID;
             it.days = 0;
@@ -989,15 +987,20 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             it.songs = "";
             SharedPreferences sp = alarmPrefs();
             AlarmReceiver.putTimer(sp, it);
-            long when = System.currentTimeMillis() + secs * 1000L;
+            long when = System.currentTimeMillis() + seconds * 1000L;
             sp.edit()
                     .putLong(AlarmReceiver.KEY_TIMER_END, when)
-                    .putInt(AlarmReceiver.KEY_TIMER_TOTAL, secs)
+                    .putInt(AlarmReceiver.KEY_TIMER_TOTAL, seconds)
                     .putString(AlarmReceiver.KEY_TIMER_TITLE, title == null || title.length() == 0 ? "Timer" : title)
                     .putString(AlarmReceiver.KEY_TIMER_TEXT, text == null ? "" : text)
+                    .remove(AlarmReceiver.KEY_TIMER_EARLY_DONE)
                     .apply();
             AlarmReceiver.setAt(appContext, AlarmReceiver.TIMER_ID, when);
-            AlarmReceiver.alog(appContext, "countdown started: " + secs + " s");
+            boolean early = seconds * 1000L < AlarmReceiver.SYSTEM_MIN_MS;
+            if (early) {
+                AlarmReceiver.armEarlyTimer(appContext, when);
+            }
+            AlarmReceiver.alog(appContext, "countdown started: " + seconds + " s" + (early ? " (rung by the app itself)" : ""));
             return when;
         } catch (Throwable t) {
             Log.w(TAG, "timerStart failed", t);
@@ -1011,8 +1014,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             return;
         }
         try {
+            AlarmReceiver.disarmEarlyTimer();
             AlarmReceiver.cancel(appContext, AlarmReceiver.TIMER_ID);
-            alarmPrefs().edit().remove(AlarmReceiver.KEY_TIMER_END).remove(AlarmReceiver.KEY_TIMER_TOTAL).apply();
+            alarmPrefs().edit().remove(AlarmReceiver.KEY_TIMER_END).remove(AlarmReceiver.KEY_TIMER_TOTAL)
+                    .remove(AlarmReceiver.KEY_TIMER_EARLY_DONE).apply();
             AlarmReceiver.alog(appContext, "countdown cancelled");
         } catch (Throwable t) {
             Log.w(TAG, "timerCancel failed", t);
