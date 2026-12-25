@@ -15,12 +15,6 @@ import 'theme.dart';
 import 'util.dart';
 import 'widgets.dart';
 
-void openOnline(BuildContext context) {
-  Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => const OnlinePage()),
-  );
-}
-
 /// 首頁上面「Radio」「Podcasts」兩個標籤點開後直接顯示的內容（不用再進另一頁）。
 Widget onlineRadioTab() => const _RadioTab();
 
@@ -185,76 +179,6 @@ class _SearchBox extends StatelessWidget {
 // =====================================================================
 // 主頁面：電台 / Podcast
 // =====================================================================
-
-class OnlinePage extends StatefulWidget {
-  const OnlinePage({super.key});
-
-  @override
-  State<OnlinePage> createState() => _OnlinePageState();
-}
-
-class _OnlinePageState extends State<OnlinePage> with SingleTickerProviderStateMixin {
-  late final TabController _tab;
-
-  @override
-  void initState() {
-    super.initState();
-    _tab = TabController(length: 2, vsync: this);
-    unawaited(online.load());
-  }
-
-  @override
-  void dispose() {
-    _tab.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.base,
-      body: AuroraBackground(
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: <Widget>[
-              _OnlineHeader(title: context.tr('online_title')),
-              TabBar(
-                controller: _tab,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                dividerColor: Colors.transparent,
-                indicatorSize: TabBarIndicatorSize.tab,
-                indicatorPadding: const EdgeInsets.symmetric(vertical: 7),
-                indicator: BoxDecoration(
-                  gradient: AppColors.accent,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                labelColor: Colors.white,
-                unselectedLabelColor: AppColors.textMid,
-                labelStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-                unselectedLabelStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
-                labelPadding: const EdgeInsets.symmetric(horizontal: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                tabs: <Widget>[
-                  Tab(text: context.tr('online_tab_radio')),
-                  Tab(text: context.tr('online_tab_pod')),
-                ],
-              ),
-              Expanded(
-                child: TabBarView(
-                  controller: _tab,
-                  children: const <Widget>[_RadioTab(), _PodcastTab()],
-                ),
-              ),
-              const MiniPlayer(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 // =====================================================================
 // 電台

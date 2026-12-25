@@ -17,10 +17,12 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 import 'config.dart';
 import 'entitlements.dart';
 
-/// 在 Google Play 後台建立的兩個「訂閱商品」的代號（Product ID）。要跟後台一模一樣。
+/// 在 Google Play 後台建立的三個商品的代號（Product ID）。要跟後台一模一樣。
+/// 月、年是「訂閱」；永久（lifetime）是「一次買斷」的商品。
 const String kVipMonthlyId = 'soundlight_vip_monthly';
 const String kVipYearlyId = 'soundlight_vip_yearly';
-const Set<String> kVipProductIds = <String>{kVipMonthlyId, kVipYearlyId};
+const String kVipLifetimeId = 'soundlight_vip_lifetime';
+const Set<String> kVipProductIds = <String>{kVipMonthlyId, kVipYearlyId, kVipLifetimeId};
 
 enum BillingStatus {
   /// 這個版本沒有購買功能，或還沒開始問 Google Play。
@@ -40,7 +42,7 @@ enum BillingStatus {
 class BillingOffer {
   const BillingOffer({required this.id, required this.price, this.regular});
 
-  /// 商品代號（kVipMonthlyId 或 kVipYearlyId）。
+  /// 商品代號（kVipMonthlyId、kVipYearlyId 或 kVipLifetimeId）。
   final String id;
 
   /// Google Play 給的價格文字（已經是當地貨幣，例如 $2.99）。有「首月優惠」的時候，這是優惠價。
@@ -53,7 +55,7 @@ class BillingOffer {
 class BillingController extends ChangeNotifier {
   BillingStatus status = BillingStatus.off;
 
-  /// 查到的方案：月訂閱在前、年訂閱在後。
+  /// 查到的方案：月、年、永久，照這個順序。
   List<BillingOffer> offers = <BillingOffer>[];
 
   /// 正在跟 Google Play 購買中（用來把按鈕暫時關掉）。
@@ -130,7 +132,7 @@ class BillingController extends ChangeNotifier {
       }
     }
     final List<BillingOffer> list = <BillingOffer>[];
-    for (final String id in <String>[kVipMonthlyId, kVipYearlyId]) {
+    for (final String id in <String>[kVipMonthlyId, kVipYearlyId, kVipLifetimeId]) {
       final ProductDetails? d = _details[id];
       if (d == null) continue;
       // 有優惠的時候，同時告訴使用者「優惠結束後」的價格（Google Play 規定要寫清楚）。
@@ -183,11 +185,13 @@ class BillingController extends ChangeNotifier {
     // 有好幾筆的時候，取購買時間最新的那一筆（只用來在「帳號」頁顯示方案和續訂日）。
     String plan = '';
     int since = 0;
+    bool lifetime = false;
     for (final PurchaseDetails p in list) {
       if (!kVipProductIds.contains(p.productID)) continue;
       if (p.status == PurchaseStatus.purchased ||
           p.status == PurchaseStatus.restored) {
         active = true;
+        if (p.productID == kVipLifetimeId) lifetime = true;
         final int t = int.tryParse(p.transactionDate ?? '') ?? 0;
         if (t >= since) {
           since = t;
@@ -203,6 +207,8 @@ class BillingController extends ChangeNotifier {
         }
       }
     }
+    // 有買永久的話，永遠以「永久」為準（不管同時有沒有訂閱）。
+    if (lifetime) plan = 'lifetime';
     if (active) vip.confirmPaid(plan: plan, sinceMs: since);
     busy = false;
     notifyListeners();

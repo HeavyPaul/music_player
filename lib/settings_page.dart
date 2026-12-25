@@ -8,7 +8,6 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'about_page.dart';
 import 'alarm_ui.dart';
 import 'account.dart';
-import 'backup_ui.dart';
 import 'config.dart';
 import 'artist_guess.dart';
 import 'controller.dart';
@@ -296,6 +295,14 @@ class SettingsPage extends StatelessWidget {
                               }
                             },
                           ),
+                        _section(context.tr('settings_about')),
+                        _tile(
+                          icon: Icons.info_outline_rounded,
+                          title: context.tr('settings_about_app'),
+                          subtitle:
+                              '$kAppFullName  v$kAppVersion',
+                          onTap: () => openAbout(context),
+                        ),
                         if (kShowTestPanel) ...<Widget>[
                           _section('Tester'),
                           ListenableBuilder(
@@ -350,14 +357,6 @@ class SettingsPage extends StatelessWidget {
                             },
                           ),
                         ],
-                        _section(context.tr('settings_about')),
-                        _tile(
-                          icon: Icons.info_outline_rounded,
-                          title: context.tr('settings_about_app'),
-                          subtitle:
-                              '$kAppFullName  v$kAppVersion',
-                          onTap: () => openAbout(context),
-                        ),
                       ],
                     ),
                   ),

@@ -113,17 +113,6 @@ SplitParts? splitArtistTitle(String raw) {
   return SplitParts(artist, title);
 }
 
-/// 專輯、演出者、資料夾共用的分組。
-class LibGroup {
-  LibGroup({required this.key, required this.name, required this.subtitle})
-      : songs = <SongModel>[];
-
-  final String key;
-  final String name;
-  final String subtitle;
-  final List<SongModel> songs;
-}
-
 /// 使用者存下來的「片段」：某首歌的第幾秒到第幾秒。
 class SavedClip {
   SavedClip({
@@ -265,12 +254,7 @@ class AppController extends ChangeNotifier {
   String? error;
   List<SongModel> songs = <SongModel>[];
   List<SongModel> sorted = <SongModel>[];
-  List<LibGroup> albums = <LibGroup>[];
-  List<LibGroup> artists = <LibGroup>[];
-  List<LibGroup> folders = <LibGroup>[];
 
-  /// 手機裡所有放音樂的資料夾和裡面有幾個音檔（設定的「隱藏資料夾」用）。
-  List<MapEntry<String, int>> folderChoices = <MapEntry<String, int>>[];
   SongSort sortMode = SongSort.title;
   final Map<int, SongModel> _byId = <int, SongModel>{};
 
@@ -780,22 +764,7 @@ class AppController extends ChangeNotifier {
       );
       final List<SongModel> raw =
           all.where((SongModel s) => (s.isMusic ?? true) && s.uri != null).toList();
-      // 讓設定裡的「隱藏資料夾」可以列出所有資料夾（包括已經隱藏的）。
-      final Map<String, int> dirs = <String, int>{};
-      for (final SongModel s in raw) {
-        final String d = _dirOf(s);
-        dirs[d] = (dirs[d] ?? 0) + 1;
-      }
-      folderChoices = dirs.entries.toList()
-        ..sort((MapEntry<String, int> a, MapEntry<String, int> b) =>
-            a.key.toLowerCase().compareTo(b.key.toLowerCase()));
-      final int minMs = settings.minSongSec * 1000;
-      final Set<String> hidden = settings.hiddenFolders.toSet();
-      songs = raw
-          .where((SongModel s) =>
-              (minMs <= 0 || (s.duration ?? minMs) >= minMs) && !hidden.contains(_dirOf(s)))
-          .map(_withTitle)
-          .toList();
+      songs = raw.map(_withTitle).toList();
       _byId.clear();
       for (final SongModel s in songs) {
         _byId[s.id] = s;
@@ -821,32 +790,6 @@ class AppController extends ChangeNotifier {
     if (t != null) m['title'] = t;
     if (ar != null) m['artist'] = ar;
     return SongModel(m);
-  }
-
-  /// 改歌名。空白代表還原成原本的名字（要重新整理歌曲才會變回來）。
-  Future<void> renameSong(SongModel s, String title) async {
-    final String t = title.trim();
-    if (t.isEmpty) {
-      _titles.remove(s.id);
-    } else {
-      _titles[s.id] = t;
-      final SongModel n = _withTitle(s);
-      songs = songs.map((SongModel e) => e.id == s.id ? n : e).toList();
-      _byId[s.id] = n;
-      _known[s.id] = n;
-      if (current?.id == s.id) current = n;
-      _rebuildDerived();
-    }
-    notifyListeners();
-    try {
-      final SharedPreferences p = await SharedPreferences.getInstance();
-      await p.setString('song_titles', jsonEncode(
-        _titles.map((int k, String v) => MapEntry<String, String>('$k', v)),
-      ));
-    } catch (_) {
-      // 存不到就算了。
-    }
-    if (t.isEmpty) await loadLibrary(silent: true);
   }
 
   /// 編輯歌曲資訊：歌名、歌手、封面。空白的歌名／歌手＝還原成原本的；[cover] 是圖檔路徑，空字串＝拿掉自己選的封面，null＝不改。
@@ -894,19 +837,6 @@ class AppController extends ChangeNotifier {
     }
     // 還原成原本的名字要重新讀歌庫才會變回來。
     if (restore) await loadLibrary(silent: true);
-  }
-
-  /// 哪些歌「沒有歌手、標題又是『歌手 - 歌名』」：回傳可以自動拆開的歌（只看還沒自己改過的）。
-  List<SplitItem> splitCandidates() {
-    final List<SplitItem> out = <SplitItem>[];
-    for (final SongModel s in songs) {
-      final String? a = s.artist;
-      final bool noArtist = a == null || a.trim().isEmpty || a == '<unknown>';
-      if (!noArtist || _artists.containsKey(s.id)) continue;
-      final SplitParts? r = splitArtistTitle(s.title);
-      if (r != null) out.add(SplitItem(s, r.artist, r.title));
-    }
-    return out;
   }
 
   /// 沒有歌手、也還沒自己改過歌手的歌（剪出來的歌不算）。
@@ -974,72 +904,6 @@ class AppController extends ChangeNotifier {
 
   void _rebuildDerived() {
     sorted = _sortedBy(sortMode);
-    final List<SongModel> byTitle = _sortedBy(SongSort.title);
-
-    albums = _group(
-      byTitle,
-      (SongModel s) => s.albumId != null ? 'id${s.albumId}' : 'n${albumOf(s)}',
-      (SongModel s) => albumOf(s),
-      (SongModel s) => artistOf(s),
-    );
-    for (final LibGroup g in albums) {
-      g.songs.sort((SongModel a, SongModel b) {
-        final int t = (a.track ?? 0).compareTo(b.track ?? 0);
-        if (t != 0) return t;
-        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
-      });
-    }
-
-    artists = _group(
-      byTitle,
-      (SongModel s) => artistOf(s),
-      (SongModel s) => artistOf(s),
-      (SongModel s) => '',
-    );
-
-    folders = _group(
-      byTitle,
-      (SongModel s) => _dirOf(s),
-      (SongModel s) => _baseName(_dirOf(s)),
-      (SongModel s) => _dirOf(s),
-    );
-  }
-
-  List<LibGroup> _group(
-    List<SongModel> list,
-    String Function(SongModel) keyOf,
-    String Function(SongModel) nameOf,
-    String Function(SongModel) subOf,
-  ) {
-    final Map<String, LibGroup> map = <String, LibGroup>{};
-    for (final SongModel s in list) {
-      final String k = keyOf(s);
-      LibGroup? g = map[k];
-      if (g == null) {
-        g = LibGroup(key: k, name: nameOf(s), subtitle: subOf(s));
-        map[k] = g;
-      }
-      g.songs.add(s);
-    }
-    final List<LibGroup> out = map.values.toList();
-    out.sort(
-      (LibGroup a, LibGroup b) =>
-          a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-    );
-    return out;
-  }
-
-  String _dirOf(SongModel s) {
-    final String path = s.data;
-    final int i = path.lastIndexOf('/');
-    if (i <= 0) return '/';
-    return path.substring(0, i);
-  }
-
-  String _baseName(String dir) {
-    final int i = dir.lastIndexOf('/');
-    if (i < 0 || i == dir.length - 1) return dir.isEmpty ? '/' : dir;
-    return dir.substring(i + 1);
   }
 
   /// 用編號找歌（音樂庫裡或曾經播放過的都找得到）。
@@ -1201,15 +1065,6 @@ class AppController extends ChangeNotifier {
     playlists.remove(p);
     notifyListeners();
     unawaited(_save());
-  }
-
-  /// 回傳 false 代表這首歌本來就在清單裡。
-  bool addToPlaylist(UserPlaylist p, SongModel s) {
-    if (p.songIds.contains(s.id)) return false;
-    p.songIds.add(s.id);
-    notifyListeners();
-    unawaited(_save());
-    return true;
   }
 
   /// 一次加很多首，回傳新加了幾首（本來就在清單裡的不重複加）。
@@ -1881,23 +1736,6 @@ class AppController extends ChangeNotifier {
     return es.length;
   }
 
-  /// 加到佇列最後面。
-  Future<int> addToQueue(List<SongModel> list) async {
-    if (list.isEmpty) return 0;
-    _remember(list);
-    if (!hasQueue) {
-      final bool ok = await playQueue(list, 0);
-      return ok ? list.length : 0;
-    }
-    final List<QEntry> es = <QEntry>[];
-    for (final SongModel s in list) {
-      es.add(_q.make(s.id, kind: kKindAdded));
-    }
-    _q.addToEnd(es);
-    _afterAdd();
-    return es.length;
-  }
-
   Future<int> playClipsNext(List<SavedClip> list) async {
     final List<QEntry> es = <QEntry>[];
     for (int i = 0; i < list.length; i++) {
@@ -1914,22 +1752,6 @@ class AppController extends ChangeNotifier {
     return es.length;
   }
 
-  Future<int> addClipsToQueue(List<SavedClip> list) async {
-    final List<QEntry> es = <QEntry>[];
-    for (int i = 0; i < list.length; i++) {
-      final QEntry? e = _clipEntry(list[i], kKindAdded, i);
-      if (e != null) es.add(e);
-    }
-    if (es.isEmpty) return 0;
-    if (!hasQueue) {
-      final bool ok = await playClips(list, 0);
-      return ok ? es.length : 0;
-    }
-    _q.addToEnd(es);
-    _afterAdd();
-    return es.length;
-  }
-
   void _afterAdd() {
     _changed();
     // 如果整份清單已經播完，新加的歌要接著播。
@@ -1940,24 +1762,6 @@ class AppController extends ChangeNotifier {
         unawaited(player.play());
       }
     }));
-  }
-
-  /// 移除「還沒播」的第 i 首（從 0 算起）。
-  void removeUpcoming(int i) {
-    if (i < 0) return;
-    if (_q.removeAt(_upBase() + i)) {
-      _changed();
-    }
-  }
-
-  /// 把「還沒播」的第 from 首搬到第 to 首的位置（從 0 算起）。
-  void moveUpcoming(int from, int to) {
-    final int n = _q.upcoming().length;
-    if (from < 0 || to < 0 || from >= n || to >= n) return;
-    final int base = _upBase();
-    if (_q.move(base + from, base + to)) {
-      _changed();
-    }
   }
 
   /// 清掉所有還沒播的，回傳清掉幾首。

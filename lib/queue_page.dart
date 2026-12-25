@@ -8,7 +8,6 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
 import 'controller.dart';
-import 'entitlements.dart';
 import 'i18n.dart';
 import 'queue_model.dart';
 import 'sheets.dart';

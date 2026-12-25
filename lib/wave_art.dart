@@ -1,7 +1,6 @@
 // 沒有封面的歌，用「海浪」當封面：漸層的天空和海，加上幾層起伏的浪。
 // App 裡的清單用 WavePainter 直接畫；通知列和鎖屏要的是圖片檔，所以另外畫成 png 放在快取資料夾。
 
-import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';

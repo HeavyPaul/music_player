@@ -9,7 +9,6 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'alarm.dart';
 import 'alarm_ui.dart';
-import 'controller.dart';
 import 'i18n.dart';
 import 'settings.dart';
 import 'sheets.dart';

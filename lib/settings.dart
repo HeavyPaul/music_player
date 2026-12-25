@@ -26,20 +26,8 @@ class AppSettings extends ChangeNotifier {
   /// 打開播放頁的歌詞時，是否自動上網找歌詞。
   bool lyricsAuto = true;
 
-  /// 耳機或藍牙連上時自動播放（預設關閉）。
-  bool autoPlayHeadset = false;
-
   /// 播放頁的跳動音柱（預設開啟）。
   bool bars = true;
-
-  /// 錄影直接存進 Movies/Soundlight Clips（預設開啟）。關掉就讓相機放在它自己的資料夾。
-  bool videoOwnFolder = true;
-
-  /// 不顯示比這個秒數還短的音檔（0 = 全部顯示）。語音訊息、錄音常常很短。
-  int minSongSec = 0;
-
-  /// 不要出現在歌曲列表的資料夾。
-  List<String> hiddenFolders = <String>[];
 
   /// 自己選的頭像圖檔路徑（空白 = 用預設的貓咪）。
   String avatarPath = '';
@@ -73,13 +61,9 @@ class AppSettings extends ChangeNotifier {
         langCode = lang;
       }
       lyricsAuto = p.getBool('lyrics_auto') ?? true;
-      autoPlayHeadset = p.getBool('auto_headset') ?? false;
       bars = p.getBool('bars') ?? true;
-      videoOwnFolder = p.getBool('video_own_folder') ?? true;
       countdownSource = p.getString('countdown_source') ?? '';
       avatarPath = p.getString('avatar_path') ?? '';
-      minSongSec = p.getInt('min_song_sec') ?? 0;
-      hiddenFolders = p.getStringList('hidden_folders') ?? <String>[];
       final int? oldSong = p.getInt('countdown_song');
       if (countdownSource.isEmpty && oldSong != null && oldSong > 0) {
         countdownSource = 'song:$oldSong';
@@ -118,28 +102,6 @@ class AppSettings extends ChangeNotifier {
     }
   }
 
-  Future<void> setMinSongSec(int sec) async {
-    minSongSec = sec;
-    notifyListeners();
-    try {
-      final SharedPreferences p = await SharedPreferences.getInstance();
-      await p.setInt('min_song_sec', sec);
-    } catch (_) {
-      // 存不到就算了。
-    }
-  }
-
-  Future<void> setHiddenFolders(List<String> folders) async {
-    hiddenFolders = List<String>.of(folders);
-    notifyListeners();
-    try {
-      final SharedPreferences p = await SharedPreferences.getInstance();
-      await p.setStringList('hidden_folders', hiddenFolders);
-    } catch (_) {
-      // 存不到就算了。
-    }
-  }
-
   Future<void> setAvatarPath(String path) async {
     avatarPath = path;
     notifyListeners();
@@ -162,28 +124,6 @@ class AppSettings extends ChangeNotifier {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setString('countdown_source', source);
       await p.remove('countdown_song');
-    } catch (_) {
-      // 存不到就算了。
-    }
-  }
-
-  Future<void> setVideoOwnFolder(bool value) async {
-    videoOwnFolder = value;
-    notifyListeners();
-    try {
-      final SharedPreferences p = await SharedPreferences.getInstance();
-      await p.setBool('video_own_folder', value);
-    } catch (_) {
-      // 存不到就算了。
-    }
-  }
-
-  Future<void> setAutoPlayHeadset(bool value) async {
-    autoPlayHeadset = value;
-    notifyListeners();
-    try {
-      final SharedPreferences p = await SharedPreferences.getInstance();
-      await p.setBool('auto_headset', value);
     } catch (_) {
       // 存不到就算了。
     }

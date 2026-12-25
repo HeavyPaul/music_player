@@ -61,6 +61,12 @@ Future<bool> exportClipFlow(
   if (!kNativeEnabled) return false;
   if (asSong) {
     // 剪成新歌：免費版可以做 [kFreeClipSongs] 首（長度已經限 30 秒），再多要 VIP。
+    if (!vip.clipLengthOk(endMs - startMs)) {
+      if (context.mounted) {
+        unawaited(showVipSheet(context, fromLock: true, message: context.tr('clip_vip_msg')));
+      }
+      return false;
+    }
     if (!vip.clipsUnlimited && app.clipSongCount >= kFreeClipSongs) {
       if (context.mounted) {
         unawaited(showVipSheet(context, fromLock: true, message: context.tr('clip_song_vip_msg')));
@@ -565,7 +571,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
             Text(
               vip.clipLengthOk(_end - _start)
                   ? context.tr(
-                      'clip_free_note',
+                      'clip_free_note2',
                       <String, String>{'sec': '${kFreeClipMs ~/ 1000}'},
                     )
                   : context.tr(

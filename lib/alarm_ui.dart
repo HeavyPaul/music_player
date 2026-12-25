@@ -17,13 +17,6 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'timer_ui.dart';
 import 'util.dart';
-import 'widgets.dart';
-
-void openAlarms(BuildContext context) {
-  Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => const AlarmPage()),
-  );
-}
 
 String _time(BuildContext context, int hour, int minute) =>
     TimeOfDay(hour: hour, minute: minute).format(context);
@@ -152,12 +145,17 @@ class _AlarmPageState extends State<AlarmPage> {
                       ),
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
-                  Text(
-                    context.tr('alarm_title'),
-                    style: const TextStyle(
-                      color: AppColors.textHi,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
+                  // 長按標題：打開「測試鬧鐘／鬧鐘紀錄」（給回報問題用，平常不顯示）。
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onLongPress: () => unawaited(showAlarmTools(context)),
+                    child: Text(
+                      context.tr('alarm_title'),
+                      style: const TextStyle(
+                        color: AppColors.textHi,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ],
@@ -263,6 +261,7 @@ class _AlarmPageState extends State<AlarmPage> {
                         ),
                       ),
                     ),
+                  const _AlarmHealthCard(key: ValueKey<String>('alarm-health')),
                 ],
               ),
             ),
@@ -987,7 +986,79 @@ const List<String> _kAggressiveMakers = <String>[
   'meizu',
 ];
 
-/// 「鬧鐘檢查」：看這支手機上有沒有會讓鬧鐘不準的設定，有的話給一個「前往設定」的按鈕。
+/// 鬧鐘紀錄：顯示、複製、清除（回報問題時用）。
+Future<void> showAlarmLog(BuildContext context) async {
+  final String text = await nativeTools.alarmLog();
+  if (!context.mounted) return;
+  final String shown = text.isEmpty ? context.tr('alarm_log_empty') : text;
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext dc) => AlertDialog(
+      title: Text(dc.tr('alarm_log_title')),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          reverse: true,
+          child: SelectableText(
+            shown,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.35),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () {
+            unawaited(Clipboard.setData(ClipboardData(text: text)));
+            showToast(dc, dc.tr('alarm_log_copied'));
+          },
+          child: Text(dc.tr('alarm_log_copy')),
+        ),
+        TextButton(
+          onPressed: () {
+            unawaited(nativeTools.alarmLogClear());
+            Navigator.of(dc).pop();
+          },
+          child: Text(dc.tr('alarm_log_clear')),
+        ),
+        TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(dc.tr('close'))),
+      ],
+    ),
+  );
+}
+
+/// 長按鬧鐘頁標題會出現：測試鬧鐘（10 秒後響一次）和鬧鐘紀錄。
+Future<void> showAlarmTools(BuildContext context) {
+  return showAppSheet<void>(
+    context,
+    (BuildContext c) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const SizedBox(height: 8),
+        MenuRow(
+          icon: Icons.notifications_active_outlined,
+          label: c.tr('alarm_test'),
+          onTap: () async {
+            Navigator.of(c).pop();
+            final bool ok = await alarms.startTest();
+            if (!context.mounted) return;
+            showToast(context, context.tr(ok ? 'alarm_test_started' : 'alarm_test_failed'));
+          },
+        ),
+        MenuRow(
+          icon: Icons.receipt_long_outlined,
+          label: c.tr('alarm_log_title'),
+          onTap: () {
+            Navigator.of(c).pop();
+            unawaited(showAlarmLog(context));
+          },
+        ),
+        const SizedBox(height: 12),
+      ],
+    ),
+  );
+}
+
+/// 「鬧鐘檢查」：看這支手機上有沒有會讓鬧鐘不準的設定，有的話才顯示，並給一個「前往設定」的按鈕。
 class _AlarmHealthCard extends StatefulWidget {
   const _AlarmHealthCard({super.key});
 
@@ -1023,45 +1094,6 @@ class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingO
     setState(() => _health = h);
   }
 
-  Future<void> _showLog() async {
-    final String text = await nativeTools.alarmLog();
-    if (!mounted) return;
-    final String shown = text.isEmpty ? context.tr('alarm_log_empty') : text;
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext dc) => AlertDialog(
-        title: Text(dc.tr('alarm_log_title')),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            reverse: true,
-            child: SelectableText(
-              shown,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, height: 1.35),
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () {
-              unawaited(Clipboard.setData(ClipboardData(text: text)));
-              showToast(dc, dc.tr('alarm_log_copied'));
-            },
-            child: Text(dc.tr('alarm_log_copy')),
-          ),
-          TextButton(
-            onPressed: () {
-              unawaited(nativeTools.alarmLogClear());
-              Navigator.of(dc).pop();
-            },
-            child: Text(dc.tr('alarm_log_clear')),
-          ),
-          TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(dc.tr('close'))),
-        ],
-      ),
-    );
-  }
-
   /// 有問題的項目：每一個是 [文字的鍵, 要打開的設定頁]。
   List<List<String>> _issues(Map<String, Object?> h) {
     final List<List<String>> out = <List<String>>[];
@@ -1083,6 +1115,8 @@ class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingO
     final Map<String, Object?>? h = _health;
     if (h == null || h.isEmpty) return const SizedBox.shrink();
     final List<List<String>> issues = _issues(h);
+    // 一切正常的時候不顯示（畫面保持乾淨）；有問題才出現，告訴使用者要去哪裡打開。
+    if (issues.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Container(
@@ -1097,8 +1131,8 @@ class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingO
             Row(
               children: <Widget>[
                 Icon(
-                  issues.isEmpty ? Icons.check_circle_outline_rounded : Icons.warning_amber_rounded,
-                  color: issues.isEmpty ? AppColors.violetSoft : AppColors.amber,
+                  Icons.warning_amber_rounded,
+                  color: AppColors.amber,
                   size: 20,
                 ),
                 const SizedBox(width: 10),
@@ -1111,21 +1145,6 @@ class _AlarmHealthCardState extends State<_AlarmHealthCard> with WidgetsBindingO
                   ),
                 ),
               ],
-            ),
-            if (issues.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 6, 10, 4),
-                child: Text(
-                  context.tr('alarm_h_ok'),
-                  style: const TextStyle(color: AppColors.textMid, fontSize: 12.5, height: 1.4),
-                ),
-              ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => unawaited(_showLog()),
-                child: Text(context.tr('alarm_log_title')),
-              ),
             ),
             for (final List<String> it in issues)
               Padding(

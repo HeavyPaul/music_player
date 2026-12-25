@@ -13,12 +13,6 @@ import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
-void openRecorder(BuildContext context) {
-  Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage()),
-  );
-}
-
 class RecorderPage extends StatefulWidget {
   const RecorderPage({super.key, this.embedded = false});
 

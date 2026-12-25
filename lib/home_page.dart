@@ -1,5 +1,5 @@
-// 這個檔案管「首頁」：上面的標題列和分頁、三個分頁的內容
-// （歌曲、播放清單、專輯），以及最下面的「音樂／影片」切換。
+// 這個檔案管「首頁」：上面的標題列和分頁、各分頁的內容
+// （歌曲、播放清單、電台、Podcast），以及最下面的「音樂／影片／播放清單／鬧鐘」切換。
 
 import 'dart:async';
 import 'dart:math';
@@ -28,7 +28,6 @@ import 'settings_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'trash_page.dart';
-import 'video_ui.dart';
 import 'widgets.dart';
 
 class HomePage extends StatefulWidget {
@@ -53,8 +52,8 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
-    // 0 = 歌曲，1 = 歌單，2 = 電台，3 = Podcast，4 = 專輯，5 = 歌手，6 = 資料夾
-    _tab = TabController(length: 7, vsync: this);
+    // 0 = 歌曲，1 = 歌單，2 = 電台，3 = Podcast
+    _tab = TabController(length: 4, vsync: this);
     _tab.addListener(() {
       if (mounted) setState(() {});
     });
@@ -218,35 +217,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  // ignore: unused_element
-  Widget _tabBar(BuildContext context) {
-    return TabBar(
-      controller: _tab,
-      isScrollable: true,
-      tabAlignment: TabAlignment.start,
-      dividerColor: Colors.transparent,
-      indicatorSize: TabBarIndicatorSize.tab,
-      indicatorPadding: const EdgeInsets.symmetric(vertical: 7),
-      indicator: BoxDecoration(
-        gradient: AppColors.accent,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      labelColor: Colors.white,
-      unselectedLabelColor: AppColors.textMid,
-      labelStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-      unselectedLabelStyle: const TextStyle(
-        fontSize: 14.5,
-        fontWeight: FontWeight.w500,
-      ),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      tabs: <Widget>[
-        Tab(text: context.tr('tab_songs')),
-        Tab(text: context.tr('tab_playlists')),
-      ],
-    );
-  }
-
   Widget _body(bool selecting) {
     final Widget music = TabBarView(
       controller: _tab,
@@ -256,9 +226,6 @@ class _HomePageState extends State<HomePage>
         const PlaylistsTab(),
         onlineRadioTab(),
         onlinePodcastTab(),
-        const AlbumsTab(),
-        const GroupListTab(artists: true),
-        const GroupListTab(artists: false),
       ],
     );
     if (!kVideoEnabled && !kNativeEnabled) return music;
@@ -538,26 +505,6 @@ Widget? libraryGate(BuildContext context) {
     );
   }
   return null;
-}
-
-void _openGroup(
-  BuildContext context,
-  LibGroup g, {
-  IconData? icon,
-  List<Color>? colors,
-  bool mosaic = true,
-}) {
-  Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (BuildContext c) => SongListPage(
-        title: g.name,
-        source: () => g.songs,
-        icon: icon,
-        iconColors: colors,
-        mosaic: mosaic,
-      ),
-    ),
-  );
 }
 
 // =====================================================================
@@ -913,136 +860,4 @@ class PlaylistsTab extends StatelessWidget {
   }
 }
 
-// =====================================================================
-// 專輯
-// =====================================================================
 
-class AlbumsTab extends StatelessWidget {
-  const AlbumsTab({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: app,
-      builder: (BuildContext context, Widget? child) {
-        final Widget? gate = libraryGate(context);
-        if (gate != null) return gate;
-        final double width = MediaQuery.of(context).size.width;
-        final double cell = (width - 32 - 14) / 2;
-        final List<LibGroup> list = app.albums;
-        return GridView.builder(
-          key: const PageStorageKey<String>('albums'),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 14,
-            mainAxisExtent: cell + 62,
-          ),
-          itemCount: list.length,
-          itemBuilder: (BuildContext context, int i) =>
-              _AlbumCard(group: list[i], size: cell),
-        );
-      },
-    );
-  }
-}
-
-class _AlbumCard extends StatelessWidget {
-  const _AlbumCard({required this.group, required this.size});
-
-  final LibGroup group;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final String count = context.trn('n_songs', group.songs.length);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: () => _openGroup(context, group, mosaic: false),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            CoverArt(id: group.songs.first.id, size: size, radius: 20),
-            const SizedBox(height: 8),
-            Text(
-              group.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textHi,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '$count · ${group.subtitle}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-
-// =====================================================================
-// 歌手、資料夾
-// =====================================================================
-
-class GroupListTab extends StatelessWidget {
-  const GroupListTab({super.key, required this.artists});
-
-  /// true = 依歌手；false = 依資料夾。
-  final bool artists;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: app,
-      builder: (BuildContext context, Widget? child) {
-        final Widget? gate = libraryGate(context);
-        if (gate != null) return gate;
-        final List<LibGroup> list = artists ? app.artists : app.folders;
-        return ListView.builder(
-          key: PageStorageKey<String>(artists ? 'artists' : 'folders'),
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
-          itemCount: list.length,
-          itemBuilder: (BuildContext c, int i) {
-            final LibGroup g = list[i];
-            return ListTile(
-              leading: artists
-                  ? CoverArt(id: g.songs.first.id, size: 48, radius: 24, circle: true)
-                  : Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.glass,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Icon(Icons.folder_rounded, color: AppColors.violetSoft),
-                    ),
-              title: Text(
-                g.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                context.trn('n_songs', g.songs.length),
-                style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
-              ),
-              onTap: () => _openGroup(c, g, mosaic: false),
-            );
-          },
-        );
-      },
-    );
-  }
-}

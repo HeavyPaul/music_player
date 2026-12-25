@@ -106,7 +106,10 @@ class _GuessAllSheetState extends State<GuessAllSheet> {
   @override
   void initState() {
     super.initState();
-    if (_todo.isNotEmpty) unawaited(_run());
+    if (_todo.isNotEmpty) {
+      _running = true;
+      unawaited(_run());
+    }
   }
 
   @override
@@ -116,7 +119,6 @@ class _GuessAllSheetState extends State<GuessAllSheet> {
   }
 
   Future<void> _run() async {
-    setState(() => _running = true);
     for (final SongModel s in _todo) {
       if (_stop) return;
       try {

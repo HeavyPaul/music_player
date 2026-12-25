@@ -153,9 +153,6 @@ class VipState extends ChangeNotifier {
   /// 這個功能現在能不能用。
   bool can(Feature f) => !lockOn || unlocked || !premium.contains(f);
 
-  /// 這個功能現在是不是被鎖住（畫面上用來把按鈕變成灰色，點下去才會提醒）。
-  bool isLocked(Feature f) => !can(f);
-
   /// 現在能用的最高播放速度。
   double get maxSpeed => can(Feature.fastSpeed) ? kMaxSpeed : kFreeMaxSpeed;
 
@@ -165,11 +162,6 @@ class VipState extends ChangeNotifier {
     if (can(Feature.queue)) return 1 << 30;
     final int left = kFreeQueueMax - queuedNow;
     return left < 0 ? 0 : left;
-  }
-
-  void setUnlocked(bool value) {
-    unlocked = value;
-    notifyListeners();
   }
 
   /// Google Play 剛剛確認：這個帳號有有效的 VIP 訂閱。記下時間，離線的時候靠它撐一陣子。

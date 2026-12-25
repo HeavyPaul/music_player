@@ -47,7 +47,9 @@ class _VipSheet extends StatelessWidget {
 
   Widget _offerButton(BuildContext context, BillingOffer o) {
     final String label = context.tr(
-      o.id == kVipYearlyId ? 'vip_yearly' : 'vip_monthly',
+      o.id == kVipYearlyId
+          ? 'vip_yearly'
+          : (o.id == kVipLifetimeId ? 'vip_lifetime' : 'vip_monthly'),
     );
     final String? regular = o.regular;
     return Padding(
@@ -161,7 +163,7 @@ class _VipSheet extends StatelessWidget {
               kids.add(const SizedBox(height: 8));
               kids.add(
                 Text(
-                  c.tr('vip_renews'),
+                  c.tr('vip_renews2'),
                   style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
                 ),
               );
@@ -188,7 +190,7 @@ class _VipSheet extends StatelessWidget {
               }
               kids.add(
                 Text(
-                  c.tr('vip_renews'),
+                  c.tr('vip_renews2'),
                   style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
                 ),
               );

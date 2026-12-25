@@ -114,17 +114,6 @@ ParsedLyrics parseLyrics(String raw) {
   return ParsedLyrics(lines: all.sublist(a, b), synced: false);
 }
 
-/// 把歌詞轉成純文字（去掉時間標記）。
-String lyricsToPlainText(String raw) {
-  final ParsedLyrics p = parseLyrics(raw);
-  final StringBuffer b = StringBuffer();
-  for (int i = 0; i < p.lines.length; i++) {
-    if (i > 0) b.write('\n');
-    b.write(p.lines[i].text);
-  }
-  return b.toString();
-}
-
 /// 現在播到的那一行（最後一個時間 <= posMs 的行）。還沒到第一行回傳 -1。
 int lineIndexAt(List<LrcLine> lines, int posMs) {
   int lo = 0;

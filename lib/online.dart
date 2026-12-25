@@ -12,9 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'theme.dart';
 
-/// 網路上的歌（電台、Podcast 單集）用的編號都是負的，不會和手機裡的歌撞在一起。
-bool isOnlineId(int id) => id <= -1000;
-
 // ---------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------

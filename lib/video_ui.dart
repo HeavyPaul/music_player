@@ -12,7 +12,6 @@ import 'bg_job.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
-import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'video_merge_ui.dart';
@@ -501,7 +500,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
   }
 
   Future<void> _record() async {
-    final String r = await nativeTools.recordVideo(ownFolder: settings.videoOwnFolder);
+    final String r = await nativeTools.recordVideo();
     if (!mounted) return;
     if (r == 'ok' || r == 'ok_cam') {
       showToast(context, context.tr(r == 'ok' ? 'video_saved' : 'video_saved_cam'));

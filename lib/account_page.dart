@@ -362,6 +362,8 @@ class AccountPage extends StatelessWidget {
           title = '$title · ${c.tr('vip_monthly')}';
         } else if (isVip && vip.plan == 'yearly') {
           title = '$title · ${c.tr('vip_yearly')}';
+        } else if (isVip && vip.plan == 'lifetime') {
+          title = '$title · ${c.tr('vip_lifetime')}';
         }
         if (!isVip) {
           title = testOpen ? 'Test build: all features unlocked' : c.tr('acct_plan_free');
@@ -371,7 +373,9 @@ class AccountPage extends StatelessWidget {
               ? c.tr('vip_monthly')
               : vip.plan == 'yearly'
                   ? c.tr('vip_yearly')
-                  : '';
+                  : vip.plan == 'lifetime'
+                      ? c.tr('vip_lifetime')
+                      : '';
           return Container(
             width: double.infinity,
             margin: const EdgeInsets.symmetric(horizontal: 18),
@@ -448,7 +452,9 @@ class AccountPage extends StatelessWidget {
           );
         }
 
-        if (isVip) {
+        if (isVip && vip.plan == 'lifetime') {
+          lines.add(line(c.tr('acct_lifetime_note'), color: AppColors.textHi));
+        } else if (isVip) {
           if (renews != null) {
             lines.add(
               line(
@@ -466,7 +472,7 @@ class AccountPage extends StatelessWidget {
             ),
           );
         } else {
-          for (final String t in c.tr('acct_free_limits').split('\n')) {
+          for (final String t in c.tr('acct_free_limits2').split('\n')) {
             lines.add(line('•  $t'));
           }
         }
@@ -514,7 +520,7 @@ class AccountPage extends StatelessWidget {
                     onTap: () => unawaited(showVipSheet(c)),
                   ),
                 ),
-              if (isVip && kBillingEnabled)
+              if (isVip && kBillingEnabled && vip.plan != 'lifetime')
                 SizedBox(
                   width: double.infinity,
                   child: GradientButton(
