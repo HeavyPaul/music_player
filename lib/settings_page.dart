@@ -303,12 +303,6 @@ class SettingsPage extends StatelessWidget {
                         ),
                         if (kShowTestPanel) ...<Widget>[
                           _section('Tester'),
-                          _tile(
-                            icon: Icons.bug_report_outlined,
-                            title: 'Play log',
-                            subtitle: 'Recent taps, loads and errors. Send a screenshot if a wrong song plays.',
-                            onTap: () => unawaited(_showPlayLog(context)),
-                          ),
                           ListenableBuilder(
                             listenable: vip,
                             builder: (BuildContext c, Widget? child) {
@@ -372,42 +366,4 @@ class SettingsPage extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 測試用：最近的點歌、載入、錯誤紀錄（點錯歌時截圖給開發者）。
-Future<void> _showPlayLog(BuildContext context) async {
-  final String text = app.playLog.join('\n');
-  await showDialog<void>(
-    context: context,
-    builder: (BuildContext dc) => AlertDialog(
-      title: const Text('Play log'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          reverse: true,
-          child: SelectableText(
-            text.isEmpty ? 'Nothing yet. Play a song first.' : text,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 10.5, height: 1.35),
-          ),
-        ),
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () {
-            unawaited(Clipboard.setData(ClipboardData(text: text)));
-            showToast(dc, 'Copied');
-          },
-          child: const Text('Copy'),
-        ),
-        TextButton(
-          onPressed: () {
-            app.clearPlayLog();
-            Navigator.of(dc).pop();
-          },
-          child: const Text('Clear'),
-        ),
-        TextButton(onPressed: () => Navigator.of(dc).pop(), child: const Text('Close')),
-      ],
-    ),
-  );
 }
