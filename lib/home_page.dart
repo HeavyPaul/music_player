@@ -175,13 +175,10 @@ class _HomePageState extends State<HomePage>
   Widget _songsChip(BuildContext context) {
     final List<String> names = <String>[
       context.tr('tab_songs'),
-      context.tr('tab_albums'),
-      context.tr('tab_artists'),
-      context.tr('tab_folders'),
       context.tr('online_tab_radio'),
       context.tr('online_tab_pod'),
     ];
-    const List<int> pages = <int>[0, 4, 5, 6, 2, 3];
+    const List<int> pages = <int>[0, 2, 3];
     return Align(
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
