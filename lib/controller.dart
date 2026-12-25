@@ -76,6 +76,43 @@ class UserPlaylist {
   }
 }
 
+/// 自動拆開「歌手 - 歌名」的一首歌。
+class SplitItem {
+  const SplitItem(this.song, this.artist, this.title);
+
+  final SongModel song;
+  final String artist;
+  final String title;
+}
+
+/// 拆開的結果。
+class SplitParts {
+  const SplitParts(this.artist, this.title);
+
+  final String artist;
+  final String title;
+}
+
+/// 把「歌手 - 歌名」這種標題拆成兩段。拆不開就是 null。
+/// 破折號至少要有一邊是空格（所以 Jay-Z、T-Pain 這種不會被拆開）；後面常見的 [Official Video]、(Audio) 之類會一起拿掉。
+SplitParts? splitArtistTitle(String raw) {
+  final RegExpMatch? m = RegExp(r'\s+[-–—]\s*|\s*[-–—]\s+').firstMatch(raw);
+  if (m == null) return null;
+  final String artist = raw.substring(0, m.start).trim();
+  String title = raw.substring(m.end).trim();
+  title = title
+      .replaceAll(
+        RegExp(
+          r'\s*[\[\(（【](?:[^\]\)）】]*\b)?(?:official|audio|video|lyrics?|visuali[sz]er|mv|hd|4k|music video|歌词|歌詞|官方|完整版)(?:\b[^\]\)）】]*)?[\]\)）】]',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .trim();
+  if (artist.isEmpty || title.isEmpty || artist.length > 60) return null;
+  return SplitParts(artist, title);
+}
+
 /// 專輯、演出者、資料夾共用的分組。
 class LibGroup {
   LibGroup({required this.key, required this.name, required this.subtitle})
@@ -231,6 +268,9 @@ class AppController extends ChangeNotifier {
   List<LibGroup> albums = <LibGroup>[];
   List<LibGroup> artists = <LibGroup>[];
   List<LibGroup> folders = <LibGroup>[];
+
+  /// 手機裡所有放音樂的資料夾和裡面有幾個音檔（設定的「隱藏資料夾」用）。
+  List<MapEntry<String, int>> folderChoices = <MapEntry<String, int>>[];
   SongSort sortMode = SongSort.title;
   final Map<int, SongModel> _byId = <int, SongModel>{};
 
@@ -283,6 +323,7 @@ class AppController extends ChangeNotifier {
     fx.attach(player, () => segment != null);
     unawaited(eq.attach(player));
     await _loadPrefs();
+    await _loadPodPos();
     try {
       await player.setLoopMode(_savedLoop);
     } catch (_) {
@@ -453,7 +494,7 @@ class AppController extends ChangeNotifier {
       );
       await p.setInt('sort', sortMode.index);
       await p.setBool('shuffle', shuffleOn);
-      await p.setInt('loop', repeatLeft > 0 ? LoopMode.off.index : player.loopMode.index);
+      await p.setInt('loop', player.loopMode.index);
     } catch (_) {
       // 存不到就算了，下次再存。
     }
@@ -736,8 +777,22 @@ class AppController extends ChangeNotifier {
         orderType: OrderType.ASC_OR_SMALLER,
         uriType: UriType.EXTERNAL,
       );
-      songs = all
-          .where((SongModel s) => (s.isMusic ?? true) && s.uri != null)
+      final List<SongModel> raw =
+          all.where((SongModel s) => (s.isMusic ?? true) && s.uri != null).toList();
+      // 讓設定裡的「隱藏資料夾」可以列出所有資料夾（包括已經隱藏的）。
+      final Map<String, int> dirs = <String, int>{};
+      for (final SongModel s in raw) {
+        final String d = _dirOf(s);
+        dirs[d] = (dirs[d] ?? 0) + 1;
+      }
+      folderChoices = dirs.entries.toList()
+        ..sort((MapEntry<String, int> a, MapEntry<String, int> b) =>
+            a.key.toLowerCase().compareTo(b.key.toLowerCase()));
+      final int minMs = settings.minSongSec * 1000;
+      final Set<String> hidden = settings.hiddenFolders.toSet();
+      songs = raw
+          .where((SongModel s) =>
+              (minMs <= 0 || (s.duration ?? minMs) >= minMs) && !hidden.contains(_dirOf(s)))
           .map(_withTitle)
           .toList();
       _byId.clear();
@@ -838,6 +893,37 @@ class AppController extends ChangeNotifier {
     }
     // 還原成原本的名字要重新讀歌庫才會變回來。
     if (restore) await loadLibrary(silent: true);
+  }
+
+  /// 哪些歌「沒有歌手、標題又是『歌手 - 歌名』」：回傳可以自動拆開的歌（只看還沒自己改過的）。
+  List<SplitItem> splitCandidates() {
+    final List<SplitItem> out = <SplitItem>[];
+    for (final SongModel s in songs) {
+      final String? a = s.artist;
+      final bool noArtist = a == null || a.trim().isEmpty || a == '<unknown>';
+      if (!noArtist || _artists.containsKey(s.id)) continue;
+      final SplitParts? r = splitArtistTitle(s.title);
+      if (r != null) out.add(SplitItem(s, r.artist, r.title));
+    }
+    return out;
+  }
+
+  /// 一次把 [list] 裡的歌拆成歌手＋歌名。
+  Future<void> applySplit(List<SplitItem> list) async {
+    for (final SplitItem e in list) {
+      _artists[e.song.id] = e.artist;
+      _titles[e.song.id] = e.title;
+    }
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      Map<String, String> enc(Map<int, String> m) =>
+          m.map((int k, String v) => MapEntry<String, String>('$k', v));
+      await p.setString('song_titles', jsonEncode(enc(_titles)));
+      await p.setString('song_artists', jsonEncode(enc(_artists)));
+    } catch (_) {
+      // 存不到就算了。
+    }
+    await loadLibrary(silent: true);
   }
 
   void setSort(SongSort mode) {
@@ -1523,6 +1609,94 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  // ---------------------------------------------------------------
+  // Podcast：記住每一集聽到哪裡，下次接著聽（音樂不記）
+  // ---------------------------------------------------------------
+
+  final Map<int, int> _podPos = <int, int>{};
+  bool _podHooked = false;
+  int _podTick = 0;
+  int _podSaved = 0;
+  int _podSwitchAt = 0;
+
+  void _hookPodPos() {
+    if (_podHooked) return;
+    _podHooked = true;
+    player.positionStream.listen(_onPodPos);
+    player.playingStream.listen((bool playing) {
+      if (!playing) unawaited(_savePodPos());
+    });
+  }
+
+  Future<void> _loadPodPos() async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      final Object? t = jsonDecode(p.getString('pod_pos') ?? '{}');
+      if (t is Map) {
+        t.forEach((Object? k, Object? v) {
+          final int? id = int.tryParse('$k');
+          if (id != null && v is num) _podPos[id] = v.toInt();
+        });
+      }
+    } catch (_) {
+      // 壞掉就當作沒記過。
+    }
+  }
+
+  Future<void> _savePodPos() async {
+    try {
+      while (_podPos.length > 200) {
+        _podPos.remove(_podPos.keys.first); // 最久沒聽的先忘掉
+      }
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setString(
+        'pod_pos',
+        jsonEncode(_podPos.map((int k, int v) => MapEntry<String, int>('$k', v))),
+      );
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
+
+  void _onPodPos(Duration pos) {
+    final SongModel? s = current;
+    if (s == null || s.isPodcast != true) return;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    // 剛換集的幾秒不記（位置還是上一集的）。
+    if (now - _podSwitchAt < 3000 || now - _podTick < 4000) return;
+    _podTick = now;
+    final int dur = player.duration?.inMilliseconds ?? 0;
+    final int ms = pos.inMilliseconds;
+    if (dur > 0 && ms > dur - 30000) {
+      // 聽完了：下次從頭開始。
+      if (_podPos.remove(s.id) != null) unawaited(_savePodPos());
+      return;
+    }
+    if (ms < 5000) return;
+    _podPos.remove(s.id);
+    _podPos[s.id] = ms;
+    if (now - _podSaved > 15000) {
+      _podSaved = now;
+      unawaited(_savePodPos());
+    }
+  }
+
+  /// 換到一首歌：如果是 Podcast 而且以前聽過一半，就接著聽。
+  void _podSwitched(SongModel song) {
+    _podSwitchAt = DateTime.now().millisecondsSinceEpoch;
+    if (song.isPodcast != true) return;
+    _hookPodPos();
+    final int? at = _podPos[song.id];
+    if (at == null || at < 10000) return;
+    unawaited(() async {
+      try {
+        await player.seek(Duration(milliseconds: at));
+      } catch (_) {
+        // 跳不過去就從頭聽。
+      }
+    }());
+  }
+
   void _onSequence(SequenceState? state) {
     _seqLen = state?.sequence.length ?? 0;
     _seqIndex = state?.currentIndex ?? -1;
@@ -1537,6 +1711,7 @@ class AppController extends ChangeNotifier {
     if (_q.curUid == uid && current?.id == song.id) return;
     _q.curUid = uid;
     current = song;
+    _podSwitched(song);
     if (_gone.isNotEmpty) _purgeGone();
     final AbSegment? seg = segment;
     if (seg != null && seg.uid != uid) {
@@ -1814,68 +1989,19 @@ class AppController extends ChangeNotifier {
     unawaited(_save());
   }
 
-  /// 「這首再聽幾次」還剩幾次（0 = 沒在數）。數的時候播放器是單曲循環，數到了就改回不重複。
-  int repeatLeft = 0;
-  Duration _lastPos = Duration.zero;
-  int _countIndex = -1;
-  bool _posHooked = false;
-
-  void _hookPosition() {
-    if (_posHooked) return;
-    _posHooked = true;
-    player.positionStream.listen(_onPos);
-  }
-
-  void _onPos(Duration pos) {
-    final Duration last = _lastPos;
-    _lastPos = pos;
-    if (repeatLeft <= 0) return;
-    // 換歌了（自己按下一首、或選了別首）：不再數。
-    if (_seqIndex != _countIndex) {
-      repeatLeft = 0;
-      unawaited(player.setLoopMode(LoopMode.off));
-      notifyListeners();
-      return;
-    }
-    final Duration? dur = player.duration;
-    if (dur == null || dur.inMilliseconds < 3000) return;
-    // 一輪播完、跳回開頭 = 又聽了一次。
-    final bool wrapped = last.inMilliseconds > dur.inMilliseconds - 2500 &&
-        pos.inMilliseconds < dur.inMilliseconds - 6000 &&
-        pos.inMilliseconds < last.inMilliseconds;
-    if (!wrapped) return;
-    repeatLeft -= 1;
-    if (repeatLeft <= 0) {
-      // 最後一次：播完這一遍就接著放下一首。
-      unawaited(player.setLoopMode(LoopMode.off));
-    }
-    notifyListeners();
-  }
-
-  /// 重複設定。[mode]：'off' 不重複、'all' 整份清單重複、'one' 這首一直重複、'times' 這首再聽 [times] 次。
-  Future<void> setRepeat(String mode, {int times = 0}) async {
-    _hookPosition();
-    repeatLeft = 0;
-    switch (mode) {
-      case 'all':
+  /// 點一下換一種重複：不重複 → 整份清單重複 → 一直重複這首 → 不重複。
+  Future<void> cycleRepeat() async {
+    switch (player.loopMode) {
+      case LoopMode.off:
         await player.setLoopMode(LoopMode.all);
         break;
-      case 'one':
+      case LoopMode.all:
         await player.setLoopMode(LoopMode.one);
         break;
-      case 'times':
-        if (times > 0 && _seqIndex >= 0) {
-          _countIndex = _seqIndex;
-          repeatLeft = times;
-          await player.setLoopMode(LoopMode.one);
-        } else {
-          await player.setLoopMode(LoopMode.off);
-        }
-        break;
-      default:
+      case LoopMode.one:
         await player.setLoopMode(LoopMode.off);
+        break;
     }
-    // 「再聽幾次」不存起來：下次打開 App 回到不重複（存的是永久重複那種）。
     unawaited(_save());
     notifyListeners();
   }

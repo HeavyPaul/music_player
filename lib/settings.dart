@@ -35,6 +35,12 @@ class AppSettings extends ChangeNotifier {
   /// 錄影直接存進 Movies/Soundlight Clips（預設開啟）。關掉就讓相機放在它自己的資料夾。
   bool videoOwnFolder = true;
 
+  /// 不顯示比這個秒數還短的音檔（0 = 全部顯示）。語音訊息、錄音常常很短。
+  int minSongSec = 0;
+
+  /// 不要出現在歌曲列表的資料夾。
+  List<String> hiddenFolders = <String>[];
+
   /// 自己選的頭像圖檔路徑（空白 = 用預設的貓咪）。
   String avatarPath = '';
 
@@ -72,6 +78,8 @@ class AppSettings extends ChangeNotifier {
       videoOwnFolder = p.getBool('video_own_folder') ?? true;
       countdownSource = p.getString('countdown_source') ?? '';
       avatarPath = p.getString('avatar_path') ?? '';
+      minSongSec = p.getInt('min_song_sec') ?? 0;
+      hiddenFolders = p.getStringList('hidden_folders') ?? <String>[];
       final int? oldSong = p.getInt('countdown_song');
       if (countdownSource.isEmpty && oldSong != null && oldSong > 0) {
         countdownSource = 'song:$oldSong';
@@ -105,6 +113,28 @@ class AppSettings extends ChangeNotifier {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setBool('lyrics_auto', value);
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
+
+  Future<void> setMinSongSec(int sec) async {
+    minSongSec = sec;
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setInt('min_song_sec', sec);
+    } catch (_) {
+      // 存不到就算了。
+    }
+  }
+
+  Future<void> setHiddenFolders(List<String> folders) async {
+    hiddenFolders = List<String>.of(folders);
+    notifyListeners();
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      await p.setStringList('hidden_folders', hiddenFolders);
     } catch (_) {
       // 存不到就算了。
     }

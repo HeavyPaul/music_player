@@ -136,6 +136,24 @@ class _EditSongSheetState extends State<_EditSongSheet> {
                 style: const TextStyle(color: AppColors.textHi),
                 decoration: InputDecoration(labelText: context.tr('edit_artist')),
               ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () {
+                    final SplitParts? r = splitArtistTitle(_title.text);
+                    if (r == null) {
+                      showToast(context, context.tr('split_none'));
+                      return;
+                    }
+                    setState(() {
+                      _artist.text = r.artist;
+                      _title.text = r.title;
+                    });
+                  },
+                  icon: const Icon(Icons.call_split_rounded),
+                  label: Text(context.tr('split_one')),
+                ),
+              ),
               const SizedBox(height: 6),
               Text(
                 context.tr('edit_note'),

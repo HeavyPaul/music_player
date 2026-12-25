@@ -28,8 +28,7 @@ class WidgetSync {
     if (name == 'shuffle') {
       app.toggleShuffle();
     } else if (name == 'repeat') {
-      final LoopMode m = app.player.loopMode;
-      unawaited(app.setRepeat(m == LoopMode.off ? 'all' : (m == LoopMode.all ? 'one' : 'off')));
+      unawaited(app.cycleRepeat());
     } else if (name == 'fav' && song != null) {
       app.toggleFav(song);
     }
@@ -48,7 +47,7 @@ class WidgetSync {
     final bool playing = app.player.playing;
     final bool shuffle = app.shuffleOn;
     final LoopMode lm = app.player.loopMode;
-    final int repeat = (lm == LoopMode.off && app.repeatLeft == 0) ? 0 : (lm == LoopMode.all ? 1 : 2);
+    final int repeat = lm == LoopMode.off ? 0 : (lm == LoopMode.all ? 1 : 2);
     final bool fav = song != null && app.isFav(song.id);
     final int songId = song == null ? 0 : song.id;
     final String cover = song == null ? '' : (app.coverPathOf(song.id) ?? '');

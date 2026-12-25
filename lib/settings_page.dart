@@ -1,5 +1,7 @@
 // 這個檔案管「設定」頁：語言、自動找歌詞、重新掃描、關於。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
@@ -85,6 +87,141 @@ class SettingsPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 把所有「沒有歌手、標題是『歌手 - 歌名』」的歌一次拆開（先給你看範例，確定才改）。
+  Future<void> _splitAll(BuildContext context) async {
+    final List<SplitItem> list = app.splitCandidates();
+    if (list.isEmpty) {
+      showToast(context, context.tr('split_none_all'));
+      return;
+    }
+    final bool? ok = await showAppSheet<bool>(
+      context,
+      (BuildContext c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.75),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+                child: Text(
+                  c.tr('split_confirm', <String, String>{'n': '${list.length}'}),
+                  style: const TextStyle(color: AppColors.textHi, fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: <Widget>[
+                    for (final SplitItem e in list.take(8))
+                      ListTile(
+                        dense: true,
+                        title: Text(
+                          e.song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppColors.textLow),
+                        ),
+                        subtitle: Text(
+                          '${e.artist}  ·  ${e.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 6, 22, 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    TextButton(onPressed: () => Navigator.of(c).pop(false), child: Text(c.tr('cancel'))),
+                    const SizedBox(width: 8),
+                    FilledButton(onPressed: () => Navigator.of(c).pop(true), child: Text(c.tr('split_apply'))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await app.applySplit(list);
+    if (context.mounted) showToast(context, context.tr('split_done', <String, String>{'n': '${list.length}'}));
+  }
+
+  /// 選哪些資料夾裡的音檔不要出現在歌曲列表。
+  Future<void> _pickHiddenFolders(BuildContext context) async {
+    final Set<String> hidden = settings.hiddenFolders.toSet();
+    final bool? ok = await showAppSheet<bool>(
+      context,
+      (BuildContext c) => StatefulBuilder(
+        builder: (BuildContext c2, StateSetter set) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(c2).size.height * 0.7,
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      c2.tr('set_hide_folders'),
+                      style: const TextStyle(color: AppColors.textHi, fontSize: 18, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    children: <Widget>[
+                      for (final MapEntry<String, int> e in app.folderChoices)
+                        CheckboxListTile(
+                          value: hidden.contains(e.key),
+                          onChanged: (bool? v) => set(() {
+                            if (v == true) {
+                              hidden.add(e.key);
+                            } else {
+                              hidden.remove(e.key);
+                            }
+                          }),
+                          title: Text(
+                            e.key.split('/').where((String x) => x.isNotEmpty).lastOrNull ?? e.key,
+                            style: const TextStyle(color: AppColors.textHi),
+                          ),
+                          subtitle: Text(
+                            '${e.key}  ·  ${c2.trn('n_songs', e.value)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: AppColors.textLow, fontSize: 12),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 6, 22, 12),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(c2).pop(true),
+                      child: Text(c2.tr('save')),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    await settings.setHiddenFolders(hidden.toList());
+    await app.loadLibrary(silent: true);
   }
 
   Widget _tile({
@@ -333,6 +470,55 @@ class SettingsPage extends StatelessWidget {
                             if (kVideoEnabled) videos.load();
                             showToast(context, context.tr('settings_rescanning'));
                           },
+                        ),
+                        _tile(
+                          icon: Icons.timer_off_outlined,
+                          title: context.tr('set_min_len'),
+                          subtitle: settings.minSongSec == 0
+                              ? context.tr('set_min_len_off')
+                              : context.tr('set_min_len_on', <String, String>{'n': '${settings.minSongSec}'}),
+                          onTap: () async {
+                            final int? v = await showAppSheet<int>(
+                              context,
+                              (BuildContext c) => SafeArea(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    for (final int n in <int>[0, 15, 30, 60])
+                                      ListTile(
+                                        title: Text(
+                                          n == 0
+                                              ? c.tr('set_min_len_off')
+                                              : c.tr('set_min_len_on', <String, String>{'n': '$n'}),
+                                          style: TextStyle(
+                                            color: settings.minSongSec == n ? AppColors.pink : AppColors.textHi,
+                                            fontWeight: settings.minSongSec == n ? FontWeight.w800 : FontWeight.w500,
+                                          ),
+                                        ),
+                                        onTap: () => Navigator.of(c).pop(n),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                            if (v == null) return;
+                            await settings.setMinSongSec(v);
+                            await app.loadLibrary(silent: true);
+                          },
+                        ),
+                        _tile(
+                          icon: Icons.call_split_rounded,
+                          title: context.tr('split_all'),
+                          subtitle: context.tr('split_all_sub'),
+                          onTap: () => unawaited(_splitAll(context)),
+                        ),
+                        _tile(
+                          icon: Icons.folder_off_outlined,
+                          title: context.tr('set_hide_folders'),
+                          subtitle: settings.hiddenFolders.isEmpty
+                              ? context.tr('set_hide_folders_sub')
+                              : context.tr('set_hide_folders_n', <String, String>{'n': '${settings.hiddenFolders.length}'}),
+                          onTap: () => unawaited(_pickHiddenFolders(context)),
                         ),
                         if (kNativeEnabled)
                           _tile(

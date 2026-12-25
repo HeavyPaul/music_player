@@ -581,6 +581,7 @@ SongModel _synthetic({
   required String album,
   required String uri,
   required int lengthMs,
+  bool podcast = false,
 }) {
   return SongModel(<dynamic, dynamic>{
     '_id': id,
@@ -607,7 +608,7 @@ SongModel _synthetic({
     'is_audiobook': false,
     'is_music': true,
     'is_notification': false,
-    'is_podcast': false,
+    'is_podcast': podcast,
     'is_ringtone': false,
   });
 }
@@ -628,4 +629,5 @@ SongModel songOfEpisode(PodcastShow show, PodcastEpisode e) => _synthetic(
       album: show.title,
       uri: e.url,
       lengthMs: e.durationSec * 1000,
+      podcast: true,
     );

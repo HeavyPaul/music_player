@@ -494,6 +494,12 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
               if (kNativeEnabled && song.id > -1000)
                 IconButton(
+                  tooltip: context.tr('send_friend'),
+                  icon: const Icon(Icons.ios_share_rounded, color: AppColors.textMid, size: 28),
+                  onPressed: () => unawaited(shareSongFlow(context, song)),
+                ),
+              if (kNativeEnabled && song.id > -1000)
+                IconButton(
                   tooltip: context.tr('menu_youtube'),
                   icon: const Icon(Icons.smart_display_rounded, color: AppColors.textMid, size: 30),
                   onPressed: () => unawaited(openSongOnYoutube(context, song)),
@@ -552,7 +558,6 @@ class _PlayerPageState extends State<PlayerPage> {
                   return IconButton(
                     iconSize: 26,
                     tooltip: context.tr('repeat'),
-                    // repeatLeft 在 app 裡；這裡跟著 loopMode 一起重畫
                     icon: Icon(
                       mode == LoopMode.one
                           ? Icons.repeat_one_rounded
@@ -561,7 +566,19 @@ class _PlayerPageState extends State<PlayerPage> {
                           ? AppColors.textLow
                           : AppColors.pink,
                     ),
-                    onPressed: () => unawaited(showRepeatSheet(context)),
+                    onPressed: () {
+                      // 點一下換下一種，下面跳一行說明現在是哪一種。
+                      final LoopMode next = mode == LoopMode.off
+                          ? LoopMode.all
+                          : (mode == LoopMode.all ? LoopMode.one : LoopMode.off);
+                      unawaited(app.cycleRepeat());
+                      showToast(
+                        context,
+                        context.tr(next == LoopMode.off
+                            ? 'rep_off'
+                            : (next == LoopMode.all ? 'rep_all' : 'rep_one_msg')),
+                      );
+                    },
                   );
                 },
               ),
@@ -792,70 +809,3 @@ class _SeekBarState extends State<SeekBar> {
 }
 
 
-/// 點「重複」：選不重複、整份清單重複、這首再聽 1～5 次、或這首一直重複到取消。
-Future<void> showRepeatSheet(BuildContext context) async {
-  final LoopMode mode = app.player.loopMode;
-  final int left = app.repeatLeft;
-  Widget row(IconData icon, String label, bool on, String m, {int times = 0, String? toast}) {
-    return Builder(
-      builder: (BuildContext c) => ListTile(
-        leading: Icon(icon, color: on ? AppColors.pink : AppColors.textMid),
-        title: Text(
-          label,
-          style: TextStyle(
-            color: on ? AppColors.pink : AppColors.textHi,
-            fontWeight: on ? FontWeight.w800 : FontWeight.w500,
-          ),
-        ),
-        trailing: on ? const Icon(Icons.check_rounded, color: AppColors.pink) : null,
-        onTap: () {
-          Navigator.of(c).pop();
-          unawaited(app.setRepeat(m, times: times));
-          showToast(context, toast ?? label);
-        },
-      ),
-    );
-  }
-
-  await showAppSheet<void>(context, (BuildContext c) {
-    return SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                c.tr('repeat'),
-                style: const TextStyle(
-                  color: AppColors.textHi,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-          row(Icons.repeat_rounded, c.tr('rep_off'), mode == LoopMode.off && left == 0, 'off'),
-          row(Icons.repeat_rounded, c.tr('rep_all'), mode == LoopMode.all, 'all'),
-          for (int n = 1; n <= 5; n++)
-            row(
-              Icons.repeat_one_rounded,
-              c.tr('rep_times', <String, String>{'n': '$n'}),
-              left == n,
-              'times',
-              times: n,
-              toast: c.tr('rep_times_msg', <String, String>{'n': '$n'}),
-            ),
-          row(
-            Icons.repeat_one_rounded,
-            c.tr('rep_forever'),
-            mode == LoopMode.one && left == 0,
-            'one',
-          ),
-          const SizedBox(height: 10),
-        ],
-      ),
-    );
-  });
-}
