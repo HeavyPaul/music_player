@@ -1,0 +1,81 @@
+name: Build Google Play bundle (AAB)
+
+# Run it by hand: GitHub -> Actions -> "Build Google Play bundle (AAB)" -> Run workflow.
+# It builds the signed .aab file that you upload to Google Play Console.
+# SOUNDLIGHT_FRIENDS=true means the friends-test version: store build, but every feature is open (no VIP lock).
+# When you start charging for VIP, delete the --dart-define=SOUNDLIGHT_FRIENDS=true part below.
+# Needs 4 GitHub secrets: UPLOAD_KEYSTORE_BASE64, UPLOAD_KEYSTORE_PASSWORD, UPLOAD_KEY_ALIAS, UPLOAD_KEY_PASSWORD.
+on:
+  workflow_dispatch:
+
+env:
+  # The app's package name on Google Play. It becomes PERMANENT the first time a bundle is uploaded to Google Play,
+  # so change it here BEFORE that if you want a different one (lowercase letters, digits, underscores, dots).
+  SOUNDLIGHT_APP_ID: com.ailume.soundlife
+  # Where the upload key file is written on the build machine (it is deleted at the end).
+  SOUNDLIGHT_KEYSTORE: /tmp/upload-key.jks
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the signing secrets exist
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in UPLOAD_KEYSTORE_BASE64 UPLOAD_KEYSTORE_PASSWORD UPLOAD_KEY_ALIAS UPLOAD_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The GitHub secret $name is missing. Add it under Settings > Secrets and variables > Actions."
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Write the upload key file
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+        run: echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$SOUNDLIGHT_KEYSTORE"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project
+        run: flutter create --org com.yourname.musicplayer --project-name music_player --platforms=android .
+
+      - name: Patch manifest, package name and signing
+        env:
+          SOUNDLIGHT_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          SOUNDLIGHT_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          SOUNDLIGHT_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: python3 tools/patch_android.py
+
+      - run: flutter pub get
+
+      - name: Build the app bundle
+        env:
+          SOUNDLIGHT_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          SOUNDLIGHT_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          SOUNDLIGHT_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: flutter build appbundle --release --dart-define=SOUNDLIGHT_STORE=true --dart-define=SOUNDLIGHT_FRIENDS=true
+
+      - name: Delete the upload key file
+        if: always()
+        run: rm -f "$SOUNDLIGHT_KEYSTORE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soundlight-play-bundle
+          path: build/app/outputs/bundle/release/app-release.aab
