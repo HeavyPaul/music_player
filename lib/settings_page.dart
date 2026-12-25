@@ -15,6 +15,7 @@ import 'entitlements.dart';
 import 'eq_controller.dart';
 import 'eq_ui.dart';
 import 'fx_ui.dart';
+import 'guide_page.dart';
 import 'i18n.dart';
 import 'playback_fx.dart';
 import 'ringtone_ui.dart';
@@ -287,6 +288,12 @@ class SettingsPage extends StatelessWidget {
                             },
                           ),
                         _section(context.tr('settings_about')),
+                        _tile(
+                          icon: Icons.menu_book_outlined,
+                          title: context.tr('about_guide'),
+                          subtitle: context.tr('guide_intro'),
+                          onTap: () => openGuide(context),
+                        ),
                         _tile(
                           icon: Icons.info_outline_rounded,
                           title: context.tr('settings_about_app'),

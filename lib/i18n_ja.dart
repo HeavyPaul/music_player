@@ -229,6 +229,8 @@ const Map<String, String> kStringsJa = <String, String>{
   'online_unsave': 'マイ局から削除',
   'online_empty_pod': '上でポッドキャストを検索するか、RSSリンクを貼り付けてください。エピソードはダウンロードせずにストリーミング再生されます。',
   'online_credit': '局リスト：radio-browser.info、ポッドキャスト検索：Apple。ストリームの権利は各権利者に帰属します。Wi-Fi以外ではモバイルデータを使います。',
+  'act_alarm_off': 'アラーム {t} をオフにしました',
+  'play_ends_early': 'すぐに終わってしまいます：{name}。ファイルが壊れている可能性があります。',
   'act_title': 'アクティビティ',
   'act_tab_notes': '通知',
   'act_tab_history': '履歴',

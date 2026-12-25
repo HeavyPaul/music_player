@@ -22,6 +22,7 @@ import 'lyrics_service.dart';
 import 'native_tools.dart';
 import 'playback_fx.dart';
 import 'queue_model.dart';
+import 'start_guard.dart';
 import 'wave_art.dart';
 import 'settings.dart';
 
@@ -292,6 +293,16 @@ class AppController extends ChangeNotifier {
   // ---- 播放紀錄（除錯用）：最近的點歌、載入、錯誤。出問題時看這裡就知道原因 ----
   final List<String> _playLog = <String>[];
   int _startSeq = 0;
+
+  // ---- 看守「剛點的歌被播放器自己跳掉」：偵測到就重新載入一次（判斷條件在 start_guard.dart）----
+  int _userCmds = 0; // 我們自己下過幾次換歌、改佇列的指令
+  int _guardSeq = -1; // 正在看守的那一次載入（-1＝沒有）
+  int _guardUid = -1; // 那次要播的那一格
+  int _guardCmds = 0; // 點歌當下的指令數
+  int _guardOkAt = 0; // 載入完成的時間（0＝還沒完成）
+  bool _guardSeen = false; // 播放器真的停在那一格過
+  int _guardTries = 0; // 已經補救過幾次
+  int _guardSongMs = -1; // 那首歌的長度（毫秒）
 
   /// 最近的播放紀錄（舊的在前）。
   List<String> get playLog => List<String>.unmodifiable(_playLog);
@@ -1362,6 +1373,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _changed() {
+    _userCmds++;
     notifyListeners();
     unawaited(_enqueue(_syncNow));
   }
@@ -1431,6 +1443,9 @@ class AppController extends ChangeNotifier {
       wantSet.add(e.uid);
     }
     final List<int> have = _haveUids(src);
+    int nRemove = 0;
+    int nMove = 0;
+    int nInsert = 0;
 
     // 第一步：把不需要的都移除（連續的一次移除）。
     int i = have.length - 1;
@@ -1443,6 +1458,7 @@ class AppController extends ChangeNotifier {
       while (j - 1 >= 0 && !wantSet.contains(have[j - 1])) {
         j -= 1;
       }
+      nRemove += i + 1 - j;
       await src.removeRange(j, i + 1);
       have.removeRange(j, i + 1);
       i = j - 1;
@@ -1473,6 +1489,7 @@ class AppController extends ChangeNotifier {
         have.length - p > 40 &&
         curAt >= 0 &&
         curAt < p) {
+      nRemove += have.length - p;
       await src.removeRange(p, have.length);
       have.removeRange(p, have.length);
     }
@@ -1496,6 +1513,7 @@ class AppController extends ChangeNotifier {
           }
         }
         if (found < 0) break;
+        nMove += 1;
         await src.move(found, idx);
         final int moved = have.removeAt(found);
         have.insert(idx, moved);
@@ -1511,6 +1529,7 @@ class AppController extends ChangeNotifier {
         freshUids.add(want[k].uid);
         k += 1;
       }
+      nInsert += fresh.length;
       await src.insertAll(idx, fresh);
       have.insertAll(idx, freshUids);
       haveSet.addAll(freshUids);
@@ -1519,7 +1538,11 @@ class AppController extends ChangeNotifier {
 
     // 保險：如果還有多的，砍掉。
     if (have.length > want.length) {
+      nRemove += have.length - want.length;
       await src.removeRange(want.length, have.length);
+    }
+    if (nRemove + nMove + nInsert > 0) {
+      _plog('SYNC remove=$nRemove move=$nMove insert=$nInsert | ${_pstate()}');
     }
   }
 
@@ -1671,10 +1694,12 @@ class AppController extends ChangeNotifier {
     }
     final SongModel? song = _known[songId];
     if (song == null) return;
+    if (_guardSeq == _startSeq && uid == _guardUid) _guardSeen = true;
     if (_q.curUid == uid && current?.id == song.id) return;
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_checkFalseSkip(uid, song, nowMs)) return;
     _q.curUid = uid;
     current = song;
-    final int nowMs = DateTime.now().millisecondsSinceEpoch;
     final int sinceMs = nowMs - _lastSeqAt;
     if (_lastSeqAt > 0 && sinceMs < 4000 && player.playing) {
       _plog('EARLY END: "$_lastSeqTitle" (says ${_lastSeqDur}s long) was left after ${sinceMs}ms');
@@ -1694,6 +1719,59 @@ class AppController extends ChangeNotifier {
       _recordPlay(song);
     }
     notifyListeners();
+  }
+
+  /// 剛點的歌載入好、開始播放沒多久，播放器沒有任何指令就自己跳到別首：
+  /// 重新載入一次（只補救一次）。補救之後還是一樣，就告訴使用者這個檔案有問題。
+  /// 回傳 true＝這次換歌是不正常的，呼叫的人不要把它當成現在這首。
+  bool _checkFalseSkip(int newUid, SongModel moved, int nowMs) {
+    final bool bad = looksLikeFalseSkip(
+      armed: _guardSeq == _startSeq,
+      targetSeen: _guardSeen,
+      okAtMs: _guardOkAt,
+      nowMs: nowMs,
+      prevUid: _q.curUid,
+      newUid: newUid,
+      targetUid: _guardUid,
+      cmdsNow: _userCmds,
+      cmdsAtArm: _guardCmds,
+      songMs: _guardSongMs,
+      speed: player.speed,
+      playing: player.playing,
+    );
+    if (!bad) return false;
+    final int at = _q.indexOfUid(_guardUid);
+    if (at < 0) return false;
+    final SongModel? target = _known[_q.entries[at].songId];
+    final String name = target?.title ?? '';
+    final int after = nowMs - _guardOkAt;
+    _plog(
+      'FALSE SKIP: "$name" (says ${_guardSongMs ~/ 1000}s) was left ${after}ms after it started, '
+      'nothing asked for it; the player went to "${moved.title}" (try ${_guardTries + 1})',
+    );
+    if (_guardTries >= 1) {
+      // 重新載入過了還是一開始就結束：這個檔案本身有問題，照播放器的決定繼續播下一首。
+      _guardSeq = -1;
+      plainToast(trNow('play_ends_early', <String, String>{'name': name}));
+      return false;
+    }
+    unawaited(player.pause());
+    unawaited(_startFromModel(at, retry: true, recovered: true));
+    return true;
+  }
+
+  /// 開始看守這一次載入（片段、電台、Podcast、不知道長度的歌不看守）。
+  void _armGuard(int seq, QEntry target, bool recovered) {
+    final SongModel? s = _known[target.songId];
+    final int ms = s?.duration ?? -1;
+    final bool watch = !target.isClip && target.songId >= 0 && ms > 0;
+    _guardSeq = watch ? seq : -1;
+    _guardUid = target.uid;
+    _guardCmds = _userCmds;
+    _guardOkAt = 0;
+    _guardSeen = false;
+    _guardTries = recovered ? 1 : 0;
+    _guardSongMs = ms;
   }
 
   /// 以 list 當作播放佇列，從第 index 首開始播。
@@ -1756,7 +1834,11 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<bool> _startFromModel(int start, {bool retry = false}) async {
+  Future<bool> _startFromModel(
+    int start, {
+    bool retry = false,
+    bool recovered = false,
+  }) async {
     _dropSegment();
     notifyListeners();
     // 現在就把清單拍下來：排隊的工作可能晚一點才輪到，這時模型可能又被改了。
@@ -1766,6 +1848,7 @@ class AppController extends ChangeNotifier {
     // 網路電台／Podcast 連線可能比較慢，多等一下；本機的歌 25 秒沒好就算失敗。
     final Duration loadLimit = Duration(seconds: target.songId < 0 ? 45 : 25);
     final int seq = ++_startSeq;
+    _armGuard(seq, target, recovered);
     final int askedAt = DateTime.now().millisecondsSinceEpoch;
     bool ok = false;
     await _enqueue(() async {
@@ -1815,8 +1898,12 @@ class AppController extends ChangeNotifier {
           _plog('LOAD #$seq seek failed: $e');
         }
       }
+      if (_guardSeq == seq) _guardOkAt = DateTime.now().millisecondsSinceEpoch;
       unawaited(player.play());
-      _plog('LOAD #$seq ok | ${_pstate()}');
+      _plog(
+        'LOAD #$seq ok | ${_pstate()} pos=${player.position.inMilliseconds}ms '
+        'dur=${player.duration?.inMilliseconds}ms speed=${player.speed}',
+      );
     });
     if (ok) _watchStart(seq, target, retry);
     unawaited(_save());
@@ -1882,6 +1969,7 @@ class AppController extends ChangeNotifier {
     unawaited(_enqueue(() async {
       if (player.processingState == ProcessingState.completed &&
           player.hasNext) {
+        _userCmds++;
         await player.seekToNext();
         unawaited(player.play());
       }
@@ -1924,6 +2012,7 @@ class AppController extends ChangeNotifier {
 
   /// 跳去播佇列裡的某一格（用那一格的 uid 找）。
   Future<void> jumpToEntry(int uid) {
+    _userCmds++;
     return _enqueue(() async {
       await _syncNow();
       final int idx = _q.indexOfUid(uid);
@@ -1949,10 +2038,14 @@ class AppController extends ChangeNotifier {
   }
 
   void next() {
+    _userCmds++;
+    _plog('CMD next | ${_pstate()}');
     unawaited(_skip(1));
   }
 
   void previous() {
+    _userCmds++;
+    _plog('CMD previous | ${_pstate()}');
     if (player.position.inSeconds > 3) {
       unawaited(player.seek(Duration.zero));
     } else if (player.loopMode == LoopMode.one) {
@@ -2017,6 +2110,7 @@ class AppController extends ChangeNotifier {
   void startSegment(int startMs, int endMs, bool loop) {
     final QEntry? e = currentEntry;
     if (e == null || e.isClip) return;
+    _userCmds++;
     int end = endMs;
     // 結束點就是歌曲最後面的話，提早 0.25 秒：不然播放器可能先跳到下一首，來不及重複。
     final int total = player.duration?.inMilliseconds ?? 0;
@@ -2071,6 +2165,7 @@ class AppController extends ChangeNotifier {
       _dropSegment();
       notifyListeners();
       if (player.hasNext) {
+        _userCmds++;
         unawaited(player.seekToNext());
       } else {
         unawaited(player.pause());

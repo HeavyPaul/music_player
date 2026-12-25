@@ -229,6 +229,8 @@ const Map<String, String> kStringsKo = <String, String>{
   'online_unsave': '내 방송국에서 삭제',
   'online_empty_pod': '위에서 팟캐스트를 검색하거나 RSS 링크를 붙여넣으세요. 에피소드는 다운로드 없이 스트리밍으로 재생돼요.',
   'online_credit': '방송국 목록: radio-browser.info, 팟캐스트 검색: Apple. 스트림의 권리는 각 소유자에게 있으며, Wi-Fi가 아닐 때는 모바일 데이터를 사용해요.',
+  'act_alarm_off': '알람 {t} 꺼짐',
+  'play_ends_early': '바로 끝나요: {name}. 파일이 손상되었을 수 있어요.',
   'act_title': '활동',
   'act_tab_notes': '알림',
   'act_tab_history': '기록',

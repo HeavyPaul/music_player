@@ -229,6 +229,8 @@ const Map<String, String> kStringsId = <String, String>{
   'online_unsave': 'Hapus dari stasiun saya',
   'online_empty_pod': 'Cari podcast di atas, atau tempel tautan RSS-nya. Episode diputar secara streaming, tidak diunduh.',
   'online_credit': 'Daftar stasiun: radio-browser.info. Pencarian podcast: Apple. Siaran milik pemiliknya masing-masing dan memakai data seluler saat tidak memakai Wi-Fi.',
+  'act_alarm_off': 'Alarm {t} dimatikan',
+  'play_ends_early': 'Langsung berhenti: {name}. File mungkin rusak.',
   'act_title': 'Aktivitas',
   'act_tab_notes': 'Notifikasi',
   'act_tab_history': 'Riwayat',

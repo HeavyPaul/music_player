@@ -64,7 +64,9 @@ class EqController extends ChangeNotifier {
     _player = player;
     await _load();
     _sessionSub = player.androidAudioSessionIdStream.listen((int? id) {
-      if (id != null && id > 0) unawaited(refresh(force: true));
+      // 等化器沒開的時候不去碰播放器的音訊：剛開始播放的那一瞬間，播放器最脆弱。
+      // （打開等化器頁面、或把它開起來的時候，才會接上去。）
+      if (enabled && id != null && id > 0) unawaited(refresh(force: true));
     });
     _stateSub = player.playerStateStream.listen((PlayerState s) {
       if (s.processingState == ProcessingState.ready && enabled) {

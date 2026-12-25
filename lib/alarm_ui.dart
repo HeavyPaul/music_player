@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'activity_page.dart' show ActivityBell;
 import 'alarm.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -158,6 +159,8 @@ class _AlarmPageState extends State<AlarmPage> {
                       ),
                     ),
                   ),
+                  const Spacer(),
+                  const ActivityBell(),
                 ],
               ),
             ),

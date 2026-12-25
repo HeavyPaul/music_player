@@ -229,6 +229,8 @@ const Map<String, String> kStringsZhCn = <String, String>{
   'online_unsave': '从我的电台移除',
   'online_empty_pod': '在上面搜索播客，或粘贴它的 RSS 链接。单集是直接在线播放，不会下载。',
   'online_credit': '电台列表来自 radio-browser.info，播客搜索来自 Apple。流媒体内容属于各自的所有者；没有连接 Wi-Fi 时会使用移动数据。',
+  'act_alarm_off': '已关闭闹钟 {t}',
+  'play_ends_early': '一开始就结束了：{name}。文件可能已损坏。',
   'act_title': '活动',
   'act_tab_notes': '通知',
   'act_tab_history': '历史记录',

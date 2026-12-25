@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'config.dart';
-import 'guide_page.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'theme.dart';
@@ -148,12 +147,6 @@ class AboutPage extends StatelessWidget {
                         style: TextStyle(color: AppColors.textMid, fontSize: 13),
                       ),
                       const SizedBox(height: 28),
-                      _pill(
-                        Icons.menu_book_outlined,
-                        context.tr('about_guide'),
-                        () => openGuide(context),
-                      ),
-                      const SizedBox(height: 12),
                       _pill(
                         Icons.mail_outline_rounded,
                         context.tr('about_feedback'),

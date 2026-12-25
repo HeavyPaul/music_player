@@ -2,6 +2,8 @@
 //   通知：進行中的背景工作、已開的鬧鐘、最近發生的事（做好的片段／合併、新音樂、刪除的音樂）
 //   歷史記錄：聽過的歌和時間
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'activity.dart';
@@ -14,6 +16,42 @@ void openActivity(BuildContext context) {
   Navigator.of(context).push<void>(
     MaterialPageRoute<void>(builder: (BuildContext c) => const ActivityPage()),
   );
+}
+
+/// 鈴鐺按鈕：點一下打開「活動」頁。有新通知或有背景工作在跑的時候，右上角有一個小紅點。
+/// 首頁上面那一排和鬧鐘頁的標題列都用它。
+class ActivityBell extends StatelessWidget {
+  const ActivityBell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance]),
+      builder: (BuildContext c, Widget? child) {
+        final bool dot = ActivityLog.instance.unread > 0 || BgJobs.instance.any;
+        return IconButton(
+          tooltip: c.tr('act_title'),
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              const Icon(Icons.notifications_none_rounded, color: AppColors.textHi, size: 26),
+              if (dot)
+                Positioned(
+                  right: 1,
+                  top: 1,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: const BoxDecoration(color: AppColors.pink, shape: BoxShape.circle),
+                  ),
+                ),
+            ],
+          ),
+          onPressed: () => openActivity(c),
+        );
+      },
+    );
+  }
 }
 
 /// 這個鬧鐘下一次會響的時間（算不出來就是 null）。星期：bit0 = 星期一。
@@ -77,7 +115,7 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  Widget _row(IconData icon, Color color, String text, {String? sub, Widget? extra}) {
+  Widget _row(IconData icon, Color color, String text, {String? sub, Widget? extra, Widget? trailing}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -109,7 +147,29 @@ class _ActivityPageState extends State<ActivityPage> {
               ],
             ),
           ),
+          if (trailing != null) trailing,
         ],
+      ),
+    );
+  }
+
+  /// 一個已開的鬧鐘：右邊的開關可以直接把它關掉（跟鬧鐘頁的開關一樣，關掉之後它就不在這裡了）。
+  Widget _alarmRow(BuildContext context, AlarmItem a, DateTime next) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final String time = '${two(a.hour)}:${two(a.minute)}';
+    return _row(
+      Icons.alarm_rounded,
+      AppColors.cyan,
+      time,
+      sub: context.tr('act_next', <String, String>{'t': fmtStamp(next.millisecondsSinceEpoch).substring(0, 11)}),
+      trailing: Switch(
+        value: true,
+        onChanged: (bool v) {
+          if (v) return;
+          a.on = false;
+          unawaited(alarms.save());
+          plainToast(context.tr('act_alarm_off', <String, String>{'t': time}));
+        },
       ),
     );
   }
@@ -162,13 +222,7 @@ class _ActivityPageState extends State<ActivityPage> {
         if (ring.isEmpty)
           _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
         else
-          for (final MapEntry<AlarmItem, DateTime> e in ring)
-            _row(
-              Icons.alarm_rounded,
-              AppColors.cyan,
-              '${two(e.key.hour)}:${two(e.key.minute)}',
-              sub: context.tr('act_next', <String, String>{'t': fmtStamp(e.value.millisecondsSinceEpoch).substring(0, 11)}),
-            ),
+          for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value),
         _head(context.tr('act_recent')),
         if (ev.isEmpty)
           _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))

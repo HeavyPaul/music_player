@@ -229,6 +229,8 @@ const Map<String, String> kStringsZhTw = <String, String>{
   'online_unsave': '從我的電台移除',
   'online_empty_pod': '在上面搜尋 Podcast，或貼上它的 RSS 連結。單集是直接串流播放，不會下載。',
   'online_credit': '電台清單來自 radio-browser.info，Podcast 搜尋來自 Apple。串流內容屬於各自的擁有者；沒有連上 Wi-Fi 時會使用行動數據。',
+  'act_alarm_off': '已關閉鬧鐘 {t}',
+  'play_ends_early': '一開始就結束了：{name}。檔案可能已損壞。',
   'act_title': '活動',
   'act_tab_notes': '通知',
   'act_tab_history': '歷史記錄',

@@ -9,12 +9,10 @@ import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'account_page.dart';
-import 'activity.dart';
 import 'activity_page.dart';
 import 'alarm.dart';
 import 'alarm_ui.dart';
 import 'artwork.dart';
-import 'bg_job.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -143,32 +141,7 @@ class _HomePageState extends State<HomePage>
               ),
             ),
           ),
-          ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance]),
-            builder: (BuildContext c, Widget? child) {
-              final bool dot = ActivityLog.instance.unread > 0 || BgJobs.instance.any;
-              return IconButton(
-                tooltip: c.tr('act_title'),
-                icon: Stack(
-                  clipBehavior: Clip.none,
-                  children: <Widget>[
-                    const Icon(Icons.notifications_none_rounded, color: AppColors.textHi, size: 26),
-                    if (dot)
-                      Positioned(
-                        right: 1,
-                        top: 1,
-                        child: Container(
-                          width: 9,
-                          height: 9,
-                          decoration: const BoxDecoration(color: AppColors.pink, shape: BoxShape.circle),
-                        ),
-                      ),
-                  ],
-                ),
-                onPressed: () => openActivity(c),
-              );
-            },
-          ),
+          const ActivityBell(),
           if (_section == 0 && _tab.index != 2 && _tab.index != 3)
             IconButton(
               tooltip: context.tr('search'),

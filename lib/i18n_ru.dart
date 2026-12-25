@@ -229,6 +229,8 @@ const Map<String, String> kStringsRu = <String, String>{
   'online_unsave': 'Убрать из моих станций',
   'online_empty_pod': 'Найдите подкаст выше или вставьте его ссылку RSS. Выпуски воспроизводятся потоком, без скачивания.',
   'online_credit': 'Список станций: radio-browser.info. Поиск подкастов: Apple. Потоки принадлежат их владельцам и расходуют мобильный трафик без Wi-Fi.',
+  'act_alarm_off': 'Будильник {t} выключен',
+  'play_ends_early': 'Сразу заканчивается: {name}. Возможно, файл повреждён.',
   'act_title': 'Активность',
   'act_tab_notes': 'Уведомления',
   'act_tab_history': 'История',

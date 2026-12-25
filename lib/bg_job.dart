@@ -19,6 +19,12 @@ void bgToast(String message) {
   if (c != null && c.mounted) showToast(c, message);
 }
 
+/// 只跳一則提示，不記進「活動」的通知（例如「這首歌一開始就播完」這種不是背景工作的訊息）。
+void plainToast(String message) {
+  final BuildContext? c = rootNavKey.currentContext;
+  if (c != null && c.mounted) showToast(c, message);
+}
+
 /// 工作的種類：做出新歌的在「Clip & Merge」歌單裡看進度，做出新影片的在影片分頁看。
 enum BgJobKind { song, video }
 

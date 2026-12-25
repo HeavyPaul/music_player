@@ -229,6 +229,8 @@ const Map<String, String> kStringsDe = <String, String>{
   'online_unsave': 'Aus meinen Sendern entfernen',
   'online_empty_pod': 'Suche oben nach einem Podcast oder füge seinen RSS-Link ein. Folgen werden gestreamt, nicht heruntergeladen.',
   'online_credit': 'Senderliste: radio-browser.info. Podcast-Suche: Apple. Die Streams gehören ihren Besitzern und nutzen mobile Daten, wenn du nicht im WLAN bist.',
+  'act_alarm_off': 'Wecker {t} ausgeschaltet',
+  'play_ends_early': 'Endet sofort: {name}. Die Datei ist möglicherweise beschädigt.',
   'act_title': 'Aktivität',
   'act_tab_notes': 'Mitteilungen',
   'act_tab_history': 'Verlauf',
