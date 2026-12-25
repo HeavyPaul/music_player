@@ -296,6 +296,31 @@ class AppController extends ChangeNotifier {
   StreamSubscription<Duration>? _segSub;
   int _segSeekAt = 0;
 
+  // ---- 播放紀錄（除錯用）：最近的點歌、載入、錯誤。出問題時看這裡就知道原因 ----
+  final List<String> _playLog = <String>[];
+  int _startSeq = 0;
+
+  /// 最近的播放紀錄（舊的在前）。
+  List<String> get playLog => List<String>.unmodifiable(_playLog);
+
+  void clearPlayLog() {
+    _playLog.clear();
+    notifyListeners();
+  }
+
+  void _plog(String msg) {
+    final DateTime t = DateTime.now();
+    String two(int v) => v < 10 ? '0$v' : '$v';
+    final String ms = t.millisecond.toString().padLeft(3, '0');
+    _playLog.add('${two(t.hour)}:${two(t.minute)}:${two(t.second)}.$ms $msg');
+    if (_playLog.length > 160) {
+      _playLog.removeRange(0, _playLog.length - 160);
+    }
+  }
+
+  String _pstate() =>
+      'idx=${player.currentIndex} playing=${player.playing} proc=${player.processingState.name}';
+
   // =====================================================================
   // 啟動
   // =====================================================================
@@ -304,6 +329,15 @@ class AppController extends ChangeNotifier {
     if (_started) return;
     _started = true;
     player.sequenceStateStream.listen(_onSequence);
+    player.playerStateStream.listen((PlayerState st) {
+      _plog('STATE playing=${st.playing} proc=${st.processingState.name}');
+    });
+    player.playbackEventStream.listen(
+      (PlaybackEvent e) {},
+      onError: (Object err, StackTrace st) {
+        _plog('PLAYER ERROR: $err');
+      },
+    );
     fx.attach(player, () => segment != null);
     unawaited(eq.attach(player));
     await _loadPrefs();
@@ -1622,12 +1656,16 @@ class AppController extends ChangeNotifier {
     final int? songId = int.tryParse(tag.id);
     if (songId == null) return;
     final int uid = _uidOfTag(tag);
-    if (uid < 0 || _q.indexOfUid(uid) < 0) return;
+    if (uid < 0 || _q.indexOfUid(uid) < 0) {
+      _plog('SEQ ignored (old queue) idx=$_seqIndex "${tag.title}"');
+      return;
+    }
     final SongModel? song = _known[songId];
     if (song == null) return;
     if (_q.curUid == uid && current?.id == song.id) return;
     _q.curUid = uid;
     current = song;
+    _plog('SEQ now idx=$_seqIndex "${song.title}"');
     _podSwitched(song);
     if (_gone.isNotEmpty) _purgeGone();
     final AbSegment? seg = segment;
@@ -1649,6 +1687,11 @@ class AppController extends ChangeNotifier {
     bool? shuffle,
   }) async {
     if (list.isEmpty || index < 0 || index >= list.length) return false;
+    final String shown = current?.title ?? '-';
+    _plog(
+      'TAP index=$index/${list.length} "${list[index].title}" id=${list[index].id} '
+      'shuffle=${shuffle ?? shuffleOn} | ${_pstate()} shown="$shown"',
+    );
     if (shuffle != null) {
       shuffleOn = shuffle;
     }
@@ -1696,26 +1739,87 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<bool> _startFromModel(int start) async {
+  Future<bool> _startFromModel(int start, {bool retry = false}) async {
     _dropSegment();
     notifyListeners();
     // 現在就把清單拍下來：排隊的工作可能晚一點才輪到，這時模型可能又被改了。
     final List<QEntry> snapshot = List<QEntry>.of(_q.entries);
+    final QEntry target = snapshot[start];
+    final int seq = ++_startSeq;
+    final int askedAt = DateTime.now().millisecondsSinceEpoch;
     bool ok = false;
     await _enqueue(() async {
-      final List<AudioSource> children = <AudioSource>[];
-      for (final QEntry e in snapshot) {
-        children.add(_buildSource(e));
+      final int waited = DateTime.now().millisecondsSinceEpoch - askedAt;
+      _plog('LOAD #$seq begin start=$start/${snapshot.length} waited=${waited}ms | ${_pstate()}');
+      ConcatenatingAudioSource? loaded;
+      for (int attempt = 1; attempt <= 2 && loaded == null; attempt++) {
+        try {
+          final List<AudioSource> children = <AudioSource>[];
+          for (final QEntry e in snapshot) {
+            children.add(_buildSource(e));
+          }
+          final ConcatenatingAudioSource src =
+              ConcatenatingAudioSource(children: children);
+          _src = src;
+          await player
+              .setAudioSource(src, initialIndex: start)
+              .timeout(const Duration(seconds: 25));
+          loaded = src;
+        } catch (e) {
+          _plog('LOAD #$seq attempt $attempt failed: $e');
+          if (attempt == 1) {
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+          }
+        }
       }
-      final ConcatenatingAudioSource src =
-          ConcatenatingAudioSource(children: children);
-      _src = src;
-      await player.setAudioSource(src, initialIndex: start);
+      final ConcatenatingAudioSource? done = loaded;
+      if (done == null) {
+        // 兩次都載不起來：畫面如實顯示「點的那一首、沒在播」，再按 ▶ 會重新載入。
+        if (seq == _startSeq) {
+          final SongModel? s = _known[target.songId];
+          if (s != null) current = s;
+          notifyListeners();
+        }
+        _plog('LOAD #$seq gave up');
+        return;
+      }
       ok = true;
+      // 確認播放器真的停在要播的那一首；不是的話就跳過去。
+      final int want = _haveUids(done).indexOf(target.uid);
+      final int? at = player.currentIndex;
+      if (want >= 0 && at != want) {
+        _plog('LOAD #$seq player is at $at, want $want -> seek');
+        try {
+          await player.seek(Duration.zero, index: want);
+        } catch (e) {
+          _plog('LOAD #$seq seek failed: $e');
+        }
+      }
       unawaited(player.play());
+      _plog('LOAD #$seq ok | ${_pstate()}');
     });
+    if (ok) _watchStart(seq, target, retry);
     unawaited(_save());
     return ok;
+  }
+
+  /// 點歌後幾秒再看一眼：畫面還停在別首、或播放器是空的，就重新載入一次（只補救一次）。
+  void _watchStart(int seq, QEntry target, bool retried) {
+    Timer(const Duration(seconds: 3), () {
+      if (seq != _startSeq) return; // 之後又點了別首
+      if (_q.curUid != target.uid) return; // 已經換到別格了（跳下一首、佇列被改…）
+      final ProcessingState ps = player.processingState;
+      if (ps == ProcessingState.loading || ps == ProcessingState.buffering) {
+        _plog('WATCH #$seq still ${ps.name} after 3s');
+        return;
+      }
+      final bool shown = current?.id == target.songId;
+      if (shown && ps != ProcessingState.idle) return; // 一切正常
+      _plog('WATCH #$seq mismatch shown=$shown proc=${ps.name} ${retried ? 'give up' : 'reload'}');
+      if (retried) return;
+      final int at = _q.curIndex;
+      if (at >= 0) unawaited(_startFromModel(at, retry: true));
+    });
   }
 
   /// 接在「現在這首」後面播（連按好幾次，會依序排成下一首、下下一首…）。
@@ -1810,6 +1914,13 @@ class AppController extends ChangeNotifier {
   }
 
   void togglePlay() {
+    final bool empty = player.processingState == ProcessingState.idle;
+    if (empty && _q.entries.isNotEmpty && _q.curIndex >= 0) {
+      // 播放器是空的（例如上次載入失敗）：重新載入現在這一首再播。
+      _plog('PLAY pressed with an empty player -> reload');
+      unawaited(_startFromModel(_q.curIndex, retry: true));
+      return;
+    }
     if (player.playing) {
       unawaited(player.pause());
     } else {

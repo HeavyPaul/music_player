@@ -6,8 +6,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'artist_guess.dart';
 import 'config.dart';
 import 'controller.dart';
+import 'entitlements.dart';
 import 'i18n.dart';
 import 'lyric_card.dart';
 import 'lyrics_logic.dart';
@@ -199,9 +201,60 @@ class _ActionsRow extends StatelessWidget {
                 }
               },
             ),
+          if (song.id >= 0)
+            _SmallAction(
+              icon: Icons.call_split_rounded,
+              label: context.tr('tool_split'),
+              onTap: () => unawaited(_toolSplit(context, song)),
+            ),
+          if (song.id >= 0)
+            _SmallAction(
+              icon: Icons.travel_explore_rounded,
+              label: context.tr('tool_guess'),
+              onTap: () => unawaited(_toolGuess(context, song)),
+            ),
         ],
       ),
     );
+  }
+}
+
+/// 把「歌手 - 歌名」拆開，直接套用在這首歌（跟編輯畫面裡的按鈕一樣的規則，但不用打開編輯畫面）。
+Future<void> _toolSplit(BuildContext context, SongModel song) async {
+  final SplitParts? r = splitArtistTitle(song.title);
+  if (r == null) {
+    showToast(context, context.tr('split_none'));
+    return;
+  }
+  await app.editSong(song, title: r.title, artist: r.artist);
+  if (context.mounted) showToast(context, context.tr('tool_saved'));
+}
+
+bool _toolGuessBusy = false;
+
+/// 用歌名去查歌手，找到就直接套用（會員功能；沒網路或找不到會告訴你）。
+Future<void> _toolGuess(BuildContext context, SongModel song) async {
+  if (_toolGuessBusy) return;
+  if (!requireVip(context, Feature.guess)) return;
+  _toolGuessBusy = true;
+  showToast(context, context.tr('tool_guess_working'));
+  String? found;
+  bool offline = false;
+  try {
+    found = await ArtistGuesser.guess(song.title, song.duration);
+  } on GuessNetworkError {
+    offline = true;
+  } finally {
+    _toolGuessBusy = false;
+  }
+  if (!context.mounted) return;
+  if (offline) {
+    showToast(context, context.tr('guess_offline'));
+  } else if (found == null) {
+    showToast(context, context.tr('guess_none'));
+  } else {
+    await app.editSong(song, artist: found);
+    if (context.mounted) showToast(context, context.tr('tool_saved'));
   }
 }
 
