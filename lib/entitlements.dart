@@ -43,9 +43,13 @@ const double kMaxSpeed = 5.0;
 /// 向 Google Play 確認過有訂閱之後，最多可以離線多久還算 VIP（毫秒）。
 const int kPaidGraceMs = 14 * 24 * 60 * 60 * 1000;
 
+/// 買「永久」的人，離線可以撐更久（120 天）；每次連上網確認過就重新計算。
+const int kPaidGraceLifetimeMs = 120 * 24 * 60 * 60 * 1000;
+
 /// 上次確認有訂閱的時間 [paidAtMs]，到 [nowMs] 為止還算不算有效。
-bool paidStillValid(int paidAtMs, int nowMs) {
-  return paidAtMs > 0 && nowMs >= paidAtMs && nowMs - paidAtMs <= kPaidGraceMs;
+bool paidStillValid(int paidAtMs, int nowMs, {bool lifetime = false}) {
+  final int grace = lifetime ? kPaidGraceLifetimeMs : kPaidGraceMs;
+  return paidAtMs > 0 && nowMs >= paidAtMs && nowMs - paidAtMs <= grace;
 }
 
 /// 免費版的片段最長多久（毫秒）：30 秒。超過要 VIP。
@@ -206,12 +210,14 @@ class VipState extends ChangeNotifier {
   Future<void> load() async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
+      final String savedPlan = p.getString('vip_plan') ?? '';
       if (paidStillValid(
         p.getInt('vip_paid_at') ?? 0,
         DateTime.now().millisecondsSinceEpoch,
+        lifetime: savedPlan == 'lifetime',
       )) {
         unlocked = true;
-        plan = p.getString('vip_plan') ?? '';
+        plan = savedPlan;
         sinceMs = p.getInt('vip_since') ?? 0;
       }
       _mergeDay = p.getInt('merge_day') ?? 0;

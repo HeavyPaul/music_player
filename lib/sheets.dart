@@ -65,7 +65,10 @@ void showToast(
         28.0,
         0.0,
         28.0,
-        (mq.size.height - mq.padding.top - 84.0).clamp(16.0, 4000.0).toDouble(),
+        // 鍵盤打開時，Scaffold 會把提示往上推一個鍵盤的高度，所以要先扣掉，不然會跑到畫面外。
+        (mq.size.height - mq.padding.top - 84.0 - mq.viewInsets.bottom)
+            .clamp(16.0, 4000.0)
+            .toDouble(),
       ),
       duration: Duration(milliseconds: navigator == null ? 1800 : 3500),
       action: navigator == null

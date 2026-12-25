@@ -1082,6 +1082,14 @@ class AppController extends ChangeNotifier {
     return out;
   }
 
+  /// 「歌曲」清單實際顯示的歌（放在「Clip & Merge」歌單裡的歌不顯示）。
+  /// 全選、合併、刪除都要用這份，才不會動到畫面上看不到的歌。
+  List<SongModel> get visibleSongs {
+    final Set<int> cuts = cutSongIds;
+    if (cuts.isEmpty) return sorted;
+    return sorted.where((SongModel s) => !cuts.contains(s.id)).toList();
+  }
+
   /// 剪出來、合併出來的新歌，自動放進專屬歌單。
   void addToCutsPlaylist(SongModel s) {
     addSongsToPlaylist(cutsPlaylist(), <SongModel>[s]);
@@ -1556,6 +1564,14 @@ class AppController extends ChangeNotifier {
     unawaited(_saveClipSongs());
   }
 
+  // 正在背景製作、還沒存好的「剪成新歌」：也要算進免費版的名額，不然連按幾次就超過了。
+  int _clipPending = 0;
+  int get clipSongsInProgress => _clipPending;
+  void clipJobBegan() => _clipPending++;
+  void clipJobEnded() {
+    if (_clipPending > 0) _clipPending--;
+  }
+
   Future<void> _saveClipSongs() async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
@@ -1744,7 +1760,10 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     // 現在就把清單拍下來：排隊的工作可能晚一點才輪到，這時模型可能又被改了。
     final List<QEntry> snapshot = List<QEntry>.of(_q.entries);
+    if (start < 0 || start >= snapshot.length) return false;
     final QEntry target = snapshot[start];
+    // 網路電台／Podcast 連線可能比較慢，多等一下；本機的歌 25 秒沒好就算失敗。
+    final Duration loadLimit = Duration(seconds: target.songId < 0 ? 45 : 25);
     final int seq = ++_startSeq;
     final int askedAt = DateTime.now().millisecondsSinceEpoch;
     bool ok = false;
@@ -1763,7 +1782,7 @@ class AppController extends ChangeNotifier {
           _src = src;
           await player
               .setAudioSource(src, initialIndex: start)
-              .timeout(const Duration(seconds: 25));
+              .timeout(loadLimit);
           loaded = src;
         } catch (e) {
           _plog('LOAD #$seq attempt $attempt failed: $e');

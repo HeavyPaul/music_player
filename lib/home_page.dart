@@ -247,7 +247,7 @@ class _HomePageState extends State<HomePage>
     if (MediaQuery.of(context).viewInsets.bottom > 0) return const <Widget>[];
     if (selecting) {
       return <Widget>[
-        SelectionActionBar(selection: _sel, shown: () => app.sorted),
+        SelectionActionBar(selection: _sel, shown: () => app.visibleSongs),
       ];
     }
     if (!kVideoEnabled && !kNativeEnabled) {
@@ -309,7 +309,7 @@ class _HomePageState extends State<HomePage>
                         builder: (BuildContext context, Widget? child) {
                           return SelectionHeader(
                             selection: _sel,
-                            shown: app.sorted,
+                            shown: app.visibleSongs,
                           );
                         },
                       )
@@ -602,7 +602,10 @@ class SongsTab extends StatelessWidget {
                   child: GradientButton(
                     label: context.tr('play_all'),
                     icon: Icons.play_arrow_rounded,
-                    onTap: () => playFrom(context, list, 0, shuffle: false),
+                    onTap: () {
+                      if (list.isEmpty) return;
+                      playFrom(context, list, 0, shuffle: false);
+                    },
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -611,12 +614,15 @@ class SongsTab extends StatelessWidget {
                     label: context.tr('shuffle'),
                     icon: Icons.shuffle_rounded,
                     filled: false,
-                    onTap: () => playFrom(
-                      context,
-                      list,
-                      Random().nextInt(list.length),
-                      shuffle: true,
-                    ),
+                    onTap: () {
+                      if (list.isEmpty) return;
+                      playFrom(
+                        context,
+                        list,
+                        Random().nextInt(list.length),
+                        shuffle: true,
+                      );
+                    },
                   ),
                 ),
               ],
@@ -634,10 +640,7 @@ class SongsTab extends StatelessWidget {
       builder: (BuildContext context, Widget? child) {
         final Widget? gate = libraryGate(context);
         if (gate != null) return gate;
-        final Set<int> cutIds = app.cutSongIds;
-        final List<SongModel> list = cutIds.isEmpty
-            ? app.sorted
-            : app.sorted.where((SongModel s) => !cutIds.contains(s.id)).toList();
+        final List<SongModel> list = app.visibleSongs;
         final int? playingId = app.current?.id;
         final bool selecting = selection.mode;
         return Column(

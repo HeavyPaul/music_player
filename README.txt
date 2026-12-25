@@ -1,4 +1,4 @@
-Soundlight 2.0.1 (full)  -  music & video player with alarm clock, lyrics, clips and VIP
+Soundlight 2.0.2 (full)  -  music & video player with alarm clock, lyrics, clips and VIP
 =========================================================================================
 繁體中文：這是完整版原始碼。解壓縮後覆蓋 GitHub 專案、commit，GitHub Actions 就會自動打包 APK。
 
@@ -24,6 +24,9 @@ Google Play products (IDs must match exactly)
 Free plan: alarms, countdown, stopwatch, playback, lyrics, radio, podcasts and backup are free.
   Free limits: queue 2, speed up to 2x, clips up to 30 s (2 saved), 2 clip songs, 1 merge a day.
   VIP: no limits, plus equalizer, fade, ringtones, own covers/profile picture, artist lookup, lyric pictures, audio export.
+
+In-app guide (Settings > About > How to use): the text is in lib/guide_data.dart (English, Traditional Chinese,
+  Simplified Chinese; other languages show English). Whenever a feature or a button name changes, update it in the same release.
 
 Support tip: long-press the "Alarm" title on the alarm page to open "Test alarm" and "Alarm log".
 

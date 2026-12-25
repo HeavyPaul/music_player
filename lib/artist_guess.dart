@@ -57,11 +57,18 @@ class ArtistGuesser {
       }
       if (same.isEmpty) return null;
       if (durationMs != null && durationMs > 0) {
+        // 長度相近的結果裡，如果有不同的歌手（例如很常見的歌名），寧可不猜，也不要猜錯。
+        final Set<String> near = <String>{};
+        String? first;
         for (final Map<String, dynamic> e in same) {
           final Object? t = e['trackTimeMillis'];
-          if (t is num && (t.toInt() - durationMs).abs() <= 8000) return e['artistName'] as String;
+          if (t is num && (t.toInt() - durationMs).abs() <= 8000) {
+            final String a = e['artistName'] as String;
+            near.add(a.toLowerCase());
+            first ??= a;
+          }
         }
-        return null;
+        return near.length == 1 ? first : null;
       }
       final Set<String> artists = <String>{
         for (final Map<String, dynamic> e in same) (e['artistName'] as String).toLowerCase(),
@@ -95,7 +102,13 @@ class GuessAllSheet extends StatefulWidget {
 
 class _GuessAllSheetState extends State<GuessAllSheet> {
   static const int _max = 30;
-  late final List<SongModel> _todo = app.songsMissingArtist().take(_max).toList();
+  // 這次執行 App 已經查過的歌（沒查到的也算）。下一次按的時候跳過，才會輪到後面的歌。
+  static final Set<int> _tried = <int>{};
+  late final List<SongModel> _todo = app
+      .songsMissingArtist()
+      .where((SongModel s) => !_tried.contains(s.id))
+      .take(_max)
+      .toList();
   final List<SplitItem> _found = <SplitItem>[];
   int _done = 0;
   bool _running = false;
@@ -123,6 +136,7 @@ class _GuessAllSheetState extends State<GuessAllSheet> {
       if (_stop) return;
       try {
         final String? a = await ArtistGuesser.guess(s.title, s.duration);
+        _tried.add(s.id);
         if (a != null) _found.add(SplitItem(s, a, s.title));
       } on GuessNetworkError {
         _netFail = true;

@@ -67,7 +67,8 @@ Future<bool> exportClipFlow(
       }
       return false;
     }
-    if (!vip.clipsUnlimited && app.clipSongCount >= kFreeClipSongs) {
+    if (!vip.clipsUnlimited &&
+        app.clipSongCount + app.clipSongsInProgress >= kFreeClipSongs) {
       if (context.mounted) {
         unawaited(showVipSheet(context, fromLock: true, message: context.tr('clip_song_vip_msg')));
       }
@@ -139,6 +140,7 @@ Future<void> _saveClipSong({
   );
   app.cutsPlaylist(); // 歌單先建好，使用者才點得進去看進度
   bool ok = false;
+  app.clipJobBegan(); // 還沒做完之前就先算進免費名額
   try {
     final int made = await nativeTools.exportClip(
       songId: songId,
@@ -166,6 +168,7 @@ Future<void> _saveClipSong({
     }
   } finally {
     BgJobs.instance.finish(job);
+    app.clipJobEnded();
   }
   bgToast(trNow(ok ? 'clip_song_saved' : 'clip_export_failed'));
 }

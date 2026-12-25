@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'config.dart';
+import 'guide_page.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'theme.dart';
@@ -35,6 +36,19 @@ class AboutPage extends StatelessWidget {
         );
       }
     }
+  }
+
+  Widget _pill(IconData icon, String label, VoidCallback onTap) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 20),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.textHi,
+        side: const BorderSide(color: AppColors.textLow),
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+      ),
+    );
   }
 
   @override
@@ -87,6 +101,7 @@ class AboutPage extends StatelessWidget {
               ),
               Expanded(
                 child: Center(
+                  child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -133,18 +148,16 @@ class AboutPage extends StatelessWidget {
                         style: TextStyle(color: AppColors.textMid, fontSize: 13),
                       ),
                       const SizedBox(height: 28),
-                      OutlinedButton.icon(
-                        onPressed: () => _feedback(context),
-                        icon: const Icon(Icons.mail_outline_rounded, size: 20),
-                        label: Text(context.tr('about_feedback')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textHi,
-                          side: const BorderSide(color: AppColors.textLow),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 22,
-                            vertical: 12,
-                          ),
-                        ),
+                      _pill(
+                        Icons.menu_book_outlined,
+                        context.tr('about_guide'),
+                        () => openGuide(context),
+                      ),
+                      const SizedBox(height: 12),
+                      _pill(
+                        Icons.mail_outline_rounded,
+                        context.tr('about_feedback'),
+                        () => _feedback(context),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -155,6 +168,7 @@ class AboutPage extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
                   ),
                 ),
               ),
