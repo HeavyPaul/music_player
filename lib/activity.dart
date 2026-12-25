@@ -100,6 +100,13 @@ class PlayRecord {
   }
 }
 
+/// 「月/日 時:分:秒」，不分語言都看得懂。
+String fmtStamp(int ms) {
+  final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
+}
+
 class ActivityLog extends ChangeNotifier {
   ActivityLog._();
 

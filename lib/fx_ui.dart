@@ -464,6 +464,6 @@ Future<void> showFadeSheet(BuildContext context) {
 /// 從播放選單打開錄音頁（和「影片 > 錄音」是同一個頁面，錄音檔也放同一份清單）。
 Future<void> openRecorder(BuildContext context) {
   return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage()),
+    MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage(autoStart: true)),
   );
 }
