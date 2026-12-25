@@ -20,7 +20,7 @@ import 'i18n.dart';
 import 'vip_ui.dart';
 
 /// 以後可能要收費的功能。
-enum Feature { queue, fastSpeed, lyricImage, clipExport, ringtone, equalizer, fadeFx, cover, avatar, guess }
+enum Feature { queue, fastSpeed, lyricImage, clipExport, ringtone, equalizer, fadeFx, record, cover, avatar, guess }
 
 /// 免費版每天可以合併幾次（音樂、影片合計）。
 const int kFreeMergesPerDay = 1;
@@ -107,6 +107,7 @@ class VipState extends ChangeNotifier {
     Feature.ringtone,
     Feature.equalizer,
     Feature.fadeFx,
+    Feature.record,
     Feature.cover,
     Feature.avatar,
     Feature.guess,

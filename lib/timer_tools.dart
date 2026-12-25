@@ -40,6 +40,22 @@ class CountdownController extends ChangeNotifier {
   int _pendingAdd = 0;
   bool _adding = false;
 
+  /// 這一次倒數是幾點開始的、一開始設幾秒（加時間不會改這兩個）。App 重開後不知道就是 0。
+  int _startedMs = 0;
+  int _firstSec = 0;
+
+  /// 剛結束的那次倒數的明細（開始、結束，格式見 watch_log.dart），給「倒數結束」通知用。用過就清掉。
+  List<String> lastRunSteps = const <String>[];
+
+  void snapshotRun() {
+    final int endAt = _endMs;
+    final int tot = totalSec;
+    if (endAt <= 0 || tot <= 0) return;
+    final int start = _startedMs > 0 ? _startedMs : endAt - tot * 1000;
+    final int first = _firstSec > 0 ? _firstSec : tot;
+    lastRunSteps = <String>[WatchStep(start, 's', first * 1000).code, WatchStep(endAt, 'x', tot * 1000).code];
+  }
+
   /// 倒數時間到時要做的事（讓 App 趕快去看鬧鐘有沒有響）。由鬧鐘控制器接上。
   void Function()? onEnd;
 
@@ -72,7 +88,12 @@ class CountdownController extends ChangeNotifier {
       songs: (snd['songs'] as List<Object>?) ?? const <Object>[],
     );
     if (end <= 0) return false;
-    totalSec = total > 0 ? total : (seconds < kCountdownMinSec ? kCountdownMinSec : seconds);
+    final int newTotal = total > 0 ? total : (seconds < kCountdownMinSec ? kCountdownMinSec : seconds);
+    if (total <= 0) {
+      _startedMs = _nowMs();
+      _firstSec = newTotal;
+    }
+    totalSec = newTotal;
     _endMs = end;
     _note();
     notifyListeners();
@@ -138,6 +159,7 @@ class CountdownController extends ChangeNotifier {
       _note();
     } else {
       if (_endMs == 0) return;
+      snapshotRun();
       _endMs = 0;
       totalSec = 0;
     }
@@ -148,6 +170,7 @@ class CountdownController extends ChangeNotifier {
   void checkEnd() {
     if (_endMs > 0 && remainingMs <= 0) {
       unawaited(nativeTools.liveClear(1));
+      snapshotRun();
       _endMs = 0;
       totalSec = 0;
       notifyListeners();

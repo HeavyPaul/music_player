@@ -506,7 +506,15 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
               : trNow('act_rang_alarm', <String, String>{'t': '${two(hit.hour)}:${two(hit.minute)}'}));
       // 一般鬧鐘記下編號：通知頁點那一則可以看響、貪睡、停止的明細（倒數、提醒沒有）。
       final bool plainAlarm = hit.id != kTimerAlarmId && !hit.isReminder;
-      ActivityLog.instance.add(ActKind.rang, what, ref: plainAlarm ? hit.id : null);
+      final bool isTimer = hit.id == kTimerAlarmId;
+      if (isTimer && countdownCtl.lastRunSteps.isEmpty) countdownCtl.snapshotRun();
+      ActivityLog.instance.add(
+        ActKind.rang,
+        what,
+        ref: plainAlarm ? hit.id : null,
+        steps: isTimer ? countdownCtl.lastRunSteps : const <String>[],
+      );
+      if (isTimer) countdownCtl.lastRunSteps = const <String>[];
     }
     _ringing = true;
     _ringingId = hit.id;

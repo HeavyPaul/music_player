@@ -950,6 +950,7 @@ class AppController extends ChangeNotifier {
       _known[s.id] = n;
       if (current?.id == s.id) current = n;
       _rebuildDerived();
+      _syncLog(s.id);
     }
     notifyListeners();
     try {
@@ -963,7 +964,27 @@ class AppController extends ChangeNotifier {
       // 存不到就算了。
     }
     // 還原成原本的名字要重新讀歌庫才會變回來。
-    if (restore) await loadLibrary(silent: true);
+    if (restore) {
+      await loadLibrary(silent: true);
+      _syncLog(s.id);
+    }
+  }
+
+  /// 歌名或歌手改了：歷史記錄裡的聽歌紀錄和「新歌」通知也換成新的名字。
+  void _syncLog(int id) {
+    final SongModel? n = _byId[id];
+    if (n == null) return;
+    final String who = n.artist ?? '';
+    ActivityLog.instance.songRenamed(id, n.title, who == '<unknown>' ? '' : who, (ActEvent e) {
+      final List<String> names = <String>[
+        for (final int i in e.songIds.take(3))
+          if (_byId[i] != null) _byId[i]!.title,
+      ];
+      if (names.isEmpty) return e.text;
+      return e.songIds.length == 1
+          ? trNow('act_new_song', <String, String>{'name': names.first})
+          : trNow('act_new_songs', <String, String>{'n': '${e.songIds.length}', 'names': names.join(', ')});
+    });
   }
 
   void setSort(SongSort mode) {

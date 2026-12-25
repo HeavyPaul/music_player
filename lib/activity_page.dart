@@ -22,7 +22,7 @@ import 'native_tools.dart' show clockText;
 import 'online.dart';
 import 'record_ui.dart' show RecorderPage;
 import 'ring_detail_ui.dart' show showRingDetail;
-import 'watch_detail_ui.dart' show showWatchDetail;
+import 'watch_detail_ui.dart' show showCountdownDetail, showWatchDetail;
 import 'sheets.dart';
 import 'i18n.dart';
 import 'calendar_tab.dart';
@@ -44,7 +44,7 @@ void openActivity(BuildContext context) {
   );
 }
 
-/// 鈴鐺按鈕：點一下打開「活動」頁。有新通知或有背景工作在跑的時候，右上角有一個小紅點。
+/// 鈴鐺按鈕：點一下打開「活動」頁。有新通知，或歷史記錄裡還有沒點的紅框時，右上角有一個小紅點。
 /// 首頁上面那一排和鬧鐘頁的標題列都用它。
 class ActivityBell extends StatelessWidget {
   const ActivityBell({super.key});
@@ -54,7 +54,10 @@ class ActivityBell extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance]),
       builder: (BuildContext c, Widget? child) {
-        final bool dot = ActivityLog.instance.unread > 0 || BgJobs.instance.any;
+        // 紅點只說「有新的東西」，點進通知頁看過就消失；唯一會一直留著的是歷史記錄裡還沒點的紅框（新歌、新影片、新錄音）。
+        final bool dot = ActivityLog.instance.unread > 0 ||
+            ActivityLog.instance.unreadHistory > 0 ||
+            ActivityLog.instance.freshCount > 0;
         return IconButton(
           tooltip: c.tr('act_title'),
           icon: Stack(
@@ -152,7 +155,7 @@ class _ActivityPageState extends State<ActivityPage> {
   @override
   void initState() {
     super.initState();
-    ActivityLog.instance.markSeen();
+    ActivityLog.instance.markSeen(); // 一開始在「通知」分頁；「歷史記錄」要點進去才算看過
     ActivityLog.instance.addListener(_seenWhileOpen);
     ActivityLog.instance.purgeTrash();
     unawaited(notes.load());
@@ -160,22 +163,23 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 這一頁開著的時候新來的通知，眼前就看到了，算已讀（鈴鐺的紅點不會在離開後又亮起來）。
   void _seenWhileOpen() {
-    if (ActivityLog.instance.unread > 0) ActivityLog.instance.markSeen();
+    final ActivityLog log = ActivityLog.instance;
+    if (_tab == 0 && log.unread > 0) log.markSeen();
+    if (_tab == 3 && log.unreadHistory > 0) log.markHistorySeen();
   }
 
   @override
   void dispose() {
     ActivityLog.instance.removeListener(_seenWhileOpen);
-    scheduleMicrotask(ActivityLog.instance.markSeen);
+    scheduleMicrotask(_tab == 3 ? ActivityLog.instance.markHistorySeen : ActivityLog.instance.markSeen);
     super.dispose();
   }
 
   /// 這個分頁有沒有還沒完成的東西（標籤上亮一個小紅點）：通知＝有工作、倒數、碼錶在跑；歷史記錄＝還有紅框沒處理。
   bool _pending(int i) {
-    if (i == 0) {
-      return BgJobs.instance.any || countdownCtl.running || stopwatchCtl.running || stopwatchCtl.paused;
-    }
-    if (i == 3) return ActivityLog.instance.freshCount > 0;
+    // 通知：Recent 有新的才亮，點進去就沒有，直到下一則；歷史記錄：有新放進去的、或還有沒點的紅框就亮。
+    if (i == 0) return ActivityLog.instance.unread > 0;
+    if (i == 3) return ActivityLog.instance.unreadHistory > 0 || ActivityLog.instance.freshCount > 0;
     return false;
   }
 
@@ -201,7 +205,11 @@ class _ActivityPageState extends State<ActivityPage> {
         label: text,
         selected: on,
         showCheckmark: false,
-        onSelected: (bool v) => setState(() => _tab = i),
+        onSelected: (bool v) {
+          setState(() => _tab = i);
+          if (i == 0) ActivityLog.instance.markSeen();
+          if (i == 3) ActivityLog.instance.markHistorySeen();
+        },
         selectedColor: AppColors.violet,
         backgroundColor: AppColors.glass,
         labelStyle: TextStyle(
@@ -467,14 +475,6 @@ class _ActivityPageState extends State<ActivityPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (countdownCtl.running) ...<Widget>[
-          _head(context.tr('alm_tab_countdown')),
-          _countdownRow(context),
-        ],
-        if (stopwatchCtl.running || stopwatchCtl.paused) ...<Widget>[
-          _head(context.tr('alm_tab_stopwatch')),
-          _stopwatchRow(context),
-        ],
         _head(context.tr('act_alarms')),
         if (ring.isEmpty)
           _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
@@ -485,6 +485,17 @@ class _ActivityPageState extends State<ActivityPage> {
           _row(Icons.event_busy_rounded, AppColors.textLow, context.tr('act_no_reminders'))
         else
           for (final MapEntry<AlarmItem, DateTime> e in rems) _reminderRow(context, e.key, e.value, now),
+        // 碼錶和倒數沒在跑也留著這一區（寫「沒有在跑」），讓人知道這裡也看得到它們。
+        _head(context.tr('alm_tab_stopwatch')),
+        if (stopwatchCtl.running || stopwatchCtl.paused)
+          _stopwatchRow(context)
+        else
+          _row(Icons.timer_off_outlined, AppColors.textLow, context.tr('act_no_stopwatch')),
+        _head(context.tr('alm_tab_countdown')),
+        if (countdownCtl.running)
+          _countdownRow(context)
+        else
+          _row(Icons.hourglass_disabled_rounded, AppColors.textLow, context.tr('act_no_countdown')),
       ],
     );
   }
@@ -517,12 +528,14 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool ring = tappable && e.kind == ActKind.rang && e.ref != null;
     // 碼錶停止的紀錄：點一下看開始、暫停、繼續、停止的時間
     final bool watch = tappable && e.kind == ActKind.watch && e.steps.isNotEmpty;
+    // 倒數結束的紀錄（沒有鬧鐘編號、有開始和結束的時間）：點一下看從幾點開始、設多久、加了多少
+    final bool countdown = tappable && e.kind == ActKind.rang && e.ref == null && e.steps.isNotEmpty;
     final Widget row = _row(
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
       e.text,
       sub: fmtStamp(e.at),
-      trailing: (ring || watch)
+      trailing: (ring || watch || countdown)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -534,6 +547,13 @@ class _ActivityPageState extends State<ActivityPage> {
       return InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () => unawaited(showRingDetail(context, e)),
+        child: row,
+      );
+    }
+    if (countdown) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => unawaited(showCountdownDetail(context, e)),
         child: row,
       );
     }
@@ -964,6 +984,7 @@ class _ActivityPageState extends State<ActivityPage> {
             chip(newLabel, HistoryFilter.newMusic),
             chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
             chip(context.tr('act_f_lists'), HistoryFilter.lists),
+            chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
           ],
         ),
       ),
@@ -1003,7 +1024,9 @@ class _ActivityPageState extends State<ActivityPage> {
         ? context.tr('act_empty_new')
         : (_hFilter == HistoryFilter.podcastRadio
             ? context.tr('act_empty_online')
-            : (_hFilter == HistoryFilter.lists ? context.tr('act_empty_lists') : context.tr('act_history_empty')));
+            : (_hFilter == HistoryFilter.lists
+                ? context.tr('act_empty_lists')
+                : (_hFilter == HistoryFilter.alarmLog ? context.tr('act_empty_alarms') : context.tr('act_history_empty'))));
     return Column(
       children: <Widget>[
         _filterBar(_hFilter, (int v) => setState(() => _hFilter = v), fresh: ActivityLog.instance.freshCount),

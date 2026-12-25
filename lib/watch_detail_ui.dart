@@ -13,12 +13,28 @@ Future<void> showWatchDetail(BuildContext context, ActEvent e) {
   return showAppSheet<void>(context, (BuildContext sc) => _WatchDetail(event: e));
 }
 
+/// 倒數結束那一則通知的明細：從幾點開始、一開始設多久、中間加了多少時間、幾點結束。
+Future<void> showCountdownDetail(BuildContext context, ActEvent e) {
+  return showAppSheet<void>(context, (BuildContext sc) => _WatchDetail(event: e, countdown: true));
+}
+
 String _two(int n) => n.toString().padLeft(2, '0');
 
+/// 倒數的長度：不到 1 小時是「分:秒」，1 小時以上是「時:分:秒」。
+String _dur(int ms) {
+  final int s = ms ~/ 1000;
+  final int h = s ~/ 3600;
+  final String base = '${_two((s % 3600) ~/ 60)}:${_two(s % 60)}';
+  return h > 0 ? '$h:$base' : base;
+}
+
 class _WatchDetail extends StatelessWidget {
-  const _WatchDetail({required this.event});
+  const _WatchDetail({required this.event, this.countdown = false});
 
   final ActEvent event;
+
+  /// true＝倒數結束的明細（開始、加時間、結束），false＝碼錶。
+  final bool countdown;
 
   /// 「時:分:秒」；跟第一步不同一天的多帶月/日。
   String _clock(int at, int first) {
@@ -47,7 +63,19 @@ class _WatchDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final List<WatchStep> steps = watchStepsOf(event);
     final List<Widget> rows = <Widget>[];
-    if (steps.isNotEmpty) {
+    if (countdown && steps.length >= 2) {
+      final int first = steps.first.at;
+      final int set = steps.first.elapsedMs;
+      final int total = steps.last.elapsedMs;
+      rows.add(_line(Icons.play_arrow_rounded, AppColors.cyan,
+          context.tr('act_cd_start', <String, String>{'t': _clock(steps.first.at, first), 'd': _dur(set)})));
+      if (total > set) {
+        rows.add(_line(Icons.more_time_rounded, AppColors.amber,
+            context.tr('act_cd_added', <String, String>{'d': _dur(total - set)})));
+      }
+      rows.add(_line(Icons.alarm_on_rounded, AppColors.pink,
+          context.tr('act_cd_end', <String, String>{'t': _clock(steps.last.at, first), 'd': _dur(total)})));
+    } else if (steps.isNotEmpty) {
       final int first = steps.first.at;
       for (final WatchStep s in steps) {
         final Map<String, String> a = <String, String>{'t': _clock(s.at, first), 'e': watchText(s.elapsedMs)};

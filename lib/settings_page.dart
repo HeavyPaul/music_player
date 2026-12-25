@@ -205,48 +205,6 @@ class SettingsPage extends StatelessWidget {
                           ),
                           onTap: () => showLanguageSheet(context),
                         ),
-                        _section(context.tr('settings_playback')),
-                        ListenableBuilder(
-                          listenable: fx,
-                          builder: (BuildContext c, Widget? child) {
-                            return _tile(
-                              icon: Icons.waves_rounded,
-                              title: c.tr('fx_fade'),
-                              subtitle: fadeSummary(c),
-                              trailing: const Icon(
-                                Icons.chevron_right_rounded,
-                                color: AppColors.textLow,
-                              ),
-                              onTap: () => showFadeSheet(c),
-                            );
-                          },
-                        ),
-                        if (kNativeEnabled)
-                          ListenableBuilder(
-                            listenable: eq,
-                            builder: (BuildContext c, Widget? child) {
-                              return _tile(
-                                icon: Icons.equalizer_rounded,
-                                title: c.tr('eq_title'),
-                                subtitle: eqSummary(c),
-                                trailing: const Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: AppColors.textLow,
-                                ),
-                                onTap: () => showEqSheet(c),
-                              );
-                            },
-                          ),
-                        _tile(
-                          icon: Icons.equalizer_rounded,
-                          title: context.tr('set_bars'),
-                          subtitle: context.tr('set_bars_sub'),
-                          trailing: Switch(
-                            value: settings.bars,
-                            onChanged: settings.setBars,
-                          ),
-                          onTap: () => settings.setBars(!settings.bars),
-                        ),
                         if (kOnlineLyrics) ...<Widget>[
                           _section(context.tr('settings_lyrics')),
                           _tile(

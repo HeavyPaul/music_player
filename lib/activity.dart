@@ -31,7 +31,9 @@ class ActEvent {
 
   final int at;
   final ActKind kind;
-  final String text;
+
+  /// 通知的文字。歌改了名字時，「新歌」通知的文字會跟著換（見 [ActivityLog.songRenamed]）。
+  String text;
 
   /// 「新歌」通知裡的歌（點一下可以改名字、打開資料夾）。
   final List<int> songIds;
@@ -114,8 +116,8 @@ class PlayRecord {
 
   final int at;
   final int songId;
-  final String title;
-  final String artist;
+  String title;
+  String artist;
 
   /// 0 = 手機裡的歌；1 = Podcast；2 = 電台。
   final int media;
@@ -204,19 +206,25 @@ class HistoryFilter {
   static const int podcastRadio = 2;
   static const int lists = 3;
 
+  /// 鬧鐘、倒數、提醒響了，和碼錶停止的紀錄。
+  static const int alarmLog = 4;
+
   static bool playIn(int f, PlayRecord p) => f == all || (f == podcastRadio && p.media != 0);
+
+  static bool _isAlarm(ActEvent e) => e.kind == ActKind.rang || e.kind == ActKind.watch;
 
   static bool _isList(ActEvent e) => e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.plist;
 
   static bool eventIn(int f, ActEvent e) {
     if (e.kind == ActKind.added) return f == all || f == newMusic;
     if (_isList(e)) return f == all || f == lists;
+    if (_isAlarm(e)) return f == all || f == alarmLog;
     return false;
   }
 
   static bool trashIn(int f, TrashItem t) {
     final ActEvent? e = t.event;
-    if (e != null) return f == all || (e.kind == ActKind.added && f == newMusic) || (_isList(e) && f == lists);
+    if (e != null) return f == all || (e.kind == ActKind.added && f == newMusic) || (_isList(e) && f == lists) || (_isAlarm(e) && f == alarmLog);
     final PlayRecord? p = t.play;
     return p != null && playIn(f, p);
   }
@@ -248,22 +256,26 @@ class ActivityLog extends ChangeNotifier {
   final List<PlayRecord> plays = <PlayRecord>[]; // 最新的在最前面
   final List<TrashItem> trash = <TrashItem>[]; // 最近刪的在最前面
   int _seenAt = 0;
+
+  /// 「歷史記錄」分頁上次看是幾點（點進去就更新）。
+  int _hSeenAt = 0;
   bool _loaded = false;
 
   /// 上次打開「通知」之後新增了幾則（自己整理最愛／歌單的紀錄不算，免得自己點一下愛心鈴鐺就亮紅點）。
-  int get unread => events
-      .where((ActEvent e) =>
-          e.at > _seenAt &&
-          e.kind != ActKind.favOn &&
-          e.kind != ActKind.favOff &&
-          e.kind != ActKind.plist &&
-          e.kind != ActKind.watch)
-      .length;
+  int get unread => events.where((ActEvent e) => e.at > _seenAt && !e.inHistory && e.kind != ActKind.watch).length;
+
+  /// 歷史記錄上還沒看過的：新放進去的紀錄（新歌、新影片、新錄音、最愛／歌單、鬧鐘響了、碼錶、聽過的歌和節目）。
+  int get unreadHistory =>
+      events.where((ActEvent e) => e.at > _hSeenAt && (e.inHistory || e.kind == ActKind.rang || e.kind == ActKind.watch)).length +
+      plays.where((PlayRecord p) => p.at > _hSeenAt).length;
 
   Future<void> load() async {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       _seenAt = p.getInt('act_seen') ?? 0;
+      final int? hs = p.getInt('act_hseen');
+      _hSeenAt = hs ?? DateTime.now().millisecondsSinceEpoch; // 第一次：舊的紀錄不算新的
+      if (hs == null) unawaited(_saveSeen());
       final Object? e = jsonDecode(p.getString('act_events') ?? '[]');
       if (e is List) {
         for (final Object? x in e) {
@@ -330,6 +342,31 @@ class ActivityLog extends ChangeNotifier {
     if (listEquals(e.steps, steps)) return;
     e.steps = steps;
     notifyListeners();
+    unawaited(_saveEvents());
+  }
+
+  /// 歌改了名字或歌手：聽歌紀錄裡那首歌的名字、「新歌」通知的文字都跟著改。[retext] 算出一則新歌通知現在該寫什麼。
+  void songRenamed(int id, String title, String artist, String Function(ActEvent e) retext) {
+    bool changed = false;
+    for (final PlayRecord p in plays) {
+      if (p.media == 0 && p.songId == id && (p.title != title || p.artist != artist)) {
+        p.title = title;
+        p.artist = artist;
+        changed = true;
+      }
+    }
+    for (final ActEvent e in events) {
+      if (e.kind == ActKind.added && e.songIds.contains(id)) {
+        final String t = retext(e);
+        if (t != e.text) {
+          e.text = t;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    notifyListeners();
+    unawaited(_savePlays());
     unawaited(_saveEvents());
   }
 
@@ -476,6 +513,13 @@ class ActivityLog extends ChangeNotifier {
   /// 還沒改名字（有紅框）的新歌有幾則。
   int get freshCount => events.where((ActEvent e) => e.kind == ActKind.added && e.fresh).length;
 
+  /// 點進「歷史記錄」分頁：上面的新紀錄都算看過。
+  void markHistorySeen() {
+    _hSeenAt = DateTime.now().millisecondsSinceEpoch;
+    notifyListeners();
+    unawaited(_saveSeen());
+  }
+
   void markSeen() {
     _seenAt = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
@@ -565,6 +609,7 @@ class ActivityLog extends ChangeNotifier {
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       await p.setInt('act_seen', _seenAt);
+      await p.setInt('act_hseen', _hSeenAt);
     } catch (_) {
       // 存不到就算了。
     }

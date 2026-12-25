@@ -13,6 +13,7 @@ import 'eq_controller.dart';
 import 'eq_ui.dart';
 import 'i18n.dart';
 import 'playback_fx.dart';
+import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
@@ -49,31 +50,7 @@ Future<void> showPlaybackOptions(BuildContext context) {
                 ),
                 onTap: () => showSpeedSheet(c),
               ),
-              MenuRow(
-                icon: Icons.waves_rounded,
-                color: fx.fadeSec > 0 ? AppColors.pink : null,
-                label: c.tr('fx_fade'),
-                trailing: _ValueText(fadeSummary(c), on: fx.fadeSec > 0),
-                onTap: () => showFadeSheet(c),
-              ),
-              if (kNativeEnabled)
-                MenuRow(
-                  icon: Icons.equalizer_rounded,
-                  color: eq.enabled ? AppColors.pink : null,
-                  label: c.tr('eq_title'),
-                  trailing: _ValueText(eqSummary(c), on: eq.enabled),
-                  onTap: () => showEqSheet(c),
-                ),
-              if (kNativeEnabled)
-                MenuRow(
-                  icon: Icons.mic_rounded,
-                  color: inlineRec.recording ? AppColors.rose : null,
-                  label: c.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
-                  onTap: () {
-                    Navigator.of(c).pop();
-                    unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start());
-                  },
-                ),
+              ..._lockedRows(c, c),
               const SizedBox(height: 8),
             ],
           ),
@@ -109,37 +86,68 @@ List<Widget> playbackMenuRows(BuildContext context, BuildContext sheetContext) {
         showSpeedSheet(context);
       },
     ),
-    MenuRow(
-      icon: Icons.waves_rounded,
-      color: fx.fadeSec > 0 ? AppColors.pink : null,
-      label: sheetContext.tr('fx_fade'),
-      trailing: _ValueText(fadeSummary(sheetContext), on: fx.fadeSec > 0),
+    ..._lockedRows(context, sheetContext, closeFirst: true),
+  ];
+}
+
+/// 淡入淡出、等化器、錄音、跳動長條：沒買 VIP 的時候淡入淡出、等化器、錄音是灰色的，點了只會跳出 VIP 說明，不能用。
+/// 跳動長條是裝飾，人人都能開關。這些只放在播放頁的選單，設定頁沒有。
+/// [context] 用來開下一個畫面；[sheetContext] 是選單自己（[closeFirst] 時先把它關掉）。
+List<Widget> _lockedRows(BuildContext context, BuildContext sheetContext, {bool closeFirst = false}) {
+  Widget row(Feature f, IconData icon, Color? color, String label, Widget? trailing, VoidCallback go) {
+    final bool ok = vip.can(f);
+    return MenuRow(
+      icon: icon,
+      color: ok ? color : AppColors.textLow,
+      label: label,
+      trailing: ok ? trailing : const Icon(Icons.lock_outline_rounded, color: AppColors.textLow, size: 20),
       onTap: () {
-        Navigator.of(sheetContext).pop();
-        showFadeSheet(context);
+        if (!ok) {
+          requireVip(context, f);
+          return;
+        }
+        if (closeFirst) Navigator.of(sheetContext).pop();
+        go();
       },
+    );
+  }
+
+  return <Widget>[
+    row(
+      Feature.fadeFx,
+      Icons.waves_rounded,
+      fx.fadeSec > 0 ? AppColors.pink : null,
+      sheetContext.tr('fx_fade'),
+      _ValueText(fadeSummary(sheetContext), on: fx.fadeSec > 0),
+      () => showFadeSheet(context),
     ),
     if (kNativeEnabled)
-      MenuRow(
-        icon: Icons.equalizer_rounded,
-        color: eq.enabled ? AppColors.pink : null,
-        label: sheetContext.tr('eq_title'),
-        trailing: _ValueText(eqSummary(sheetContext), on: eq.enabled),
-        onTap: () {
-          Navigator.of(sheetContext).pop();
-          showEqSheet(context);
-        },
+      row(
+        Feature.equalizer,
+        Icons.equalizer_rounded,
+        eq.enabled ? AppColors.pink : null,
+        sheetContext.tr('eq_title'),
+        _ValueText(eqSummary(sheetContext), on: eq.enabled),
+        () => showEqSheet(context),
       ),
     if (kNativeEnabled)
-      MenuRow(
-        icon: Icons.mic_rounded,
-        color: inlineRec.recording ? AppColors.rose : null,
-        label: sheetContext.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
-        onTap: () {
-          Navigator.of(sheetContext).pop();
-          unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start());
-        },
+      row(
+        Feature.record,
+        Icons.mic_rounded,
+        inlineRec.recording ? AppColors.rose : null,
+        sheetContext.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
+        null,
+        () => unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start()),
       ),
+    ListenableBuilder(
+      listenable: settings,
+      builder: (BuildContext c, Widget? child) => MenuRow(
+        icon: Icons.graphic_eq_rounded,
+        label: c.tr('set_bars'),
+        trailing: Switch(value: settings.bars, onChanged: settings.setBars),
+        onTap: () => settings.setBars(!settings.bars),
+      ),
+    ),
   ];
 }
 
