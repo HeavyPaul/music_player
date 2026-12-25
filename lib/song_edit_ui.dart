@@ -15,8 +15,10 @@ import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
 
-Future<void> showEditSong(BuildContext context, SongModel song) {
-  return showAppSheet<void>(context, (BuildContext c) => _EditSongSheet(song: song));
+/// 改歌名／歌手／封面的視窗。按了「儲存」回傳 true，取消或點外面關掉回傳 false。
+Future<bool> showEditSong(BuildContext context, SongModel song) async {
+  final bool? saved = await showAppSheet<bool>(context, (BuildContext c) => _EditSongSheet(song: song));
+  return saved ?? false;
 }
 
 class _EditSongSheet extends StatefulWidget {
@@ -89,7 +91,7 @@ class _EditSongSheetState extends State<_EditSongSheet> {
       artist: _artist.text,
       cover: _cover,
     );
-    nav.pop();
+    nav.pop(true);
   }
 
   Widget _preview() {

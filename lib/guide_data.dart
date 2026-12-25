@@ -16,7 +16,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|⋮ next to a song = more options (queue, playlist, ringtone, edit, delete).',
       'select|Long-press a song = select many songs at once (the heart there adds them to Favourites, or removes them if they are all in it).',
       'search|Search your songs.',
-      'bell|Bell = activity: running jobs and countdown, alarms with a live countdown (tap one to edit it, or switch it off), new songs (tap to rename or open the folder), when alarms rang, and your history (songs, podcasts, radio; tap a podcast to resume). ✕ deletes one; the Deleted tab keeps it for 7 days so you can restore it.',
+      'bell|Bell = activity: running jobs, countdown (tap a + chip to add time) and stopwatch (pause or stop it there; a stopped one goes to Recent, tap it to see every start, pause and stop time), alarms and coming reminders with a live countdown, and when alarms rang (tap one to see when you snoozed and stopped it, and to set it again). The “History” tab has new songs, videos and recordings with a red NEW box (tap it once to rename and jump to the folder; later taps play the song or open the folder), songs you added to or removed from Favourites or playlists, and podcasts and radio (tap a podcast to resume). Use the chips on top to filter. ✕ deletes one. Alarm records move to the “Deleted” tab after 7 days, and everything there is kept for 30 days so you can restore it.',
       'account|Your picture (top left) = account, VIP and backup.',
     ]),
     GuideSection('player', 'Player buttons', <String>[
@@ -47,8 +47,8 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('alarm', 'Alarm', <String>[
       'alarm|Alarm tab = add alarms. Free for everyone.',
       'timer|Sleep timer, Countdown and Stopwatch show a live number in the notification bar.',
-      'event|Bell > Calendar = live clock and month view with your reminders. Tap a day to add an alarm (just that day), a reminder (once, every day or on chosen weekdays; your voice, a song or a sound) or a note.',
-      'note|Bell > Notes = write or record what happened and when.',
+      'event|Bell > Calendar = live clock and month view with your reminders. Tap a day to add an alarm (just that day), a reminder (once, every day or on chosen weekdays, starting from a date you pick; your voice, a song or a sound) or a note.',
+      'note|Bell > Notes = write or record what happened and when. Use the chips on top to make groups, and the folder icon on a note to move it into one.',
       'timer|Countdown and Stopwatch are in the same tab.',
     ]),
     GuideSection('more', 'More', <String>[
@@ -64,7 +64,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|歌曲旁的 ⋮ = 更多功能（佇列、歌單、鈴聲、編輯、刪除）。',
       'select|長按一首歌 = 一次選很多首（那裡的愛心可以一次加入我的最愛；全部都已經是最愛時，再按一次就是取消）。',
       'search|搜尋歌曲。',
-      'bell|鈴鐺 = 活動：進行中的工作和倒數、鬧鐘（會跳秒的倒數，點一下可修改，也可直接關掉）、新歌（點一下可改名字、打開資料夾）、鬧鐘什麼時候響了，還有歷史記錄（歌、Podcast、電台；點 Podcast 可接著聽）。✕ 刪一筆，刪掉的會放在「已刪除」分頁 7 天，可以復原。',
+      'bell|鈴鐺 = 活動：進行中的工作、倒數（點 + 按鈕可加時間）和碼錶（可在這裡暫停或停止，停止後會放在「最近」，點開看每次開始、暫停、停止的時間）、鬧鐘和接下來的提醒（會跳秒的倒數），還有鬧鐘什麼時候響了（點一下可看貪睡和停止的時間，也可再設定同樣的鬧鐘）。「歷史記錄」分頁有新歌、新影片、新錄音（有紅色小框，點一下可改名字並跳到資料夾，之後點歌是播放，點影片或錄音是打開資料夾）、加入或移出我的最愛和歌單的歌，還有 Podcast 和電台（點 Podcast 可接著聽）。上面的小標籤可以篩選。✕ 刪一筆。鬧鐘紀錄放 7 天後會自動移到「已刪除」；刪掉的東西在「已刪除」放 30 天，可以復原。',
       'account|左上角頭像 = 帳號、VIP、備份。',
     ]),
     GuideSection('player', '播放畫面的按鈕', <String>[
@@ -95,8 +95,8 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('alarm', '鬧鐘', <String>[
       'alarm|鬧鐘分頁 = 新增鬧鐘，所有人免費。',
       'timer|睡眠定時、倒數、碼表都會在通知欄顯示會跳的數字。',
-      'event|鈴鐺 > 行事曆 = 會跳秒的時鐘和月曆，顯示提醒。點某一天可新增鬧鐘（只響那一天）、提醒（只一次、每天或每週指定星期；用你錄的聲音、歌或內建聲音）或筆記。',
-      'note|鈴鐺 > 筆記 = 記下什麼時候發生什麼事，可打字或錄聲音。',
+      'event|鈴鐺 > 行事曆 = 會跳秒的時鐘和月曆，顯示提醒。點某一天可新增鬧鐘（只響那一天）、提醒（只一次、每天或每週指定星期，可選從哪天開始；用你錄的聲音、歌或內建聲音）或筆記。',
+      'note|鈴鐺 > 筆記 = 記下什麼時候發生什麼事，可打字或錄聲音。上面的小標籤可新增分頁，筆記上的資料夾圖示可把它移進分頁。',
       'timer|倒數和碼錶也在同一個分頁。',
     ]),
     GuideSection('more', '其他', <String>[
@@ -112,7 +112,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
       'more|歌曲旁的 ⋮ = 更多功能（队列、歌单、铃声、编辑、删除）。',
       'select|长按一首歌 = 一次选很多首（那里的爱心可以一次加入我的收藏；全部都已经收藏时，再点一下就是取消）。',
       'search|搜索歌曲。',
-      'bell|铃铛 = 活动：进行中的工作和倒数、闹钟（会跳秒的倒数，点一下可修改，也可直接关掉）、新歌（点一下可改名字、打开文件夹）、闹钟什么时候响了，还有历史记录（歌、Podcast、电台；点 Podcast 可接着听）。✕ 删一条，删掉的会放在“已删除”分页 7 天，可以恢复。',
+      'bell|铃铛 = 活动：进行中的工作、倒数（点 + 按钮可加时间）和秒表（可在这里暂停或停止，停止后会放在“最近”，点开看每次开始、暂停、停止的时间）、闹钟和接下来的提醒（会跳秒的倒数），还有闹钟什么时候响了（点一下可看贪睡和停止的时间，也可再设定同样的闹钟）。“历史记录”分页有新歌、新视频、新录音（有红色小框，点一下可改名字并跳到文件夹，之后点歌是播放，点视频或录音是打开文件夹）、加入或移出我的收藏和歌单的歌，还有 Podcast 和电台（点 Podcast 可接着听）。上面的小标签可以筛选。✕ 删一条。闹钟记录放 7 天后会自动移到“已删除”；删掉的东西在“已删除”放 30 天，可以恢复。',
       'account|左上角头像 = 账号、VIP、备份。',
     ]),
     GuideSection('player', '播放画面的按钮', <String>[
@@ -143,8 +143,8 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('alarm', '闹钟', <String>[
       'alarm|闹钟分页 = 新增闹钟，所有人免费。',
       'timer|睡眠定时、倒数、码表都会在通知栏显示会跳的数字。',
-      'event|铃铛 > 日历 = 会跳秒的时钟和月历，显示提醒。点某一天可新增闹钟（只响那一天）、提醒（只一次、每天或每周指定星期；用你录的声音、歌或内置声音）或笔记。',
-      'note|铃铛 > 笔记 = 记下什么时候发生什么事，可打字或录声音。',
+      'event|铃铛 > 日历 = 会跳秒的时钟和月历，显示提醒。点某一天可新增闹钟（只响那一天）、提醒（只一次、每天或每周指定星期，可选从哪天开始；用你录的声音、歌或内置声音）或笔记。',
+      'note|铃铛 > 笔记 = 记下什么时候发生什么事，可打字或录声音。上面的小标签可新增分页，笔记上的文件夹图标可把它移进分页。',
       'timer|倒计时和秒表也在同一个分页。',
     ]),
     GuideSection('more', '其他', <String>[

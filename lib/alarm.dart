@@ -14,6 +14,7 @@ import 'alarm_ui.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'ring_log.dart';
 import 'timer_tools.dart';
 
 /// 內建的早晨音樂（自己合成的原創音樂，檔案在 tools/alarm_tunes）。
@@ -469,6 +470,8 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     final int id = await nativeTools.alarmFired();
     if (await _absorbOnceOff(id)) await save();
     if (id < 0) {
+      // 沒有鬧鐘在響：順便把剛響完的鬧鐘的明細（貪睡、停止的時間）補進通知裡（沒有要補的就不會去讀紀錄）
+      unawaited(snapshotRingDetails());
       if (await nativeTools.takeOpenAlarms()) openAlarmPage();
       return;
     }
@@ -501,7 +504,9 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
           : (hit.isReminder
               ? trNow('act_rang_reminder', <String, String>{'note': hit.note.isEmpty ? trNow('rem_default') : hit.note})
               : trNow('act_rang_alarm', <String, String>{'t': '${two(hit.hour)}:${two(hit.minute)}'}));
-      ActivityLog.instance.add(ActKind.rang, what);
+      // 一般鬧鐘記下編號：通知頁點那一則可以看響、貪睡、停止的明細（倒數、提醒沒有）。
+      final bool plainAlarm = hit.id != kTimerAlarmId && !hit.isReminder;
+      ActivityLog.instance.add(ActKind.rang, what, ref: plainAlarm ? hit.id : null);
     }
     _ringing = true;
     _ringingId = hit.id;
@@ -533,6 +538,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
     final bool byUser = ringClosedByResume;
     ringClosedByResume = false;
     if (a.id == kTimerAlarmId) unawaited(countdownCtl.refresh()); // 倒數響完了：畫面上的倒數也要結束
+    unawaited(snapshotRingDetails(force: true)); // 剛按了貪睡或停止：把明細補進通知
     if (a.id == kTestAlarmId || a.id == kTimerAlarmId) return; // 測試鬧鐘、倒數：回到原本的畫面就好，不動清單
     final bool snoozing = _snoozed.contains(a.id) || await nativeTools.snoozePending(a.id);
     if (snoozing) _snoozed.add(a.id);
@@ -581,19 +587,30 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 清單上要顯示的「星期」文字，例如「一 二 三」；沒有重複就是「一次」。
+  /// 每天／每週的提醒如果指定了還沒到的開始日期，後面接「· 從 MM/DD 開始」。
   String daysText(BuildContext context, AlarmItem a) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    final String md = '${two((a.date ~/ 100) % 100)}/${two(a.date % 100)}';
     if (a.days == 0 && a.date > 0) {
-      String two(int v) => v.toString().padLeft(2, '0');
-      return context.tr('alarm_on_day', <String, String>{'d': '${two((a.date ~/ 100) % 100)}/${two(a.date % 100)}'});
+      return context.tr('alarm_on_day', <String, String>{'d': md});
     }
     if (a.days == 0) return context.tr('alarm_once');
-    if (a.days == 127) return context.tr('alarm_every_day');
-    final List<String> names = MaterialLocalizations.of(context).narrowWeekdays;
-    final List<String> out = <String>[];
-    for (int bit = 0; bit < 7; bit++) {
-      if (a.days & (1 << bit) != 0) out.add(names[(bit + 1) % 7]);
+    String text;
+    if (a.days == 127) {
+      text = context.tr('alarm_every_day');
+    } else {
+      final List<String> names = MaterialLocalizations.of(context).narrowWeekdays;
+      final List<String> out = <String>[];
+      for (int bit = 0; bit < 7; bit++) {
+        if (a.days & (1 << bit) != 0) out.add(names[(bit + 1) % 7]);
+      }
+      text = out.join(' ');
     }
-    return out.join(' ');
+    final DateTime n = DateTime.now();
+    if (a.date > n.year * 10000 + n.month * 100 + n.day) {
+      text = '$text · ${context.tr('alarm_from_day', <String, String>{'d': md})}';
+    }
+    return text;
   }
 
   /// 聲音來源的名字。

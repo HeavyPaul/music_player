@@ -7,12 +7,21 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'activity.dart' show ActKind, ActivityLog;
 import 'alarm.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'watch_log.dart';
 
 /// 倒數可以選的秒數（按鈕上 60 秒以上用「分」顯示）。
 const List<int> kCountdownPresets = <int>[1, 5, 10, 30, 60, 300, 600, 3600];
+
+/// 倒數跑到一半可以「加時間」的選項（秒）：活動頁的倒數卡片上一排按鈕，點一下就加上去。
+/// 包含倒數頁原本的選項（1、5、10、30 秒，1、5、10 分，1 小時），再加 15、30 分。
+const List<int> kCountdownAddOptions = <int>[1, 5, 10, 30, 60, 300, 600, 900, 1800, 3600];
+
+/// 倒數最長 24 小時（原生排鬧鐘的上限）；加時間加到超過就不給加。
+const int kCountdownMaxSec = 24 * 3600;
 
 /// 倒數最短 1 秒。手機系統不讓鬧鐘在不到約 5 秒內響，所以 1～4 秒的倒數由原生那邊的 App 自己在剛好的時間叫鈴聲，
 /// 系統鬧鐘留著當備用（App 關掉或在背景時，備用的會在約 5 秒時響）。畫面上的時間就是設的秒數。
@@ -26,6 +35,10 @@ int _nowMs() => DateTime.now().millisecondsSinceEpoch;
 class CountdownController extends ChangeNotifier {
   int totalSec = 0;
   int _endMs = 0;
+
+  /// 加時間時，上一次還在排程的話，後面點的秒數先記在這裡，等上一次排好再一起加（連點不會漏）。
+  int _pendingAdd = 0;
+  bool _adding = false;
 
   /// 倒數時間到時要做的事（讓 App 趕快去看鬧鐘有沒有響）。由鬧鐘控制器接上。
   void Function()? onEnd;
@@ -42,11 +55,13 @@ class CountdownController extends ChangeNotifier {
 
   /// 開始倒數。成功回傳 true；原生排不出鬧鐘就回傳 false（畫面不要假裝在倒數）。
   /// 已經有一個倒數在跑的話，會換成新的（原生那邊也只留一個）。
+  /// [total]：畫面上「一共設了幾秒」（加時間時是原本加上新加的；不給就是 [seconds]）。
   Future<bool> start(
     int seconds,
     String title,
     String text, {
     String source = '',
+    int total = 0,
   }) async {
     final Map<String, Object?> snd = alarms.nativeSoundOf(source);
     final int end = await nativeTools.timerStart(
@@ -57,11 +72,45 @@ class CountdownController extends ChangeNotifier {
       songs: (snd['songs'] as List<Object>?) ?? const <Object>[],
     );
     if (end <= 0) return false;
-    totalSec = seconds < kCountdownMinSec ? kCountdownMinSec : seconds;
+    totalSec = total > 0 ? total : (seconds < kCountdownMinSec ? kCountdownMinSec : seconds);
     _endMs = end;
     _note();
     notifyListeners();
     return true;
+  }
+
+  /// 倒數跑到一半加時間：把結束時間往後延 [seconds] 秒（原生那邊用同一個聲音重新排一次）。
+  /// 連點時，上一次還沒排好的話，這次的秒數會接著一起加。成功（或已經排進去）回傳 true；
+  /// 沒在倒數回傳 false；加完會超過 24 小時，或原生排不出來，也回傳 false，原本的倒數不變。
+  Future<bool> addTime(
+    int seconds,
+    String title,
+    String text, {
+    String source = '',
+  }) async {
+    if (!running || seconds <= 0) return false;
+    _pendingAdd += seconds;
+    if (_adding) return true;
+    _adding = true;
+    bool ok = true;
+    try {
+      while (_pendingAdd > 0 && running) {
+        final int add = _pendingAdd;
+        _pendingAdd = 0;
+        // 畫面上的剩餘時間是「無條件進位到秒」，所以新的剩餘也進位：畫面上剛好多出 add 秒。
+        final int left = (remainingMs + add * 1000 + 999) ~/ 1000;
+        if (left > kCountdownMaxSec) {
+          ok = false;
+          break;
+        }
+        ok = await start(left, title, text, source: source, total: totalSec + add);
+        if (!ok) break;
+      }
+    } finally {
+      _pendingAdd = 0;
+      _adding = false;
+    }
+    return ok;
   }
 
   /// 通知欄的倒數小卡。
@@ -114,10 +163,13 @@ class StopwatchController extends ChangeNotifier {
   /// 這一段從幾點開始跑（0 = 沒在跑）。
   int _since = 0;
 
+  /// 這一次從「開始」到現在按過的每一步（格式見 watch_log.dart）。按「停止」時存成一則通知。
+  final List<String> _steps = <String>[];
+
   bool get running => _since > 0;
 
-  /// 暫停中（有時間，但沒在跑）。
-  bool get paused => _since == 0 && _acc > 0;
+  /// 暫停中（開始過，但現在沒在跑）。
+  bool get paused => _since == 0 && (_acc > 0 || _steps.isNotEmpty);
 
   int get elapsedMs => _acc + (_since > 0 ? _nowMs() - _since : 0);
 
@@ -133,23 +185,39 @@ class StopwatchController extends ChangeNotifier {
     ));
   }
 
+  /// 開始（暫停之後再按就是「繼續」，會接著算）。
   void start() {
     if (running) return;
-    _since = _nowMs();
+    final int now = _nowMs();
+    _steps.add(WatchStep(now, _steps.isEmpty ? 's' : 'c', _acc).code);
+    _since = now;
     _note();
     notifyListeners();
   }
 
   void pause() {
     if (!running) return;
-    _acc = elapsedMs;
+    final int now = _nowMs();
+    _acc = _acc + (now - _since);
     _since = 0;
+    _steps.add(WatchStep(now, 'p', _acc).code);
     _note();
     notifyListeners();
   }
 
-  /// 結束：停下來並歸零。
+  /// 結束：停下來並歸零。開始過的話，留一則通知（在通知頁的「最近」），點開看每一步的時間。
   void stop() {
+    if (_steps.isNotEmpty) {
+      final int now = _nowMs();
+      final int total = _acc + (_since > 0 ? now - _since : 0);
+      _steps.add(WatchStep(now, 'x', total).code);
+      ActivityLog.instance.add(
+        ActKind.watch,
+        trNow('act_watch_done', <String, String>{'t': watchText(total)}),
+        steps: List<String>.of(_steps),
+      );
+    }
+    _steps.clear();
     _acc = 0;
     _since = 0;
     unawaited(nativeTools.liveClear(2));

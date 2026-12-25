@@ -100,5 +100,9 @@ Future<void> _mergeInBackground(List<int> ids, String name, String running) asyn
   } finally {
     BgJobs.instance.finish(job);
   }
-  bgToast(trNow(ok ? 'merge_saved' : 'merge_failed'));
+  if (ok) {
+    plainToast(trNow('merge_saved')); // 新歌會出現在「歷史記錄」，不再多記一則通知
+  } else {
+    bgToast(trNow('merge_failed'));
+  }
 }

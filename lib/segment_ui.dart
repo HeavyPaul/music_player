@@ -170,7 +170,12 @@ Future<void> _saveClipSong({
     BgJobs.instance.finish(job);
     app.clipJobEnded();
   }
-  bgToast(trNow(ok ? 'clip_song_saved' : 'clip_export_failed'));
+  if (ok) {
+    // 做好的新歌會自己出現在「歷史記錄」（有紅框的新歌），這裡只跳提示，不再多記一則通知。
+    plainToast(trNow('clip_song_saved'));
+  } else {
+    bgToast(trNow('clip_export_failed'));
+  }
 }
 
 class _SegmentSheet extends StatefulWidget {

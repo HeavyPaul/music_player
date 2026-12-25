@@ -1,5 +1,6 @@
 // 「筆記」分頁：記下什麼時候、發生什麼事。可以打字（鍵盤上的麥克風也能直接講話變成字），
 // 也可以錄一段聲音附在筆記上，之後點播放聽。
+// 筆記可以放進自己取名字的「分頁」（分組）：上面的標籤切換，每則筆記的資料夾按鈕可以搬到別的分頁。
 
 import 'dart:async';
 
@@ -22,9 +23,85 @@ String noteStamp(int ms) {
   return '${d.year}/${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
 }
 
-Future<void> openNoteEditor(BuildContext context, {DateTime? day}) {
+Future<void> openNoteEditor(BuildContext context, {DateTime? day, int group = 0}) {
   return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => NoteEditor(day: day)),
+    MaterialPageRoute<void>(builder: (BuildContext c) => NoteEditor(day: day, group: group)),
+  );
+}
+
+/// 新增一個分頁：問名字，建好回傳編號（取消或沒打字回傳 0）。
+Future<int> askNewNoteGroup(BuildContext context) async {
+  final String? name = await askText(
+    context,
+    title: context.tr('note_g_new'),
+    hint: context.tr('note_g_hint'),
+    okLabel: context.tr('save'),
+    maxLength: 30,
+  );
+  if (name == null || name.trim().isEmpty) return 0;
+  return notes.addGroup(name);
+}
+
+/// 把一則筆記搬到某個分頁：列出所有分頁（目前在哪個打勾），最下面可以新增分頁。
+Future<void> moveNoteSheet(BuildContext context, NoteItem n) {
+  return showAppSheet<void>(
+    context,
+    (BuildContext sc) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(sc).size.height * 0.7),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SheetHandle(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                sc.tr('note_g_move'),
+                style: const TextStyle(color: AppColors.textHi, fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: <Widget>[
+                MenuRow(
+                  icon: Icons.folder_off_outlined,
+                  label: sc.tr('note_g_none'),
+                  trailing: n.group == 0 ? const Icon(Icons.check_rounded, color: AppColors.cyan) : null,
+                  onTap: () {
+                    Navigator.of(sc).pop();
+                    unawaited(notes.moveNote(n, 0));
+                  },
+                ),
+                for (final NoteGroup g in notes.groups)
+                  MenuRow(
+                    icon: Icons.folder_rounded,
+                    label: g.name,
+                    trailing: n.group == g.id ? const Icon(Icons.check_rounded, color: AppColors.cyan) : null,
+                    onTap: () {
+                      Navigator.of(sc).pop();
+                      unawaited(notes.moveNote(n, g.id));
+                    },
+                  ),
+                MenuRow(
+                  icon: Icons.create_new_folder_outlined,
+                  label: sc.tr('note_g_new'),
+                  color: AppColors.pink,
+                  onTap: () async {
+                    Navigator.of(sc).pop();
+                    final int id = await askNewNoteGroup(context);
+                    if (id != 0) await notes.moveNote(n, id);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
   );
 }
 
@@ -109,6 +186,14 @@ class _NoteCardState extends State<NoteCard> {
             ),
           ),
           IconButton(
+            tooltip: context.tr('note_g_move'),
+            icon: Icon(
+              n.group == 0 ? Icons.folder_open_rounded : Icons.folder_rounded,
+              color: n.group == 0 ? AppColors.textMid : AppColors.cyan,
+            ),
+            onPressed: () => unawaited(moveNoteSheet(context, n)),
+          ),
+          IconButton(
             icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
             onPressed: () {
               unawaited(notes.remove(n));
@@ -121,25 +206,150 @@ class _NoteCardState extends State<NoteCard> {
   }
 }
 
-/// 「筆記」分頁。
-class NotesTab extends StatelessWidget {
+/// 「筆記」分頁。上面一排標籤：全部＋自己建的分頁＋「新增分頁」。
+class NotesTab extends StatefulWidget {
   const NotesTab({super.key});
+
+  @override
+  State<NotesTab> createState() => _NotesTabState();
+}
+
+class _NotesTabState extends State<NotesTab> {
+  /// 現在看的分頁（0 = 全部）。
+  int _sel = 0;
+
+  Future<void> _newGroup() async {
+    final int id = await askNewNoteGroup(context);
+    if (id != 0 && mounted) setState(() => _sel = id);
+  }
+
+  /// 目前這個分頁的選項：改名字、刪除分頁（裡面的筆記不會刪，只是回到「全部」）。
+  Future<void> _groupMenu(NoteGroup g) {
+    return showAppSheet<void>(
+      context,
+      (BuildContext sc) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SheetHandle(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                g.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: AppColors.textHi, fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+          MenuRow(
+            icon: Icons.edit_outlined,
+            label: sc.tr('rename'),
+            onTap: () async {
+              Navigator.of(sc).pop();
+              if (!mounted) return;
+              final String? name = await askText(
+                context,
+                title: context.tr('rename'),
+                initial: g.name,
+                okLabel: context.tr('save'),
+                maxLength: 30,
+              );
+              if (name != null) await notes.renameGroup(g, name);
+            },
+          ),
+          MenuRow(
+            icon: Icons.delete_outline_rounded,
+            label: sc.tr('note_g_delete'),
+            color: AppColors.rose,
+            onTap: () async {
+              Navigator.of(sc).pop();
+              if (mounted && _sel == g.id) setState(() => _sel = 0);
+              await notes.removeGroup(g);
+              if (mounted) showToast(context, context.tr('note_g_deleted'));
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label, int id, {IconData? icon, Color? color, VoidCallback? onTap}) {
+    final bool on = _sel == id && icon == null;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        avatar: icon == null ? null : Icon(icon, size: 18, color: color ?? AppColors.textMid),
+        selected: on,
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        onSelected: (bool v) {
+          if (onTap != null) {
+            onTap();
+          } else {
+            setState(() => _sel = id);
+          }
+        },
+        selectedColor: AppColors.violet,
+        backgroundColor: AppColors.glass,
+        labelStyle: TextStyle(
+          color: on ? Colors.white : (color ?? AppColors.textMid),
+          fontWeight: FontWeight.w700,
+          fontSize: 13,
+        ),
+        side: const BorderSide(color: AppColors.line),
+      ),
+    );
+  }
+
+  Widget _groupBar(BuildContext c) {
+    final NoteGroup? cur = notes.groupById(_sel);
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                _chip(c.tr('note_g_all'), 0),
+                for (final NoteGroup g in notes.groups) _chip(g.name, g.id),
+                _chip(c.tr('note_g_new'), -1, icon: Icons.add_rounded, color: AppColors.pink, onTap: () => unawaited(_newGroup())),
+              ],
+            ),
+          ),
+        ),
+        if (cur != null)
+          IconButton(
+            tooltip: c.tr('note_g_options'),
+            icon: const Icon(Icons.more_horiz_rounded, color: AppColors.textMid),
+            onPressed: () => unawaited(_groupMenu(cur)),
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: notes,
       builder: (BuildContext c, Widget? w) {
-        final List<NoteItem> list = notes.sorted;
+        // 分頁被刪掉了（或讀不到）就回到「全部」。
+        final int sel = notes.groupById(_sel) == null ? 0 : _sel;
+        final List<NoteItem> list = notes.inGroup(sel);
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
           children: <Widget>[
+            _groupBar(c),
+            const SizedBox(height: 6),
             Material(
               color: AppColors.glass,
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => unawaited(openNoteEditor(c)),
+                onTap: () => unawaited(openNoteEditor(c, group: sel)),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
                   child: Row(
@@ -157,7 +367,7 @@ class NotesTab extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(28),
                 child: Text(
-                  c.tr('note_empty'),
+                  c.tr(sel == 0 ? 'note_empty' : 'note_g_empty'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: AppColors.textLow, fontSize: 14, height: 1.4),
                 ),
@@ -172,10 +382,13 @@ class NotesTab extends StatelessWidget {
 }
 
 class NoteEditor extends StatefulWidget {
-  const NoteEditor({super.key, this.day});
+  const NoteEditor({super.key, this.day, this.group = 0});
 
   /// 先選好的日期（從行事曆點進來時）。
   final DateTime? day;
+
+  /// 存進哪個分頁（從某個分頁點「新增筆記」進來時；0 = 不放分頁）。
+  final int group;
 
   @override
   State<NoteEditor> createState() => _NoteEditorState();
@@ -314,7 +527,7 @@ class _NoteEditorState extends State<NoteEditor> {
     await nativeTools.recPlayStop();
     final DateTime when = DateTime(_day.year, _day.month, _day.day, _time.hour, _time.minute);
     _saved = true;
-    await notes.add(NoteItem(id: _id, whenMs: when.millisecondsSinceEpoch, text: text, audio: _audio));
+    await notes.add(NoteItem(id: _id, whenMs: when.millisecondsSinceEpoch, text: text, audio: _audio, group: widget.group));
     if (!mounted) return;
     showToast(context, context.tr('note_saved'));
     Navigator.of(context).pop();

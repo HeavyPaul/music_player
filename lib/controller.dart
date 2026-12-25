@@ -1042,46 +1042,78 @@ class AppController extends ChangeNotifier {
 
   void toggleFav(SongModel s) {
     if (s.id <= -1000) return; // radio / podcast: can't be a favourite song
+    final bool nowFav;
     if (_favSet.remove(s.id)) {
       _favOrder.remove(s.id);
+      nowFav = false;
     } else {
       _favSet.add(s.id);
       _favOrder.insert(0, s.id);
+      nowFav = true;
     }
     notifyListeners();
     unawaited(_save());
+    _noteCollect(nowFav ? ActKind.favOn : ActKind.favOff, <SongModel>[s]);
+  }
+
+  /// 「活動」的歷史記錄記一筆：自己整理音樂（加進或拿出我的最愛、加進歌單）。[list] 是歌單的名字。
+  void _noteCollect(ActKind kind, List<SongModel> songs, {String list = ''}) {
+    if (songs.isEmpty) return;
+    final String one;
+    final String many;
+    if (kind == ActKind.favOn) {
+      one = 'act_fav_add';
+      many = 'act_fav_adds';
+    } else if (kind == ActKind.favOff) {
+      one = 'act_fav_rem';
+      many = 'act_fav_rems';
+    } else {
+      one = 'act_pl_add';
+      many = 'act_pl_adds';
+    }
+    ActivityLog.instance.add(
+      kind,
+      trNow(songs.length == 1 ? one : many, <String, String>{
+        'name': songs.first.title,
+        'n': '${songs.length}',
+        'names': songs.take(3).map((SongModel s) => s.title).join(', '),
+        'pl': list,
+      }),
+    );
   }
 
   /// 一次把很多首從我的最愛拿掉，回傳拿掉了幾首。
   int removeFavourites(List<SongModel> list) {
-    int removed = 0;
+    final List<SongModel> gone = <SongModel>[];
     for (final SongModel s in list) {
       if (_favSet.remove(s.id)) {
         _favOrder.remove(s.id);
-        removed += 1;
+        gone.add(s);
       }
     }
-    if (removed > 0) {
+    if (gone.isNotEmpty) {
       notifyListeners();
       unawaited(_save());
+      _noteCollect(ActKind.favOff, gone);
     }
-    return removed;
+    return gone.length;
   }
 
   /// 一次把很多首加進我的最愛，回傳新加了幾首。
   int addFavourites(List<SongModel> list) {
-    int added = 0;
+    final List<SongModel> fresh = <SongModel>[];
     for (final SongModel s in list) {
       if (_favSet.add(s.id)) {
         _favOrder.insert(0, s.id);
-        added += 1;
+        fresh.add(s);
       }
     }
-    if (added > 0) {
+    if (fresh.isNotEmpty) {
       notifyListeners();
       unawaited(_save());
+      _noteCollect(ActKind.favOn, fresh);
     }
-    return added;
+    return fresh.length;
   }
 
   PlayRecord? _onlineRec;
@@ -1213,7 +1245,7 @@ class AppController extends ChangeNotifier {
 
   /// 剪出來、合併出來的新歌，自動放進專屬歌單。
   void addToCutsPlaylist(SongModel s) {
-    addSongsToPlaylist(cutsPlaylist(), <SongModel>[s]);
+    addSongsToPlaylist(cutsPlaylist(), <SongModel>[s], note: false); // 自動放的，不算自己整理（新歌另有通知）
   }
 
   void renamePlaylist(UserPlaylist p, String name) {
@@ -1230,20 +1262,22 @@ class AppController extends ChangeNotifier {
     unawaited(_save());
   }
 
-  /// 一次加很多首，回傳新加了幾首（本來就在清單裡的不重複加）。
-  int addSongsToPlaylist(UserPlaylist p, List<SongModel> list) {
-    int added = 0;
+  /// 一次加很多首，回傳新加了幾首（本來就在清單裡的不重複加）。[note] 是 true 的時候，
+  /// 會在「活動」的歷史記錄記一筆「加進哪個歌單」。
+  int addSongsToPlaylist(UserPlaylist p, List<SongModel> list, {bool note = true}) {
+    final List<SongModel> fresh = <SongModel>[];
     for (final SongModel s in list) {
       if (!p.songIds.contains(s.id)) {
         p.songIds.add(s.id);
-        added += 1;
+        fresh.add(s);
       }
     }
-    if (added > 0) {
+    if (fresh.isNotEmpty) {
       notifyListeners();
       unawaited(_save());
+      if (note) _noteCollect(ActKind.plist, fresh, list: p.name);
     }
-    return added;
+    return fresh.length;
   }
 
   void removeFromPlaylist(UserPlaylist p, SongModel s) {

@@ -14,6 +14,7 @@ import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'timer_tools.dart';
+import 'watch_log.dart' show watchText;
 
 String _two(int v) => v.toString().padLeft(2, '0');
 
@@ -26,15 +27,8 @@ String countdownText(int ms) {
   return h > 0 ? '$h:${_two(m)}:${_two(s)}' : '${_two(m)}:${_two(s)}';
 }
 
-/// 碼錶的數字：分:秒.百分之一秒；超過 1 小時加上時。
-String stopwatchText(int ms) {
-  final int h = ms ~/ 3600000;
-  final int m = (ms % 3600000) ~/ 60000;
-  final int s = (ms % 60000) ~/ 1000;
-  final int c = (ms % 1000) ~/ 10;
-  final String base = '${_two(m)}:${_two(s)}.${_two(c)}';
-  return h > 0 ? '$h:$base' : base;
-}
+/// 碼錶的數字：分:秒.百分之一秒；超過 1 小時加上時。（算法在 watch_log.dart，通知頁也用同一個。）
+String stopwatchText(int ms) => watchText(ms);
 
 const TextStyle _bigDigits = TextStyle(
   color: AppColors.textHi,
@@ -53,6 +47,20 @@ String countdownLabel(BuildContext context, int seconds) {
     return context.tr('cd_btn_min', <String, String>{'n': '${seconds ~/ 60}'});
   }
   return context.tr('cd_btn_sec', <String, String>{'n': '$seconds'});
+}
+
+/// 倒數跑到一半加時間（活動頁的倒數卡片用）：聲音和標題沿用倒數頁的設定。排不出來就跳出提示。
+Future<void> addCountdownTime(BuildContext context, int seconds) async {
+  if (!countdownCtl.running) return;
+  final bool ok = await countdownCtl.addTime(
+    seconds,
+    trNow('cd_note_title'),
+    trNow('cd_time_up'),
+    source: settings.countdownSource,
+  );
+  if (!ok && context.mounted && countdownCtl.running) {
+    showToast(context, context.tr('cd_failed'));
+  }
 }
 
 class CountdownView extends StatefulWidget {

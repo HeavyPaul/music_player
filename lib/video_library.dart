@@ -2,6 +2,7 @@
 // 影片清單和縮圖是跟 Android 系統的媒體庫要的（原生程式在 android 資料夾，
 // 由 tools/patch_android.py 自動放進去），所以這裡用一條「管道」（MethodChannel）跟它說話。
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -10,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'activity.dart';
+import 'i18n.dart';
 import 'native_tools.dart';
 
 enum VideoSort { added, title, duration, size }
@@ -250,11 +253,32 @@ class VideoLibrary extends ChangeNotifier {
       loaded = true;
       denied = false;
       error = null;
+      unawaited(_noteNewVideos());
     } catch (e) {
       error = '$e';
     }
     loading = false;
     notifyListeners();
+  }
+
+  /// 有新影片（拍的、剪出來的、合併出來的、複製進來的）就在「活動」的歷史記錄記一則通知（有小紅框）。
+  /// 第一次只記下現況，不通知。
+  Future<void> _noteNewVideos() async {
+    final List<int> fresh = await ActivityLog.instance.noteVideos(<int>[for (final VideoItem v in items) v.id]);
+    if (fresh.isEmpty) return;
+    final Map<int, VideoItem> byId = <int, VideoItem>{for (final VideoItem v in items) v.id: v};
+    final List<String> names = <String>[
+      for (final int i in fresh.take(3))
+        if (byId[i] != null) byId[i]!.title,
+    ];
+    if (names.isEmpty) return;
+    ActivityLog.instance.add(
+      ActKind.added,
+      fresh.length == 1
+          ? trNow('act_new_video', <String, String>{'name': names.first})
+          : trNow('act_new_videos', <String, String>{'n': '${fresh.length}', 'names': names.join(', ')}),
+      videoIds: fresh.take(20).toList(),
+    );
   }
 
   void setSort(VideoSort mode) {

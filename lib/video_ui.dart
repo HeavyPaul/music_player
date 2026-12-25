@@ -28,6 +28,42 @@ void openVideo(BuildContext context, List<VideoItem> list, int index) {
   );
 }
 
+/// 影片清單單獨一頁：上面有返回鍵，下面就是影片清單（從「活動」點新影片會跳到這裡）。
+class VideosPage extends StatelessWidget {
+  const VideosPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.base,
+      body: AuroraBackground(
+        child: SafeArea(
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+                child: Row(
+                  children: <Widget>[
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textHi, size: 20),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    Text(
+                      context.tr('media_videos'),
+                      style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+              const Expanded(child: VideosSection()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 「影片」整個區塊（標題列下面的內容）。
 class VideosSection extends StatefulWidget {
   const VideosSection({super.key});

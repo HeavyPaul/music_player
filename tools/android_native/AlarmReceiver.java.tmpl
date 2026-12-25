@@ -450,14 +450,26 @@ public final class AlarmReceiver extends BroadcastReceiver {
         return now + 24L * 3600L * 1000L;
     }
 
-    /** When this item rings next: a calendar reminder rings on its own day (may be in the past), anything else by the weekly rule. */
+    /**
+     * When this item rings next: a calendar reminder rings on its own day (may be in the past), anything else by the weekly
+     * rule. A repeating reminder (days != 0) may carry a start day in "date": nothing rings before that day starts.
+     */
     static long triggerOf(Item it, long now) {
-        if (it.date > 0 && it.days == 0) {
+        if (it.date > 0) {
             Calendar c = Calendar.getInstance();
             c.clear();
             c.set(it.date / 10000, (it.date / 100) % 100 - 1, it.date % 100, it.hour, it.minute, 0);
             c.set(Calendar.MILLISECOND, 0);
-            return c.getTimeInMillis();
+            if (it.days == 0) {
+                return c.getTimeInMillis();
+            }
+            c.set(Calendar.HOUR_OF_DAY, 0);
+            c.set(Calendar.MINUTE, 0);
+            long startMs = c.getTimeInMillis();
+            if (startMs > now) {
+                // the first matching day on or after the start day (looking from just before it starts)
+                return nextTrigger(it.hour, it.minute, it.days, startMs - 1L);
+            }
         }
         return nextTrigger(it.hour, it.minute, it.days, now);
     }

@@ -166,6 +166,19 @@ class _ReminderEditorState extends State<ReminderEditor> {
     if (t != null && mounted) setState(() => _time = t);
   }
 
+  /// 每天／每週的「從哪一天開始」：選一個日期（今天以後）。
+  Future<void> _pickStart() async {
+    final DateTime t = DateTime.now();
+    final DateTime first = DateTime(t.year, t.month, t.day);
+    final DateTime? d = await showDatePicker(
+      context: context,
+      initialDate: _day.isBefore(first) ? first : _day,
+      firstDate: first,
+      lastDate: DateTime(first.year + 3, first.month, first.day),
+    );
+    if (d != null && mounted) setState(() => _day = DateTime(d.year, d.month, d.day));
+  }
+
   Future<void> _save() async {
     if (_busy) return;
     if (_recording) await _stopRec();
@@ -179,7 +192,11 @@ class _ReminderEditorState extends State<ReminderEditor> {
       }
     }
     await nativeTools.recPlayStop();
-    // 只一次：指定日期、days = 0；每天／每週：不指定日期，days 是星期的組合。
+    final DateTime t0 = DateTime.now();
+    final int todayKey = t0.year * 10000 + t0.month * 100 + t0.day;
+    final int startKey = _day.year * 10000 + _day.month * 100 + _day.day;
+    // 只一次：指定日期、days = 0；每天／每週：days 是星期的組合，日期是「從哪一天開始」
+    // （選今天或更早就不用記，0 = 從現在開始）。
     final AlarmItem a = AlarmItem(
       id: _id,
       hour: _time.hour,
@@ -187,7 +204,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
       days: _rep == 1 ? 127 : (_rep == 2 ? _wdays : 0),
       source: _source,
       gradual: false,
-      date: repeat ? 0 : _day.year * 10000 + _day.month * 100 + _day.day,
+      date: repeat ? (startKey > todayKey ? startKey : 0) : startKey,
       note: _note.text.trim(),
       rem: true,
     );
@@ -289,17 +306,34 @@ class _ReminderEditorState extends State<ReminderEditor> {
               onDateChanged: (DateTime d) => setState(() => _day = d),
             ),
           )
-        else
+        else ...<Widget>[
+          _box(
+            ListTile(
+              leading: const Icon(Icons.event_available_rounded, color: AppColors.amber),
+              title: Text(
+                _dateText(_day.isBefore(first) ? first : _day),
+                style: const TextStyle(color: AppColors.textHi, fontSize: 20, fontWeight: FontWeight.w300),
+              ),
+              subtitle: Text(context.tr('rem_start'), style: const TextStyle(color: AppColors.textLow)),
+              trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textLow),
+              onTap: _pickStart,
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
             child: Text(
-              context.tr('rem_rep_note'),
+              context.tr('rem_rep_note2'),
               style: const TextStyle(color: AppColors.textLow, fontSize: 12.5, height: 1.35),
             ),
           ),
+        ],
       ],
     );
   }
+
+  /// 「2026/12/30」。
+  String _dateText(DateTime d) =>
+      '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {

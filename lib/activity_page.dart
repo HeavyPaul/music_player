@@ -1,7 +1,11 @@
 // 「活動」頁（右上角鈴鐺）：上面的分頁——通知、行事曆、筆記、歷史記錄、已刪除。
-//   通知：進行中的背景工作和倒數、已開的鬧鐘（每秒跳動的倒數，點一下可以改）、最近發生的事
-//   歷史記錄：聽過的歌和時間
-//   已刪除：刪掉的通知和歷史記錄，7 天內可以復原
+//   通知：進行中的背景工作和倒數、已開的鬧鐘和接下來的提醒（每秒跳動的倒數）、最近發生的事（最多 7 天；點「鬧鐘響了」可以看貪睡明細）
+//   歷史記錄：聽過的歌和時間，還有新放進來的歌（有小紅框；第一次點：改名字，存好就跳到那個資料夾、紅框消失；之後點：直接播那首歌），
+//     新錄好的錄音（有小紅框；點一下跳到錄音清單，紅框消失），
+//     新影片（有小紅框；第一次點：改名字，存好就跳到影片清單、紅框消失；之後點：跳到影片清單），
+//     還有自己整理音樂的紀錄（加進或拿出我的最愛、加進哪個歌單）
+//   已刪除：刪掉的通知和歷史記錄，30 天內可以復原
+//   歷史記錄和已刪除上面都有四個標籤：全部、新的、Podcast 與電台、最愛與歌單（加進或拿出我的最愛、加進哪個歌單）
 
 import 'dart:async';
 
@@ -16,6 +20,9 @@ import 'controller.dart';
 import 'list_pages.dart' show SongListPage;
 import 'native_tools.dart' show clockText;
 import 'online.dart';
+import 'record_ui.dart' show RecorderPage;
+import 'ring_detail_ui.dart' show showRingDetail;
+import 'watch_detail_ui.dart' show showWatchDetail;
 import 'sheets.dart';
 import 'i18n.dart';
 import 'calendar_tab.dart';
@@ -23,7 +30,13 @@ import 'notes.dart';
 import 'notes_ui.dart';
 import 'song_edit_ui.dart' show showEditSong;
 import 'theme.dart';
-import 'timer_tools.dart' show countdownCtl;
+import 'timer_tools.dart' show countdownCtl, kCountdownAddOptions, stopwatchCtl;
+import 'timer_ui.dart' show addCountdownTime, countdownLabel;
+import 'video_library.dart' show VideoItem, videos;
+import 'video_ui.dart' show VideosPage, openVideo;
+
+/// 新歌的小紅框顏色。
+const Color _kNewRed = Color(0xFFFF4D4D);
 
 void openActivity(BuildContext context) {
   Navigator.of(context).push<void>(
@@ -74,9 +87,15 @@ DateTime? nextRing(AlarmItem a, DateTime now) {
     final DateTime t = DateTime(a.date ~/ 10000, (a.date ~/ 100) % 100, a.date % 100, a.hour, a.minute);
     return t.isAfter(now) ? t : null;
   }
-  for (int d = 0; d <= 7; d++) {
-    final DateTime t = DateTime(now.year, now.month, now.day + d, a.hour, a.minute);
-    if (!t.isAfter(now)) continue;
+  // 每天／每週的提醒可以指定從哪一天開始：開始那天的 0 點以前都不算。
+  DateTime from = now;
+  if (a.date > 0) {
+    final DateTime start = DateTime(a.date ~/ 10000, (a.date ~/ 100) % 100, a.date % 100);
+    if (start.isAfter(now)) from = start.subtract(const Duration(milliseconds: 1));
+  }
+  for (int d = 0; d <= 8; d++) {
+    final DateTime t = DateTime(from.year, from.month, from.day + d, a.hour, a.minute);
+    if (!t.isAfter(from)) continue;
     if (a.days == 0 || (a.days & (1 << (t.weekday - 1))) != 0) return t;
   }
   return null;
@@ -126,20 +145,60 @@ class ActivityPage extends StatefulWidget {
 class _ActivityPageState extends State<ActivityPage> {
   int _tab = 0;
 
+  /// 「歷史記錄」和「已刪除」各自選的標籤（見 [HistoryFilter]）。
+  int _hFilter = HistoryFilter.all;
+  int _dFilter = HistoryFilter.all;
+
   @override
   void initState() {
     super.initState();
     ActivityLog.instance.markSeen();
+    ActivityLog.instance.addListener(_seenWhileOpen);
     ActivityLog.instance.purgeTrash();
     unawaited(notes.load());
   }
 
+  /// 這一頁開著的時候新來的通知，眼前就看到了，算已讀（鈴鐺的紅點不會在離開後又亮起來）。
+  void _seenWhileOpen() {
+    if (ActivityLog.instance.unread > 0) ActivityLog.instance.markSeen();
+  }
+
+  @override
+  void dispose() {
+    ActivityLog.instance.removeListener(_seenWhileOpen);
+    scheduleMicrotask(ActivityLog.instance.markSeen);
+    super.dispose();
+  }
+
+  /// 這個分頁有沒有還沒完成的東西（標籤上亮一個小紅點）：通知＝有工作、倒數、碼錶在跑；歷史記錄＝還有紅框沒處理。
+  bool _pending(int i) {
+    if (i == 0) {
+      return BgJobs.instance.any || countdownCtl.running || stopwatchCtl.running || stopwatchCtl.paused;
+    }
+    if (i == 3) return ActivityLog.instance.freshCount > 0;
+    return false;
+  }
+
   Widget _chip(String label, int i) {
     final bool on = _tab == i;
+    final Widget text = _pending(i)
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(label),
+              const SizedBox(width: 7),
+              Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(color: _kNewRed, shape: BoxShape.circle),
+              ),
+            ],
+          )
+        : Text(label);
     return Padding(
       padding: const EdgeInsets.only(right: 10),
       child: ChoiceChip(
-        label: Text(label),
+        label: text,
         selected: on,
         showCheckmark: false,
         onSelected: (bool v) => setState(() => _tab = i),
@@ -169,7 +228,30 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  Widget _row(IconData icon, Color color, String text, {String? sub, Widget? extra, Widget? trailing}) {
+  /// 新歌旁邊的小紅框「NEW」：還沒改過名字。
+  Widget _newBadge() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: _kNewRed, width: 1.5),
+      ),
+      child: Text(
+        context.tr('act_new_badge'),
+        style: const TextStyle(color: _kNewRed, fontSize: 10.5, fontWeight: FontWeight.w800, height: 1.2),
+      ),
+    );
+  }
+
+  Widget _row(
+    IconData icon,
+    Color color,
+    String text, {
+    String? sub,
+    Widget? extra,
+    Widget? trailing,
+    bool fresh = false,
+  }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -186,12 +268,25 @@ class _ActivityPageState extends State<ActivityPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(
-                  text,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppColors.textHi, fontSize: 14.5, height: 1.3),
-                ),
+                if (fresh)
+                  Text.rich(
+                    TextSpan(
+                      children: <InlineSpan>[
+                        WidgetSpan(alignment: PlaceholderAlignment.middle, child: _newBadge()),
+                        TextSpan(text: '  $text'),
+                      ],
+                    ),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppColors.textHi, fontSize: 14.5, height: 1.3),
+                  )
+                else
+                  Text(
+                    text,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppColors.textHi, fontSize: 14.5, height: 1.3),
+                  ),
                 if (sub != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 3),
@@ -230,7 +325,7 @@ class _ActivityPageState extends State<ActivityPage> {
         Icons.alarm_rounded,
         AppColors.cyan,
         time,
-        sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at',
+        sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at\n♪ ${alarms.sourceLabel(context, a.source)}',
         trailing: Switch(
           value: true,
           onChanged: (bool v) {
@@ -244,6 +339,20 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  /// 接下來要響的提醒（行事曆提醒）：副標題是每秒跳動的倒數。這裡只看；要刪在「行事曆」那一頁。
+  Widget _reminderRow(BuildContext context, AlarmItem a, DateTime next, DateTime now) {
+    final int left = (next.difference(now).inMilliseconds + 999) ~/ 1000;
+    final String at = fmtStamp(next.millisecondsSinceEpoch).substring(0, 11);
+    final String voice = a.isRec ? ' · ${context.tr('rem_voice')}' : '';
+    final String repeat = a.days != 0 ? ' · ${alarms.daysText(context, a)}' : '';
+    return _row(
+      Icons.event_rounded,
+      AppColors.amber,
+      a.note.isEmpty ? context.tr('rem_default') : a.note,
+      sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at$voice$repeat',
+    );
+  }
+
   /// 正在跑的倒數計時：剩下的時間每秒跳動，右邊可以取消。
   Widget _countdownRow(BuildContext context) {
     final int left = (countdownCtl.remainingMs + 999) ~/ 1000;
@@ -252,10 +361,88 @@ class _ActivityPageState extends State<ActivityPage> {
       AppColors.amber,
       _hms(left),
       sub: '${context.tr('alm_tab_countdown')} · ${context.tr('live_rings_at', <String, String>{'time': clockText(countdownCtl.endMs)})}',
+      extra: _addTimeRow(context),
       trailing: IconButton(
         tooltip: context.tr('cancel'),
         icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
         onPressed: () => unawaited(countdownCtl.cancel()),
+      ),
+    );
+  }
+
+  /// 正在跑（或暫停中）的碼錶：時間每秒跳動，下面有「暫停／繼續」和「停止」兩個按鈕。
+  Widget _stopwatchRow(BuildContext context) {
+    final bool running = stopwatchCtl.running;
+    return _row(
+      Icons.timer_outlined,
+      AppColors.cyan,
+      _hms(stopwatchCtl.elapsedMs ~/ 1000),
+      sub: '${context.tr('alm_tab_stopwatch')} · ${context.tr(running ? 'live_running' : 'live_paused')}',
+      extra: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: <Widget>[
+            _watchButton(
+              running ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              context.tr(running ? 'sw_pause' : 'sw_resume'),
+              AppColors.cyan,
+              running ? stopwatchCtl.pause : stopwatchCtl.start,
+            ),
+            const SizedBox(width: 8),
+            _watchButton(Icons.stop_rounded, context.tr('sw_stop'), AppColors.pink, stopwatchCtl.stop),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _watchButton(IconData icon, String label, Color color, VoidCallback onTap) {
+    return Material(
+      color: color.withAlpha(36),
+      shape: StadiumBorder(side: BorderSide(color: color.withAlpha(120))),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, color: color, size: 18),
+              const SizedBox(width: 6),
+              Text(label, style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 倒數卡片裡的「加時間」按鈕（+1 秒 … +60 分）：點一下就把那麼多時間加到正在跑的倒數上。
+  Widget _addTimeRow(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: <Widget>[
+          for (final int s in kCountdownAddOptions)
+            Material(
+              color: AppColors.amber.withAlpha(36),
+              shape: StadiumBorder(side: BorderSide(color: AppColors.amber.withAlpha(120))),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => unawaited(addCountdownTime(context, s)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                  child: Text(
+                    '+${countdownLabel(context, s)}',
+                    style: const TextStyle(color: AppColors.amber, fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -270,6 +457,13 @@ class _ActivityPageState extends State<ActivityPage> {
       if (t != null) ring.add(MapEntry<AlarmItem, DateTime>(a, t));
     }
     ring.sort((MapEntry<AlarmItem, DateTime> a, MapEntry<AlarmItem, DateTime> b) => a.value.compareTo(b.value));
+    final List<MapEntry<AlarmItem, DateTime>> rems = <MapEntry<AlarmItem, DateTime>>[];
+    for (final AlarmItem a in alarms.items) {
+      if (!a.on || !a.isReminder) continue;
+      final DateTime? t = nextRing(a, now);
+      if (t != null) rems.add(MapEntry<AlarmItem, DateTime>(a, t));
+    }
+    rems.sort((MapEntry<AlarmItem, DateTime> a, MapEntry<AlarmItem, DateTime> b) => a.value.compareTo(b.value));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -277,11 +471,20 @@ class _ActivityPageState extends State<ActivityPage> {
           _head(context.tr('alm_tab_countdown')),
           _countdownRow(context),
         ],
+        if (stopwatchCtl.running || stopwatchCtl.paused) ...<Widget>[
+          _head(context.tr('alm_tab_stopwatch')),
+          _stopwatchRow(context),
+        ],
         _head(context.tr('act_alarms')),
         if (ring.isEmpty)
           _row(Icons.alarm_off_rounded, AppColors.textLow, context.tr('act_no_alarms'))
         else
           for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value, now),
+        _head(context.tr('act_reminders')),
+        if (rems.isEmpty)
+          _row(Icons.event_busy_rounded, AppColors.textLow, context.tr('act_no_reminders'))
+        else
+          for (final MapEntry<AlarmItem, DateTime> e in rems) _reminderRow(context, e.key, e.value, now),
       ],
     );
   }
@@ -296,43 +499,262 @@ class _ActivityPageState extends State<ActivityPage> {
         return Icons.delete_outline_rounded;
       case ActKind.rang:
         return Icons.alarm_on_rounded;
+      case ActKind.favOn:
+        return Icons.favorite_rounded;
+      case ActKind.favOff:
+        return Icons.heart_broken_outlined;
+      case ActKind.plist:
+        return Icons.playlist_add_rounded;
+      case ActKind.watch:
+        return Icons.timer_outlined;
     }
   }
 
-  /// 一則通知。有歌的（「新歌」）點一下可以改名字、打開資料夾。
+  /// 一則通知。有歌的（「新歌」）：還有紅框（第一次點）→ 改名字，存好就跳到那個資料夾，紅框消失；
+  /// 已經讀過 → 點一下直接播那首歌；長按有「播放、改名字、打開資料夾」。
   Widget _eventRow(BuildContext context, ActEvent e, {required Widget trailing, bool tappable = true}) {
+    // 一般鬧鐘響的紀錄（有鬧鐘編號）：點一下看明細，右邊多一個小箭頭提示
+    final bool ring = tappable && e.kind == ActKind.rang && e.ref != null;
+    // 碼錶停止的紀錄：點一下看開始、暫停、繼續、停止的時間
+    final bool watch = tappable && e.kind == ActKind.watch && e.steps.isNotEmpty;
     final Widget row = _row(
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
       e.text,
       sub: fmtStamp(e.at),
-      trailing: trailing,
+      trailing: (ring || watch)
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
+            )
+          : trailing,
+      fresh: tappable && e.fresh,
     );
+    if (ring) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => unawaited(showRingDetail(context, e)),
+        child: row,
+      );
+    }
+    if (watch) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => unawaited(showWatchDetail(context, e)),
+        child: row,
+      );
+    }
+    if (tappable && e.rec != null) {
+      // 新錄音：點一下（或長按）打開錄音清單，紅框拿掉
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _openRecordings(e),
+        onLongPress: () => _openRecordings(e),
+        child: row,
+      );
+    }
+    if (tappable && e.videoIds.isNotEmpty) {
+      // 新影片：第一次（紅框還在）→ 改名字，存好就跳到影片清單；之後 → 直接跳到影片清單。長按有選單。
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => unawaited(_tapNewVideo(e)),
+        onLongPress: () => unawaited(_tapNewVideo(e, menu: true)),
+        child: row,
+      );
+    }
     if (!tappable || e.songIds.isEmpty) return row;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () => unawaited(_openNewSongs(e)),
+      onTap: () => unawaited(_tapNewSong(e)),
+      onLongPress: () => unawaited(_tapNewSong(e, menu: true)),
       child: row,
     );
   }
 
-  /// 「新歌」通知：只有一首就直接給選項；有好幾首就先列出來讓你點。
-  Future<void> _openNewSongs(ActEvent e) async {
+  /// 這則通知裡的影片（影片清單裡還找得到的）。清單還沒讀過就先讀一次。
+  Future<List<VideoItem>> _videosOf(ActEvent e) async {
+    if (!videos.loaded) await videos.load(silent: true);
+    final Set<int> want = e.videoIds.toSet();
+    return <VideoItem>[for (final VideoItem v in videos.items) if (want.contains(v.id)) v];
+  }
+
+  /// 「新影片」這一列被點了：紅框還在 → 先問新名字（按了「儲存」才算讀過），再跳到影片清單；
+  /// 讀過了 → 直接跳到影片清單。好幾部影片時先選一部。長按有「播放、改名字、打開資料夾」。
+  Future<void> _tapNewVideo(ActEvent e, {bool menu = false}) async {
+    final List<VideoItem> list = await _videosOf(e);
+    if (!mounted) return;
+    if (list.isEmpty) {
+      showToast(context, context.tr('act_video_gone'));
+      return;
+    }
+    if (!menu && !e.fresh) {
+      _openVideos();
+      return;
+    }
+    final VideoItem? v = list.length == 1 ? list.first : await _pickVideo(list);
+    if (v == null || !mounted) return;
+    if (menu) {
+      await _videoSheet(v, e);
+    } else {
+      await _renameNewVideo(v, e, thenOpen: true);
+    }
+  }
+
+  /// 改影片的名字（只改 App 裡顯示的名字）：按了「儲存」才算讀過（紅框拿掉）；[thenOpen] 時存好就跳到影片清單。
+  Future<void> _renameNewVideo(VideoItem v, ActEvent e, {bool thenOpen = false}) async {
+    final String? name = await askText(
+      context,
+      title: context.tr('rename'),
+      initial: v.title,
+      hint: context.tr('name_hint'),
+      okLabel: context.tr('save'),
+      maxLength: 80,
+    );
+    if (name == null) return;
+    if (name.trim() != v.title) await videos.renameVideo(v, name);
+    ActivityLog.instance.markRead(e);
+    if (thenOpen && mounted) _openVideos();
+  }
+
+  /// 影片清單（單獨一頁，有返回鍵）。
+  void _openVideos() {
+    if (!mounted) return;
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (BuildContext c) => const VideosPage()),
+      ),
+    );
+  }
+
+  void _playVideo(VideoItem v) {
+    final int i = videos.items.indexWhere((VideoItem x) => x.id == v.id);
+    if (i >= 0 && mounted) openVideo(context, videos.items, i);
+  }
+
+  Future<VideoItem?> _pickVideo(List<VideoItem> list) {
+    return showAppSheet<VideoItem>(
+      context,
+      (BuildContext sc) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(sc).size.height * 0.7),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SheetHandle(),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final VideoItem v in list)
+                    MenuRow(
+                      icon: Icons.videocam_rounded,
+                      label: v.title,
+                      onTap: () => Navigator.of(sc).pop(v),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 一部新影片的選項（長按）：播放、改名字、打開影片清單（打開就算讀過）。
+  Future<void> _videoSheet(VideoItem v, ActEvent e) async {
+    if (!mounted) return;
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SheetHandle(),
+          SheetTitle(v.title),
+          MenuRow(
+            icon: Icons.play_arrow_rounded,
+            label: sc.tr('play'),
+            onTap: () {
+              Navigator.of(sc).pop();
+              _playVideo(v);
+            },
+          ),
+          MenuRow(
+            icon: Icons.edit_outlined,
+            label: sc.tr('rename'),
+            onTap: () {
+              Navigator.of(sc).pop();
+              if (mounted) unawaited(_renameNewVideo(v, e));
+            },
+          ),
+          MenuRow(
+            icon: Icons.folder_open_rounded,
+            label: sc.tr('act_open_folder'),
+            onTap: () {
+              Navigator.of(sc).pop();
+              ActivityLog.instance.markRead(e);
+              _openVideos();
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  /// 「新錄音」這一列被點了：紅框拿掉（讀過了），打開錄音清單。
+  void _openRecordings(ActEvent e) {
+    ActivityLog.instance.markRead(e);
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage()),
+      ),
+    );
+  }
+
+  List<SongModel> _songsOf(ActEvent e) {
     final List<SongModel> songs = <SongModel>[];
     for (final int id in e.songIds) {
       final SongModel? s = app.songById(id);
       if (s != null) songs.add(s);
     }
+    return songs;
+  }
+
+  /// 「新歌」這一列被點了。只有一首就直接處理；好幾首就先列出來讓你選一首。
+  Future<void> _tapNewSong(ActEvent e, {bool menu = false}) async {
+    final List<SongModel> songs = _songsOf(e);
     if (!mounted) return;
     if (songs.isEmpty) {
       showToast(context, context.tr('act_song_gone'));
       return;
     }
-    if (songs.length == 1) {
-      await _songSheet(songs.first);
-      return;
+    final SongModel? song = songs.length == 1 ? songs.first : await _pickSong(songs);
+    if (song == null || !mounted) return;
+    if (menu) {
+      await _songSheet(song, e);
+    } else if (e.fresh) {
+      await _renameNew(song, e, thenFolder: true);
+    } else {
+      await _playNew(song);
     }
-    await showAppSheet<void>(
+  }
+
+  /// 改名字：真的按了「儲存」才算讀過，紅框才會拿掉；[thenFolder] 時存好就跳到那首歌的資料夾。
+  Future<void> _renameNew(SongModel song, ActEvent e, {bool thenFolder = false}) async {
+    final bool saved = await showEditSong(context, song);
+    if (!saved) return;
+    ActivityLog.instance.markRead(e);
+    if (thenFolder && mounted) _openFolder(app.songById(song.id) ?? song);
+  }
+
+  /// 讀過的新歌：點一下直接播那首歌。
+  Future<void> _playNew(SongModel song) async {
+    final bool ok = await app.playQueue(<SongModel>[song], 0);
+    if (!ok && mounted) showToast(context, context.tr('act_song_gone'));
+  }
+
+  Future<SongModel?> _pickSong(List<SongModel> songs) {
+    return showAppSheet<SongModel>(
       context,
       (BuildContext sc) => ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(sc).size.height * 0.7),
@@ -348,10 +770,7 @@ class _ActivityPageState extends State<ActivityPage> {
                     MenuRow(
                       icon: Icons.music_note_rounded,
                       label: s.title,
-                      onTap: () {
-                        Navigator.of(sc).pop();
-                        unawaited(_songSheet(s));
-                      },
+                      onTap: () => Navigator.of(sc).pop(s),
                     ),
                 ],
               ),
@@ -363,8 +782,8 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// 一首新歌的選項：改名字、打開所在的資料夾。
-  Future<void> _songSheet(SongModel song) async {
+  /// 一首新歌的選項（長按）：播放、改名字、打開所在的資料夾。
+  Future<void> _songSheet(SongModel song, ActEvent e) async {
     if (!mounted) return;
     await showAppSheet<void>(
       context,
@@ -374,11 +793,19 @@ class _ActivityPageState extends State<ActivityPage> {
           const SheetHandle(),
           SheetSongHeader(song: song),
           MenuRow(
+            icon: Icons.play_arrow_rounded,
+            label: sc.tr('play'),
+            onTap: () {
+              Navigator.of(sc).pop();
+              unawaited(_playNew(song));
+            },
+          ),
+          MenuRow(
             icon: Icons.edit_outlined,
             label: sc.tr('rename'),
             onTap: () {
               Navigator.of(sc).pop();
-              if (mounted) unawaited(showEditSong(context, song));
+              if (mounted) unawaited(_renameNew(song, e));
             },
           ),
           MenuRow(
@@ -386,6 +813,7 @@ class _ActivityPageState extends State<ActivityPage> {
             label: sc.tr('act_open_folder'),
             onTap: () {
               Navigator.of(sc).pop();
+              ActivityLog.instance.markRead(e);
               _openFolder(song);
             },
           ),
@@ -424,7 +852,8 @@ class _ActivityPageState extends State<ActivityPage> {
 
   Widget _notes(BuildContext context) {
     final List<BgJob> jobs = BgJobs.instance.all;
-    final List<ActEvent> ev = ActivityLog.instance.events;
+    // 新歌的通知放在「歷史記錄」，這裡不列。
+    final List<ActEvent> ev = ActivityLog.instance.events.where((ActEvent e) => !e.inHistory).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: <Widget>[
@@ -500,35 +929,116 @@ class _ActivityPageState extends State<ActivityPage> {
     }
   }
 
-  Widget _history(BuildContext context) {
-    final List<PlayRecord> list = ActivityLog.instance.plays;
-    if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            context.tr('act_history_empty'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textLow, fontSize: 14, height: 1.4),
+  /// 「歷史記錄」和「已刪除」上面的三個小標籤：全部、新音樂、Podcast 與電台。[fresh] > 0 時在「新音樂」後面標出還沒改名字的有幾首。
+  Widget _filterBar(int current, ValueChanged<int> onPick, {int fresh = 0}) {
+    Widget chip(String label, int v) {
+      final bool on = current == v;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: on,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          onSelected: (bool x) => onPick(v),
+          selectedColor: AppColors.violet,
+          backgroundColor: AppColors.glass,
+          labelStyle: TextStyle(
+            color: on ? Colors.white : AppColors.textMid,
+            fontWeight: FontWeight.w700,
+            fontSize: 13,
           ),
+          side: const BorderSide(color: AppColors.line),
         ),
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: list.length,
-      itemBuilder: (BuildContext c, int i) {
-        final PlayRecord r = list[i];
-        return _playRow(
-          c,
-          r,
-          canPlay: true,
-          trailing: IconButton(
-            icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-            onPressed: () => ActivityLog.instance.removePlay(r),
-          ),
-        );
-      },
+
+    final String newLabel = fresh > 0 ? '${context.tr('act_f_new')} · $fresh' : context.tr('act_f_new');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: <Widget>[
+            chip(context.tr('act_f_all'), HistoryFilter.all),
+            chip(newLabel, HistoryFilter.newMusic),
+            chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
+            chip(context.tr('act_f_lists'), HistoryFilter.lists),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyNote(String text) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.textLow, fontSize: 14, height: 1.4),
+        ),
+      ),
+    );
+  }
+
+  /// 歷史記錄的內容：聽歌紀錄和新歌通知混在一起，照時間新到舊排。
+  List<Object> _historyItems(int filter) {
+    final ActivityLog log = ActivityLog.instance;
+    final List<Object> out = <Object>[
+      for (final PlayRecord p in log.plays)
+        if (HistoryFilter.playIn(filter, p)) p,
+      for (final ActEvent e in log.events)
+        if (HistoryFilter.eventIn(filter, e)) e,
+    ];
+    int at(Object o) => o is PlayRecord ? o.at : (o as ActEvent).at;
+    out.sort((Object x, Object y) => at(y).compareTo(at(x)));
+    return out;
+  }
+
+  Widget _history(BuildContext context) {
+    final List<Object> list = _historyItems(_hFilter);
+    final String empty = _hFilter == HistoryFilter.newMusic
+        ? context.tr('act_empty_new')
+        : (_hFilter == HistoryFilter.podcastRadio
+            ? context.tr('act_empty_online')
+            : (_hFilter == HistoryFilter.lists ? context.tr('act_empty_lists') : context.tr('act_history_empty')));
+    return Column(
+      children: <Widget>[
+        _filterBar(_hFilter, (int v) => setState(() => _hFilter = v), fresh: ActivityLog.instance.freshCount),
+        Expanded(
+          child: list.isEmpty
+              ? _emptyNote(empty)
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  itemCount: list.length,
+                  itemBuilder: (BuildContext c, int i) {
+                    final Object o = list[i];
+                    if (o is ActEvent) {
+                      return _eventRow(
+                        c,
+                        o,
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+                          onPressed: () => ActivityLog.instance.removeEvent(o),
+                        ),
+                      );
+                    }
+                    final PlayRecord r = o as PlayRecord;
+                    return _playRow(
+                      c,
+                      r,
+                      canPlay: true,
+                      trailing: IconButton(
+                        icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+                        onPressed: () => ActivityLog.instance.removePlay(r),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -560,9 +1070,10 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// 「已刪除」：刪掉的通知和聽歌紀錄，7 天內可以一筆一筆復原，或全部復原。
+  /// 「已刪除」：刪掉的通知和聽歌紀錄，30 天內可以一筆一筆復原，或全部復原。上面一樣有四個標籤。
   Widget _deleted(BuildContext context) {
-    final List<TrashItem> list = ActivityLog.instance.trash;
+    final List<TrashItem> list =
+        ActivityLog.instance.trash.where((TrashItem t) => HistoryFilter.trashIn(_dFilter, t)).toList();
     final Widget note = Padding(
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
       child: Text(
@@ -570,35 +1081,41 @@ class _ActivityPageState extends State<ActivityPage> {
         style: const TextStyle(color: AppColors.textLow, fontSize: 12.5, height: 1.35),
       ),
     );
-    if (list.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        children: <Widget>[
-          note,
-          _row(Icons.delete_outline_rounded, AppColors.textLow, context.tr('act_trash_empty')),
-        ],
-      );
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-      itemCount: list.length + 1,
-      itemBuilder: (BuildContext c, int i) {
-        if (i == 0) return note;
-        final TrashItem t = list[i - 1];
-        final Widget back = IconButton(
-          tooltip: c.tr('act_restore'),
-          icon: const Icon(Icons.restore_rounded, color: AppColors.cyan),
-          onPressed: () {
-            ActivityLog.instance.restore(t);
-            showToast(c, c.tr('act_restored'));
-          },
-        );
-        final ActEvent? e = t.event;
-        if (e != null) return _eventRow(c, e, trailing: back, tappable: false);
-        final PlayRecord? p = t.play;
-        if (p == null) return const SizedBox.shrink();
-        return _playRow(c, p, trailing: back, canPlay: false);
-      },
+    return Column(
+      children: <Widget>[
+        _filterBar(_dFilter, (int v) => setState(() => _dFilter = v)),
+        Expanded(
+          child: list.isEmpty
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  children: <Widget>[
+                    note,
+                    _row(Icons.delete_outline_rounded, AppColors.textLow, context.tr('act_trash_empty')),
+                  ],
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: list.length + 1,
+                  itemBuilder: (BuildContext c, int i) {
+                    if (i == 0) return note;
+                    final TrashItem t = list[i - 1];
+                    final Widget back = IconButton(
+                      tooltip: c.tr('act_restore'),
+                      icon: const Icon(Icons.restore_rounded, color: AppColors.cyan),
+                      onPressed: () {
+                        ActivityLog.instance.restore(t);
+                        showToast(c, c.tr('act_restored'));
+                      },
+                    );
+                    final ActEvent? e = t.event;
+                    if (e != null) return _eventRow(c, e, trailing: back, tappable: false);
+                    final PlayRecord? p = t.play;
+                    if (p == null) return const SizedBox.shrink();
+                    return _playRow(c, p, trailing: back, canPlay: false);
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -609,7 +1126,7 @@ class _ActivityPageState extends State<ActivityPage> {
       body: AuroraBackground(
         child: SafeArea(
           child: ListenableBuilder(
-            listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance, alarms, countdownCtl]),
+            listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance, alarms, countdownCtl, stopwatchCtl]),
             builder: (BuildContext context, Widget? child) {
               return Column(
                 children: <Widget>[
@@ -633,15 +1150,16 @@ class _ActivityPageState extends State<ActivityPage> {
                               if (_tab == 0) {
                                 ActivityLog.instance.clearEvents();
                               } else {
-                                ActivityLog.instance.clearPlays();
+                                ActivityLog.instance.clearHistory(_hFilter);
                               }
                             },
                             child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
                           ),
-                        if (_tab == 4 && ActivityLog.instance.trash.isNotEmpty)
+                        if (_tab == 4 &&
+                            ActivityLog.instance.trash.any((TrashItem t) => HistoryFilter.trashIn(_dFilter, t)))
                           TextButton(
                             onPressed: () {
-                              ActivityLog.instance.restoreAll();
+                              ActivityLog.instance.restoreAll(filter: _dFilter);
                               showToast(context, context.tr('act_restored'));
                             },
                             child: Text(context.tr('act_restore_all'), style: const TextStyle(color: AppColors.cyan)),

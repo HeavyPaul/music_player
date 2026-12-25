@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'activity.dart';
 import 'alarm.dart';
 import 'bg_job.dart';
 import 'controller.dart';
@@ -93,6 +94,7 @@ class InlineRecorder extends ChangeNotifier {
     } else if (r == 'ok') {
       plainToast(trNow('rec_saved'));
       await _askName();
+      await noteNewRecording();
     }
   }
 
@@ -122,6 +124,24 @@ class InlineRecorder extends ChangeNotifier {
     } catch (e) {
       playLog.add('record: name prompt failed: $e');
     }
+  }
+}
+
+/// 錄好了（名字也問過了）：在「活動」的歷史記錄記一筆「新錄音」——有小紅框，點一下跳到錄音清單，紅框就不見。
+/// 從錄音清單挑最新的那個檔（錄音頁和播放畫面的錄音都用這個）。
+Future<void> noteNewRecording() async {
+  try {
+    final List<RecordingFile> list = await nativeTools.recList();
+    if (list.isEmpty) return;
+    RecordingFile newest = list.first;
+    for (final RecordingFile f in list) {
+      if (f.modified > newest.modified) newest = f;
+    }
+    final int dot = newest.name.lastIndexOf('.');
+    final String base = dot > 0 ? newest.name.substring(0, dot) : newest.name;
+    ActivityLog.instance.add(ActKind.added, trNow('act_new_rec', <String, String>{'name': base}), rec: newest.path);
+  } catch (_) {
+    // 記不到就算了，錄音檔本身已經存好了。
   }
 }
 

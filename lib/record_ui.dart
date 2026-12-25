@@ -164,6 +164,7 @@ class _RecorderPageState extends State<RecorderPage> {
       }
       await _rename(newest);
     }
+    if (r == 'ok') await noteNewRecording(); // 「活動」的歷史記錄記一筆新錄音（名字是剛剛問過的）
   }
 
   Future<void> _togglePlay(RecordingFile f) async {

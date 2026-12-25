@@ -1,8 +1,9 @@
 // 這個檔案管「活動」：右上角鈴鐺點進去看到的東西。
 //   通知：背景工作做完／失敗、新放進來的音樂、刪除的音樂（含時間）
 //   歷史記錄：聽過哪些歌，幾月幾日幾點幾分幾秒
-//   已刪除：刪掉的通知和聽歌紀錄先放在這裡 7 天，可以一筆一筆或全部復原，超過 7 天就永久刪除
-// 資料存在手機裡（SharedPreferences），最多留 150 則通知、500 筆聽歌紀錄。
+//   已刪除：刪掉的通知和聽歌紀錄先放在這裡 30 天，可以一筆一筆或全部復原，超過 30 天就永久刪除
+//   「通知」裡最近發生的事最多留 7 天，超過的自動搬到「已刪除」
+// 資料存在手機裡（SharedPreferences），最多留 400 則通知、500 筆聽歌紀錄。
 
 import 'dart:async';
 import 'dart:convert';
@@ -10,11 +11,23 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 通知的種類。
-enum ActKind { job, added, deleted, rang }
+/// 通知的種類。（新的種類只能加在最後面：存檔裡記的是第幾個。）
+/// favOn／favOff／plist 是自己整理音樂的紀錄（加進或拿出我的最愛、加進歌單），只放在「歷史記錄」。
+/// watch 是碼錶按了「停止」留下的紀錄（放在「最近」，點開看開始、暫停、繼續、停止的時間，見 watch_log.dart）。
+enum ActKind { job, added, deleted, rang, favOn, favOff, plist, watch }
 
 class ActEvent {
-  ActEvent(this.at, this.kind, this.text, {this.songIds = const <int>[]});
+  ActEvent(
+    this.at,
+    this.kind,
+    this.text, {
+    this.songIds = const <int>[],
+    this.fresh = false,
+    this.ref,
+    this.steps = const <String>[],
+    this.rec,
+    this.videoIds = const <int>[],
+  });
 
   final int at;
   final ActKind kind;
@@ -23,12 +36,42 @@ class ActEvent {
   /// 「新歌」通知裡的歌（點一下可以改名字、打開資料夾）。
   final List<int> songIds;
 
-  Map<String, Object> toJson() => <String, Object>{
-        'a': at,
-        'k': kind.index,
-        't': text,
-        if (songIds.isNotEmpty) 'i': songIds,
-      };
+  /// 新歌還沒改過名字：歷史記錄裡顯示一個小紅框。改完名字就變 false。
+  bool fresh;
+
+  /// 「鬧鐘 xx:xx 響了」通知：是哪一個鬧鐘（鬧鐘編號），點一下可以看響、貪睡、停止的明細。別的通知是 null。
+  final int? ref;
+
+  /// 這一次響鈴的明細（每一項是「毫秒時間:r／z／x」，見 ring_log.dart）。從手機原生的鬧鐘紀錄抄來存著，
+  /// 原生紀錄只留最近一小段，被洗掉之後這裡還在。碼錶的紀錄（watch）也存在這裡：每一項是
+  /// 「毫秒時間:s／p／c／x:碼錶上的毫秒」（見 watch_log.dart）。
+  List<String> steps;
+
+  /// 「新錄音」通知：錄音檔的位置。點一下打開錄音清單，紅框就會不見。別的通知是 null。
+  final String? rec;
+
+  /// 「新影片」通知裡的影片（影片編號）：第一次點可以改名字，之後點跳到影片清單。
+  final List<int> videoIds;
+
+  /// 放在「歷史記錄」的（新歌、新影片、新錄音，和最愛／歌單的整理紀錄），不放在「通知」的「最近發生的事」。
+  bool get inHistory =>
+      kind == ActKind.added || kind == ActKind.favOn || kind == ActKind.favOff || kind == ActKind.plist;
+
+  Map<String, Object> toJson() {
+    final int? r = ref;
+    final String? p = rec;
+    return <String, Object>{
+      'a': at,
+      'k': kind.index,
+      't': text,
+      if (songIds.isNotEmpty) 'i': songIds,
+      if (fresh) 'f': 1,
+      if (r != null) 'r': r,
+      if (steps.isNotEmpty) 's': steps,
+      if (p != null) 'p': p,
+      if (videoIds.isNotEmpty) 'v': videoIds,
+    };
+  }
 
   static ActEvent? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -38,11 +81,20 @@ class ActEvent {
     if (a is! num || k is! num || t is! String) return null;
     if (k < 0 || k >= ActKind.values.length) return null;
     final Object? ids = j['i'];
+    final Object? rf = j['r'];
+    final Object? st = j['s'];
+    final Object? rp = j['p'];
+    final Object? vs = j['v'];
     return ActEvent(
       a.toInt(),
       ActKind.values[k.toInt()],
       t,
       songIds: ids is List ? <int>[for (final Object? x in ids) if (x is num) x.toInt()] : const <int>[],
+      fresh: j['f'] == 1,
+      ref: rf is num ? rf.toInt() : null,
+      steps: st is List ? <String>[for (final Object? x in st) if (x is String) x] : const <String>[],
+      rec: rp is String ? rp : null,
+      videoIds: vs is List ? <int>[for (final Object? x in vs) if (x is num) x.toInt()] : const <int>[],
     );
   }
 }
@@ -145,6 +197,31 @@ class TrashItem {
   }
 }
 
+/// 「歷史記錄」和「已刪除」上面的四個標籤：全部、新的（新歌、新影片、新錄音）、Podcast 與電台、最愛與歌單。
+class HistoryFilter {
+  static const int all = 0;
+  static const int newMusic = 1;
+  static const int podcastRadio = 2;
+  static const int lists = 3;
+
+  static bool playIn(int f, PlayRecord p) => f == all || (f == podcastRadio && p.media != 0);
+
+  static bool _isList(ActEvent e) => e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.plist;
+
+  static bool eventIn(int f, ActEvent e) {
+    if (e.kind == ActKind.added) return f == all || f == newMusic;
+    if (_isList(e)) return f == all || f == lists;
+    return false;
+  }
+
+  static bool trashIn(int f, TrashItem t) {
+    final ActEvent? e = t.event;
+    if (e != null) return f == all || (e.kind == ActKind.added && f == newMusic) || (_isList(e) && f == lists);
+    final PlayRecord? p = t.play;
+    return p != null && playIn(f, p);
+  }
+}
+
 /// 「月/日 時:分:秒」，不分語言都看得懂。
 String fmtStamp(int ms) {
   final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -157,12 +234,15 @@ class ActivityLog extends ChangeNotifier {
 
   static final ActivityLog instance = ActivityLog._();
 
-  static const int _maxEvents = 150;
+  static const int _maxEvents = 400;
   static const int _maxPlays = 500;
-  static const int _maxTrash = 400;
+  static const int _maxTrash = 800;
 
   /// 刪掉的東西在「已刪除」裡留幾天。
-  static const int keepDays = 7;
+  static const int keepDays = 30;
+
+  /// 「通知」裡最近發生的事最多留幾天（新歌的通知在「歷史記錄」，不受這個限制）。
+  static const int recentDays = 7;
 
   final List<ActEvent> events = <ActEvent>[]; // 最新的在最前面
   final List<PlayRecord> plays = <PlayRecord>[]; // 最新的在最前面
@@ -170,8 +250,15 @@ class ActivityLog extends ChangeNotifier {
   int _seenAt = 0;
   bool _loaded = false;
 
-  /// 上次打開「通知」之後新增了幾則。
-  int get unread => events.where((ActEvent e) => e.at > _seenAt).length;
+  /// 上次打開「通知」之後新增了幾則（自己整理最愛／歌單的紀錄不算，免得自己點一下愛心鈴鐺就亮紅點）。
+  int get unread => events
+      .where((ActEvent e) =>
+          e.at > _seenAt &&
+          e.kind != ActKind.favOn &&
+          e.kind != ActKind.favOff &&
+          e.kind != ActKind.plist &&
+          e.kind != ActKind.watch)
+      .length;
 
   Future<void> load() async {
     try {
@@ -198,7 +285,10 @@ class ActivityLog extends ChangeNotifier {
           if (v != null) trash.add(v);
         }
       }
-      if (_purgeTrash()) unawaited(_saveTrash());
+      final bool aged = _ageEvents();
+      final bool purged = _purgeTrash();
+      if (aged) unawaited(_saveEvents());
+      if (aged || purged) unawaited(_saveTrash());
     } catch (_) {
       // 讀不到就當作是空的。
     }
@@ -206,9 +296,39 @@ class ActivityLog extends ChangeNotifier {
     notifyListeners();
   }
 
-  void add(ActKind kind, String text, {List<int> songIds = const <int>[]}) {
-    events.insert(0, ActEvent(DateTime.now().millisecondsSinceEpoch, kind, text, songIds: songIds));
+  void add(
+    ActKind kind,
+    String text, {
+    List<int> songIds = const <int>[],
+    int? ref,
+    String? rec,
+    List<int> videoIds = const <int>[],
+    List<String> steps = const <String>[],
+  }) {
+    events.insert(
+      0,
+      ActEvent(
+        DateTime.now().millisecondsSinceEpoch,
+        kind,
+        text,
+        songIds: songIds,
+        fresh: kind == ActKind.added,
+        ref: ref,
+        rec: rec,
+        videoIds: videoIds,
+        steps: steps,
+      ),
+    );
     if (events.length > _maxEvents) events.removeRange(_maxEvents, events.length);
+    if (_ageEvents()) unawaited(_saveTrash());
+    notifyListeners();
+    unawaited(_saveEvents());
+  }
+
+  /// 「鬧鐘響了」通知補上明細（響、貪睡、停止的時間）。
+  void setRingSteps(ActEvent e, List<String> steps) {
+    if (listEquals(e.steps, steps)) return;
+    e.steps = steps;
     notifyListeners();
     unawaited(_saveEvents());
   }
@@ -244,7 +364,7 @@ class ActivityLog extends ChangeNotifier {
     unawaited(_savePlays());
   }
 
-  /// 刪掉一則通知（先放進「已刪除」，7 天內可以復原）。
+  /// 刪掉一則通知（先放進「已刪除」，30 天內可以復原）。
   void removeEvent(ActEvent e) {
     if (!events.remove(e)) return;
     _toTrash(<TrashItem>[TrashItem(DateTime.now().millisecondsSinceEpoch, event: e)]);
@@ -252,7 +372,7 @@ class ActivityLog extends ChangeNotifier {
     unawaited(_saveEvents());
   }
 
-  /// 刪掉一筆聽歌紀錄（先放進「已刪除」，7 天內可以復原）。
+  /// 刪掉一筆聽歌紀錄（先放進「已刪除」，30 天內可以復原）。
   void removePlay(PlayRecord r) {
     if (!plays.remove(r)) return;
     _toTrash(<TrashItem>[TrashItem(DateTime.now().millisecondsSinceEpoch, play: r)]);
@@ -276,10 +396,33 @@ class ActivityLog extends ChangeNotifier {
     return trash.length != before;
   }
 
-  /// 打開「已刪除」時呼叫：把過期的清掉。
+  /// 把超過 [recentDays] 天的通知搬到「已刪除」。刪除時間記成它「到期」的那一刻（不是現在），
+  /// 所以再過 [keepDays] 天就永久刪除；久到連「已刪除」都過期的，直接丟掉。有變動就回傳 true。
+  bool _ageEvents() {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    const int day = 24 * 3600 * 1000;
+    final int cutoff = now - recentDays * day;
+    final List<ActEvent> old = events.where((ActEvent e) => !e.inHistory && e.at < cutoff).toList();
+    if (old.isEmpty) return false;
+    events.removeWhere((ActEvent e) => old.contains(e));
+    for (final ActEvent e in old) {
+      final int gone = e.at + recentDays * day;
+      if (gone + keepDays * day <= now) continue; // 連「已刪除」都過期了
+      final TrashItem t = TrashItem(gone, event: e);
+      final int i = trash.indexWhere((TrashItem x) => x.deletedAt < gone);
+      trash.insert(i < 0 ? trash.length : i, t);
+    }
+    _purgeTrash();
+    return true;
+  }
+
+  /// 打開「活動」頁或「已刪除」時呼叫：超過 7 天的通知搬去「已刪除」，過了 30 天的永久刪除。
   void purgeTrash() {
-    if (!_purgeTrash()) return;
+    final bool aged = _ageEvents();
+    final bool purged = _purgeTrash();
+    if (!aged && !purged) return;
     notifyListeners();
+    if (aged) unawaited(_saveEvents());
     unawaited(_saveTrash());
   }
 
@@ -293,11 +436,11 @@ class ActivityLog extends ChangeNotifier {
     if (t.play != null) unawaited(_savePlays());
   }
 
-  /// 全部復原。
-  void restoreAll() {
-    if (trash.isEmpty) return;
-    final List<TrashItem> all = List<TrashItem>.of(trash);
-    trash.clear();
+  /// 全部復原（[filter] 不是「全部」的時候，只復原那個標籤看得到的）。
+  void restoreAll({int filter = HistoryFilter.all}) {
+    final List<TrashItem> all = trash.where((TrashItem t) => HistoryFilter.trashIn(filter, t)).toList();
+    if (all.isEmpty) return;
+    trash.removeWhere((TrashItem t) => all.contains(t));
     for (final TrashItem t in all) {
       _putBack(t);
     }
@@ -322,37 +465,65 @@ class ActivityLog extends ChangeNotifier {
     }
   }
 
+  /// 新歌改過名字了：紅框拿掉。
+  void markRead(ActEvent e) {
+    if (!e.fresh) return;
+    e.fresh = false;
+    notifyListeners();
+    unawaited(_saveEvents());
+  }
+
+  /// 還沒改名字（有紅框）的新歌有幾則。
+  int get freshCount => events.where((ActEvent e) => e.kind == ActKind.added && e.fresh).length;
+
   void markSeen() {
     _seenAt = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
     unawaited(_saveSeen());
   }
 
-  /// 全部清掉（也是先放進「已刪除」）。
+  /// 「通知」頁的全部清掉（也是先放進「已刪除」）。放在「歷史記錄」的（新歌、新影片、新錄音、最愛和歌單的紀錄）這裡不動它。
   void clearEvents() {
     final int now = DateTime.now().millisecondsSinceEpoch;
-    _toTrash(<TrashItem>[for (final ActEvent e in events) TrashItem(now, event: e)]);
-    events.clear();
+    final List<ActEvent> gone = events.where((ActEvent e) => !e.inHistory).toList();
+    if (gone.isEmpty) return;
+    _toTrash(<TrashItem>[for (final ActEvent e in gone) TrashItem(now, event: e)]);
+    events.removeWhere((ActEvent e) => !e.inHistory);
     notifyListeners();
     unawaited(_saveEvents());
   }
 
-  void clearPlays() {
+  /// 「歷史記錄」頁的清除：只清現在這個標籤看得到的（[filter] 見 [HistoryFilter]），也是先放進「已刪除」。
+  void clearHistory(int filter) {
     final int now = DateTime.now().millisecondsSinceEpoch;
-    _toTrash(<TrashItem>[for (final PlayRecord p in plays) TrashItem(now, play: p)]);
-    plays.clear();
+    final List<PlayRecord> ps = plays.where((PlayRecord p) => HistoryFilter.playIn(filter, p)).toList();
+    final List<ActEvent> es = events.where((ActEvent e) => HistoryFilter.eventIn(filter, e)).toList();
+    if (ps.isEmpty && es.isEmpty) return;
+    _toTrash(<TrashItem>[
+      for (final ActEvent e in es) TrashItem(now, event: e),
+      for (final PlayRecord p in ps) TrashItem(now, play: p),
+    ]);
+    plays.removeWhere((PlayRecord p) => ps.contains(p));
+    events.removeWhere((ActEvent e) => es.contains(e));
     notifyListeners();
+    unawaited(_saveEvents());
     unawaited(_savePlays());
   }
 
   /// 每次讀完音樂庫都呼叫：跟上次記下的歌比，找出新放進來的歌。
   /// 第一次執行（沒有舊紀錄）只記下現況，不產生通知。回傳新歌的編號（照 [ids] 的順序）。
-  Future<List<int>> noteLibrary(List<int> ids) async {
+  Future<List<int>> noteLibrary(List<int> ids) => _noteIds('act_ids', ids);
+
+  /// 每次讀完影片清單都呼叫：跟上次記下的影片比，找出新放進來的影片（拍的、剪的、合併的、複製進來的）。
+  /// 第一次執行只記下現況，不產生通知。
+  Future<List<int>> noteVideos(List<int> ids) => _noteIds('act_vids', ids);
+
+  Future<List<int>> _noteIds(String key, List<int> ids) async {
     if (!_loaded) return <int>[];
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
-      final String? old = p.getString('act_ids');
-      await p.setString('act_ids', ids.join(','));
+      final String? old = p.getString(key);
+      await p.setString(key, ids.join(','));
       if (old == null) return <int>[];
       final Set<int> before = <int>{
         for (final String s in old.split(',')) if (int.tryParse(s) != null) int.parse(s),

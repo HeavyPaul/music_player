@@ -19,6 +19,8 @@ bool ringsOnDay(AlarmItem a, DateTime day, DateTime now) {
     final DateTime first = todayAt.isAfter(now) ? today : DateTime(today.year, today.month, today.day + 1);
     return d0 == first;
   }
+  // 每天／每週的提醒可以指定從哪一天開始：開始的日子以前不響。
+  if (a.date > 0 && dayKey(d0) < a.date) return false;
   return (a.days & (1 << (d0.weekday - 1))) != 0;
 }
 
