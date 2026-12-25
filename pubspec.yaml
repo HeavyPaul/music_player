@@ -1,7 +1,7 @@
 name: music_player
 description: Soundlight - an offline music and video player.
 publish_to: "none"
-version: 2.2.2+177
+version: 2.3.2+183
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

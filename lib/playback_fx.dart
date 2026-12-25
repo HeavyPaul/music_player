@@ -13,11 +13,10 @@ import 'fx_logic.dart';
 /// 整個 App 共用同一份播放小工具。
 final PlaybackFx fx = PlaybackFx();
 
-/// 最慢的播放速度。
-const double kMinSpeed = 0.5;
-
 /// 常用的播放速度（畫面上的按鈕）。
 const List<double> kSpeedPresets = <double>[
+  0.1,
+  0.25,
   0.5,
   0.75,
   1.0,
@@ -91,6 +90,8 @@ class PlaybackFx extends ChangeNotifier {
   void _onVipChanged() {
     if (speed > vip.maxSpeed + 0.0001) {
       unawaited(setSpeed(vip.maxSpeed));
+    } else if (speed < vip.minSpeed - 0.0001) {
+      unawaited(setSpeed(vip.minSpeed));
     }
   }
 
@@ -116,7 +117,7 @@ class PlaybackFx extends ChangeNotifier {
   Future<void> setSpeed(double value) async {
     if (value.isNaN) return;
     double v = value;
-    if (v < kMinSpeed) v = kMinSpeed;
+    if (v < vip.minSpeed) v = vip.minSpeed;
     final double top = vip.maxSpeed;
     if (v > top) v = top;
     // 四捨五入到 0.05：畫面上好看，也避免小數誤差。

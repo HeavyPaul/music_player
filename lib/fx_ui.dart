@@ -250,11 +250,16 @@ class _SpeedSheetState extends State<_SpeedSheet> {
       fx.setSpeed(vip.maxSpeed);
       return;
     }
+    if (v < vip.minSpeed - 0.0001) {
+      _blocked = true;
+      fx.setSpeed(vip.minSpeed);
+      return;
+    }
     fx.setSpeed(v);
   }
 
   void _pickPreset(BuildContext context, double v) {
-    if (v > vip.maxSpeed + 0.0001) {
+    if (v > vip.maxSpeed + 0.0001 || v < vip.minSpeed - 0.0001) {
       requireVip(context, Feature.fastSpeed);
       return;
     }
@@ -297,7 +302,7 @@ class _SpeedSheetState extends State<_SpeedSheet> {
                   child: Slider(
                     min: kMinSpeed,
                     max: kMaxSpeed,
-                    divisions: 90,
+                    divisions: 98,
                     value: shown,
                     onChanged: _pick,
                     onChangeEnd: (double v) {
@@ -320,7 +325,7 @@ class _SpeedSheetState extends State<_SpeedSheet> {
                       _SpeedChip(
                         speed: s,
                         selected: (fx.speed - s).abs() < 0.001,
-                        locked: s > vip.maxSpeed + 0.0001,
+                        locked: s > vip.maxSpeed + 0.0001 || s < vip.minSpeed - 0.0001,
                         onTap: () => _pickPreset(c, s),
                       ),
                   ],

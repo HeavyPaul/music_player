@@ -40,6 +40,12 @@ const int kFreeQueueMax = 2;
 /// VIP 最高的播放速度。
 const double kMaxSpeed = 5.0;
 
+/// VIP 最慢的播放速度（0.1 倍）。
+const double kMinSpeed = 0.1;
+
+/// 免費版最慢的播放速度；比這個慢（0.1、0.25、0.5）要 VIP。
+const double kFreeMinSpeed = 0.75;
+
 /// 向 Google Play 確認過有訂閱之後，最多可以離線多久還算 VIP（毫秒）。
 const int kPaidGraceMs = 14 * 24 * 60 * 60 * 1000;
 
@@ -159,6 +165,9 @@ class VipState extends ChangeNotifier {
 
   /// 現在能用的最高播放速度。
   double get maxSpeed => can(Feature.fastSpeed) ? kMaxSpeed : kFreeMaxSpeed;
+
+  /// 現在能用的最低播放速度。
+  double get minSpeed => can(Feature.fastSpeed) ? kMinSpeed : kFreeMinSpeed;
 
   /// 還可以再排幾首「播放下一首」。免費版前兩首不用錢；
   /// 已經是 VIP（或沒開限制）就不限。[queuedNow] 是現在已經排著的首數。

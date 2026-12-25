@@ -420,6 +420,38 @@ class OnlineApi {
     return out;
   }
 
+  /// 分類瀏覽：[tags] 是同一類的幾個標籤（各查一次再合併，同一個網址只留一個），[language] 是語言（英文小寫，如 spanish）。
+  /// 兩個都沒給就回空清單。null = 連不上；空清單 = 沒有。
+  static Future<List<RadioStation>?> browseStations({List<String> tags = const <String>[], String language = ''}) async {
+    final String lang = language.trim().toLowerCase();
+    final List<Map<String, String>> reqs = <Map<String, String>>[];
+    if (tags.isEmpty) {
+      if (lang.isEmpty) return <RadioStation>[];
+      final Map<String, String> p = _radioBase();
+      p['language'] = lang;
+      reqs.add(p);
+    } else {
+      for (final String t in tags) {
+        final Map<String, String> p = _radioBase();
+        p['tag'] = t;
+        p['limit'] = '30';
+        if (lang.isNotEmpty) p['language'] = lang;
+        reqs.add(p);
+      }
+    }
+    final List<List<RadioStation>?> r = await Future.wait(reqs.map(_radio));
+    if (r.every((List<RadioStation>? l) => l == null)) return null;
+    final List<RadioStation> out = <RadioStation>[];
+    final Set<String> seen = <String>{};
+    for (final List<RadioStation>? list in r) {
+      if (list == null) continue;
+      for (final RadioStation s in list) {
+        if (seen.add(s.url)) out.add(s);
+      }
+    }
+    return out;
+  }
+
   /// 告訴 radio-browser「有人聽了這個電台」（它們靠這個排名；失敗了沒關係）。
   static Future<void> countClick(String stationId) async {
     if (stationId.isEmpty || _isHttp(stationId)) return;

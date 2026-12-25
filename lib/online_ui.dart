@@ -197,6 +197,8 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
   List<RadioStation>? _found;
   bool _busy = true; // 一打開就開始讀「最多人聽的電台」
   bool _offline = false;
+  int _catTopic = -1; // 選到的主題（_kTopics 的位置），-1 = 沒選
+  int _catLang = -1; // 選到的語言（_kLangs 的位置），-1 = 沒選
 
   @override
   bool get wantKeepAlive => true;
@@ -240,6 +242,8 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
     }
     FocusScope.of(context).unfocus();
     setState(() {
+      _catTopic = -1;
+      _catLang = -1;
       _busy = true;
       _offline = false;
     });
@@ -255,9 +259,100 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
   void _clear() {
     _ctl.clear();
     setState(() {
+      _catTopic = -1;
+      _catLang = -1;
       _found = null;
       _offline = _popular == null;
     });
+  }
+
+  /// 點分類按鈕：主題和語言各選一個（再點一次取消），兩個一起選就是「這個語言的這類電台」。
+  void _pickCat({int? topic, int? lang}) {
+    setState(() {
+      if (topic != null) _catTopic = _catTopic == topic ? -1 : topic;
+      if (lang != null) _catLang = _catLang == lang ? -1 : lang;
+    });
+    _ctl.clear();
+    unawaited(_loadCat());
+  }
+
+  Future<void> _loadCat() async {
+    final int tp = _catTopic;
+    final int lg = _catLang;
+    if (tp < 0 && lg < 0) {
+      setState(() {
+        _found = null;
+        _busy = false;
+        _offline = _popular == null;
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _offline = false;
+    });
+    final List<RadioStation>? r = await OnlineApi.browseStations(
+      tags: tp < 0 ? const <String>[] : _kTopics[tp].tags,
+      language: lg < 0 ? '' : _kLangs[lg].key,
+    );
+    if (!mounted || tp != _catTopic || lg != _catLang) return; // 這段時間又選了別的，丟掉舊結果
+    setState(() {
+      _busy = false;
+      _offline = r == null;
+      _found = r ?? <RadioStation>[];
+    });
+  }
+
+  Widget _chips(BuildContext context) {
+    Widget chip(String label, bool on, VoidCallback tap) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: GestureDetector(
+          onTap: tap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: on ? AppColors.pink.withOpacity(0.28) : AppColors.glass,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: on ? AppColors.pink : AppColors.line),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(color: on ? AppColors.textHi : AppColors.textMid, fontSize: 13.5),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: <Widget>[
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+            children: <Widget>[
+              for (int i = 0; i < _kTopics.length; i++)
+                chip(context.tr(_kTopics[i].labelKey), _catTopic == i, () => _pickCat(topic: i)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+            children: <Widget>[
+              for (int i = 0; i < _kLangs.length; i++)
+                chip(_kLangs[i].name, _catLang == i, () => _pickCat(lang: i)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+      ],
+    );
   }
 
   void _retry() {
@@ -265,7 +360,9 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
       _busy = true;
       _offline = false;
     });
-    if (_found != null) {
+    if (_catTopic >= 0 || _catLang >= 0) {
+      unawaited(_loadCat());
+    } else if (_found != null) {
       unawaited(_search(_ctl.text));
     } else {
       unawaited(_loadPopular());
@@ -339,6 +436,7 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
           onSubmit: _search,
           onClear: _clear,
         ),
+        _chips(context),
         Expanded(
           child: ListenableBuilder(
             listenable: online,
@@ -349,6 +447,53 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
     );
   }
 }
+
+/// 電台分類：主題（名字翻譯成各國語言）。每一類用幾個 radio-browser 的標籤各查一次再合併。
+class _Topic {
+  const _Topic(this.labelKey, this.tags);
+  final String labelKey;
+  final List<String> tags;
+}
+
+const List<_Topic> _kTopics = <_Topic>[
+  _Topic('cat_news', <String>['news']),
+  _Topic('cat_sports', <String>['sports', 'sport']),
+  _Topic('cat_talk', <String>['talk']),
+  _Topic('cat_sleep', <String>['sleep', 'relaxation', 'meditation']),
+  _Topic('cat_nature', <String>['nature', 'rain', 'white noise']),
+  _Topic('cat_christmas', <String>['christmas', 'xmas']),
+  _Topic('cat_lofi', <String>['lofi', 'chillhop']),
+  _Topic('cat_classical', <String>['classical', 'piano']),
+  _Topic('cat_jazz', <String>['jazz']),
+  _Topic('cat_pop', <String>['pop']),
+  _Topic('cat_rock', <String>['rock']),
+  _Topic('cat_hiphop', <String>['hip hop', 'rap']),
+  _Topic('cat_country', <String>['country']),
+  _Topic('cat_dance', <String>['dance', 'electronic']),
+];
+
+/// 語言按鈕：用那個語言自己的寫法（學語言的人看得懂），key 是 radio-browser 用的英文小寫名字。
+class _Lang {
+  const _Lang(this.key, this.name);
+  final String key;
+  final String name;
+}
+
+const List<_Lang> _kLangs = <_Lang>[
+  _Lang('english', 'English'),
+  _Lang('spanish', 'Español'),
+  _Lang('japanese', '日本語'),
+  _Lang('korean', '한국어'),
+  _Lang('chinese', '中文'),
+  _Lang('french', 'Français'),
+  _Lang('german', 'Deutsch'),
+  _Lang('portuguese', 'Português'),
+  _Lang('russian', 'Русский'),
+  _Lang('indonesian', 'Indonesia'),
+  _Lang('italian', 'Italiano'),
+  _Lang('arabic', 'العربية'),
+  _Lang('hindi', 'हिन्दी'),
+];
 
 class _StationTile extends StatelessWidget {
   const _StationTile({required this.station, required this.onPlay});

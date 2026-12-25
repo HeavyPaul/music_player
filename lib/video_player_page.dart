@@ -554,8 +554,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
           color: AppColors.surface,
           tooltip: context.tr('video_speed'),
           onSelected: (double s) async {
-            // 免費到 2 倍，會員可以到 5 倍（和音樂一樣）；還不能用的速度，帶去會員頁。
-            if (s > vip.maxSpeed + 0.0001) {
+            // 免費 0.75～2 倍，會員 0.1～5 倍（和音樂一樣）；還不能用的速度，帶去會員頁。
+            if (s > vip.maxSpeed + 0.0001 || s < vip.minSpeed - 0.0001) {
               requireVip(context, Feature.fastSpeed);
               return;
             }
@@ -573,9 +573,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
             _scheduleHide();
           },
           itemBuilder: (BuildContext c) {
-            return <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0]
+            return <double>[0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0]
                 .map<PopupMenuEntry<double>>((double s) {
-              final bool locked = s > vip.maxSpeed + 0.0001;
+              final bool locked = s > vip.maxSpeed + 0.0001 || s < vip.minSpeed - 0.0001;
               return PopupMenuItem<double>(
                 value: s,
                 child: Row(
