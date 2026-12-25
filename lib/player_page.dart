@@ -590,20 +590,32 @@ class _PlayerPageState extends State<PlayerPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: <Widget>[
-              _ChipButton(
-                icon: _showLyrics
-                    ? Icons.album_rounded
-                    : Icons.lyrics_outlined,
-                label: _showLyrics
-                    ? context.tr('chip_cover')
-                    : context.tr('chip_lyrics'),
-                highlighted: _showLyrics,
-                onTap: () {
-                  setState(() {
-                    _showLyrics = !_showLyrics;
-                  });
-                },
-              ),
+              // 電台、Podcast 沒有歌詞：同一格改放「睡眠定時」。
+              if (song.id <= -1000)
+                ListenableBuilder(
+                  listenable: fx,
+                  builder: (BuildContext c, Widget? w) => _ChipButton(
+                    icon: Icons.bedtime_rounded,
+                    label: c.tr('fx_sleep'),
+                    highlighted: fx.sleepActive,
+                    onTap: () => showSleepSheet(c),
+                  ),
+                )
+              else
+                _ChipButton(
+                  icon: _showLyrics
+                      ? Icons.album_rounded
+                      : Icons.lyrics_outlined,
+                  label: _showLyrics
+                      ? context.tr('chip_cover')
+                      : context.tr('chip_lyrics'),
+                  highlighted: _showLyrics,
+                  onTap: () {
+                    setState(() {
+                      _showLyrics = !_showLyrics;
+                    });
+                  },
+                ),
               const _PlaybackChip(),
               // 電台、Podcast（編號是負的）不是手機裡的檔案：不能剪片段、不能放進播放清單。
               if (song.id > -1000)

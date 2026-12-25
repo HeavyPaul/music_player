@@ -810,6 +810,25 @@ public final class AlarmReceiver extends BroadcastReceiver {
             b.setShowWhen(true);
             b.setUsesChronometer(true);
             b.setChronometerCountDown(true);
+            try {
+                // A custom row: big live countdown (h:mm:ss) next to the ring time.
+                int lay = ctx.getResources().getIdentifier("soundlight_next", "layout", ctx.getPackageName());
+                int idT = ctx.getResources().getIdentifier("next_title", "id", ctx.getPackageName());
+                int idC = ctx.getResources().getIdentifier("next_count", "id", ctx.getPackageName());
+                int idA = ctx.getResources().getIdentifier("next_at", "id", ctx.getPackageName());
+                if (lay != 0 && idT != 0 && idC != 0 && idA != 0 && Build.VERSION.SDK_INT >= 24) {
+                    android.widget.RemoteViews rv = new android.widget.RemoteViews(ctx.getPackageName(), lay);
+                    rv.setTextViewText(idT, sp.getString(KEY_NEXT_TITLE, "Next alarm"));
+                    rv.setChronometerCountDown(idC, true);
+                    rv.setChronometer(idC, android.os.SystemClock.elapsedRealtime() + (best - now), null, true);
+                    rv.setTextViewText(idA, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                            .format(new java.util.Date(best)));
+                    b.setStyle(new Notification.DecoratedCustomViewStyle());
+                    b.setCustomContentView(rv);
+                }
+            } catch (Throwable ignore) {
+                // keep the plain notification
+            }
             b.setOngoing(true);
             b.setOnlyAlertOnce(true);
             PendingIntent open = openIntent(ctx, false);
