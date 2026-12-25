@@ -1205,6 +1205,8 @@ class AppController extends ChangeNotifier {
         'names': songs.take(3).map((SongModel s) => s.title).join(', '),
         'pl': list,
       }),
+      names: <String>[for (final SongModel s in songs.take(300)) s.title],
+      pl: kind == ActKind.plist ? list : null,
     );
   }
 

@@ -699,6 +699,31 @@ class NativeTools {
     }
   }
 
+  /// 把幾段錄音（依照給的順序）接成一段新錄音，放在錄音資料夾。成功回傳新檔案的位置，失敗是 null。
+  Future<String?> mergeRecs({
+    required List<String> paths,
+    required String title,
+    String? jobRun,
+    String? jobOk,
+    String? jobFail,
+    String? jobKey,
+  }) async {
+    if (!kNativeEnabled) return null;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('mergeRecs', <String, Object?>{
+        'jobRun': jobRun,
+        'jobOk': jobOk,
+        'jobFail': jobFail,
+        'jobKey': jobKey,
+        'paths': paths,
+        'title': title,
+      });
+      return raw is String && raw.isNotEmpty ? raw : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 把幾支影片（依照給的順序）接成一支新影片，不重新壓縮，所以影片的格式要一樣。成功回傳 true。
   Future<bool> mergeVideos({
     required List<int> videoIds,

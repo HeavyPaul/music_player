@@ -10,36 +10,60 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
-  UpdateNote('2.8.0', '2026-12-25', <String, List<String>>{
+  UpdateNote('2.8.1', '2026-12-25', <String, List<String>>{
     'en': <String>[
-      'Fixed songs that freeze on “loading” and never start. A frozen song is now restarted automatically after 2 seconds (it used to take 12). If one song keeps freezing, it is skipped with a message.',
-      'Two songs in a row with different file types (for example m4a, then mp3) now switch over smoothly at the end of the song.',
-      'The Notifications page has a new look: round colored icons, section titles with icons and counts, “Today / Yesterday” groups, and a soft glow on things that arrived since you last opened it.',
-      'Radio: Thai added to the language buttons.',
+      'New: national holidays in the Calendar (party icon, top right).',
+      'New: merge voice recordings.',
+      'New: the bell is on the player page and song lists too.',
+      'New: rename or see info of new videos, recordings and photos in History; see which songs were added to a playlist.',
+      'New: reminders can be edited.',
+      'Changed: Notifications only show time things; Playback options in two groups; small fixes.',
     ],
     'zh_TW': <String>[
-      '修好歌卡在「載入中」不會播的問題：卡住 2 秒就會自動重新載入（以前要等 12 秒）。如果同一首一直卡住，會自動跳到下一首並提示。',
-      '前後兩首歌的檔案格式不一樣時（例如 m4a 接 mp3），歌快結束時改由 App 自己順順地換歌。',
-      '通知頁換新外觀：圓角彩色圖示、區塊標題有圖示和數量、依「今天／昨天」分組，上次打開之後才新來的會有淡淡的顏色。',
-      '電台：語言按鈕加了泰語。',
+      '新增 - 行事曆國定假日（右上角慶祝圖示）',
+      '新增 - 錄音可以合併',
+      '新增 - 播放頁和歌單頁也有通知鈴鐺',
+      '新增 - 歷史記錄的新影片、錄音、相片可改名字、看資訊；加入歌單可看是哪些歌',
+      '新增 - 提醒可以修改',
+      '修改 - 通知只留時間相關的；播放選項分兩組；其他小調整',
     ],
     'zh_CN': <String>[
-      '修好歌卡在“载入中”不会播的问题：卡住 2 秒就会自动重新载入（以前要等 12 秒）。如果同一首一直卡住，会自动跳到下一首并提示。',
-      '前后两首歌的文件格式不一样时（例如 m4a 接 mp3），歌快结束时改由 App 自己顺顺地换歌。',
-      '通知页换新外观：圆角彩色图标、区块标题有图标和数量、按“今天／昨天”分组，上次打开之后才新来的会有淡淡的颜色。',
-      '电台：语言按钮加了泰语。',
+      '新增 - 日历国定假日（右上角庆祝图标）',
+      '新增 - 录音可以合并',
+      '新增 - 播放页和歌单页也有通知铃铛',
+      '新增 - 历史记录的新视频、录音、照片可改名字、看信息；加入歌单可看是哪些歌',
+      '新增 - 提醒可以修改',
+      '修改 - 通知只留时间相关的；播放选项分两组；其他小调整',
     ],
   }, <String>[
-    '【原因（從 2.7.11 的播放記錄看）】兩次卡住（08:36:55、08:42:59）都是「自動無縫接歌」接到同一首 mp3（歌 37「紅色高跟鞋」，清單第 103／114 首），狀態停在 buffering pos≈0 直到 12 秒的看門狗重新載入；重新載入後 0.6 秒內就 ready。自己按下一首／上一首／拖進度條進同一首歌，每次都 0.2～0.65 秒就好。所以問題出在「播放器自己無縫換歌」那一刻，不是檔案壞掉（fileExists=true、沒有 PLAYER ERROR）。',
-    '【推測】前一首大概是 m4a/aac，接 mp3 時解碼器要重建，ExoPlayer 的無縫轉場偶爾會卡住（跟手機機型有關）。這是推測，還沒證實；這版同時加了詳細記錄，下次再卡就能確認。',
-    '【修法 1】新增 stall_guard.dart（純函式，不碰播放器）：kStallFastMs=2000。controller.dart 的 _hookPlayLog 在 playing 且狀態是 buffering/loading 時啟動 _stallTimer，2 秒還在轉就 recoverPlayback(fast:true)，把這一首在原位置重新載入。載入中（_loadsInFlight>0）或正在補救（_recovering）時不算卡住；原本 12 秒的看門狗留著當備援。',
-    '【修法 1 的保護】fast 補救 10 分鐘最多 4 次（一般的還是 5 分鐘 3 次）。同一首 2 分鐘內補救兩次還是卡，第三次直接 _skip(1) 跳下一首並顯示 play_stuck_skipped，避免一直重來。',
-    '【修法 2】_onHandoffPos（監聽 player.positionStream）：離結尾 ≤450 毫秒×倍速、而且下一首的格式家族不同（audioFamily：mp3 / aac(m4a,mp4,3gp) / ogg(opus) / flac / wav / amr / wma / midi）時，由 App 自己 player.seek(Duration.zero, index: 下一格)，跟按「下一首」同一條路。只在這些情況做：本機歌、歌長 ≥4 秒、已播 ≥1.5 秒、不是單曲循環、不是 A-B 區段、沒有在載入、同一格只做一次。格式一樣的照舊無縫。代價：格式不同的兩首之間會有一個很短的空檔（約 0.1～0.3 秒），歌尾最後不到半秒會被切掉。',
-    '【記錄】現在每次換歌都寫一行：track: 上一首 id (副檔名) -> 這一首 id (副檔名) by=auto|cmd；App 自己換的寫 handoff: …；recover 那行多了上一首的 id 和副檔名，結尾有 recover done。下次貼記錄時看：卡住前有沒有 track …by=auto、前一首是什麼副檔名、有沒有 handoff。',
-    '【沒做】沒有改整個佇列引擎（現在是整份清單一次丟給播放器，114 首）。沒辦法在手機上試之前，大改風險太高；如果這版還是常卡，下一步就是改成只放目前這首附近的幾首（視窗式清單）。',
-    '【通知頁】activity_page.dart：_row 圖示放在 42px 圓角淡色底；_head 有圖示＋數量＋細線；Recent 與 History 依日期插「今天／昨天／月/日」標題（_withDays；Recent 全部都是今天就不插；dayDiff 用 UTC 算，跨夏令時間不會差一天），列上只顯示幾點（fmtClock）；打開頁面時先記下 seenAt／historySeenAt，比它新的列用淡色底＋彩色邊框（isNew）；沒有任何東西時顯示大圓圈圖示＋一句話。點擊、刪除、復原、紅色 NEW 框的行為都沒變。系統通知（手機上方的通知）沒有動。',
-    '【電台】online_ui.dart 的 _kLangs 加了 thai（ไทย）；預設熱門清單本來就會跟著手機國碼。',
-    '【測試】新增 test_stall.py（stall_guard 的 Python 移植＋controller 接線檢查）；舊的靜態測試更新。Dart 在這裡沒有編譯，全部都還沒在手機上測。',
+    '新增 - 國定假日、錄音合併、歷史記錄點開看資訊、提醒可修改、鈴鐺加到更多頁面',
+    '修改 - 通知只留時間的、歷史分類改兩排、小紅點、復原位置、播放選項分組、貪睡總時間、新鬧鐘預設時間',
+    '注意 - 手機沒有實際測過；假日要連網，台灣用另一個來源，資料不齊時會顯示「沒有假日資料」',
+  ]),
+  UpdateNote('2.8.0', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Fixed songs that freeze on “loading”: a frozen song restarts after 2 seconds.',
+      'Songs with different file types now switch smoothly.',
+      'The Notifications page has a new look.',
+      'Radio: Thai added.',
+    ],
+    'zh_TW': <String>[
+      '修好歌卡在「載入中」：卡住 2 秒就重新載入',
+      '前後兩首檔案格式不同時，換歌更順',
+      '通知頁換新外觀',
+      '電台：新增泰語',
+    ],
+    'zh_CN': <String>[
+      '修好歌卡在“载入中”：卡住 2 秒就重新载入',
+      '前后两首文件格式不同时，换歌更顺',
+      '通知页换新外观',
+      '电台：新增泰语',
+    ],
+  }, <String>[
+    '修正 - 歌卡住會自動重新播放',
+    '修改 - 前後兩首格式不同時，換歌更順',
+    '修改 - 通知頁換新外觀',
+    '新增 - 電台泰文',
   ]),
   UpdateNote('2.7.13', '2026-12-25', <String, List<String>>{
     'en': <String>[

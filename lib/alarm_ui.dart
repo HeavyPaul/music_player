@@ -372,11 +372,15 @@ class _AlarmPageState extends State<AlarmPage> {
 /// 新增或修改一個鬧鐘。[day] 有給的話（從行事曆來），新的鬧鐘只在那一天響。
 Future<void> openAlarmEditor(BuildContext context, {AlarmItem? existing, DateTime? day}) async {
   final bool isNew = existing == null;
+  // 新增鬧鐘：一開始的時間是「下一分鐘」（只算到分；例如現在 01:00:30 就是 01:01）。指定了別天的話還是 7:00。
+  final DateTime now = DateTime.now();
+  final bool today = day == null || (day.year == now.year && day.month == now.month && day.day == now.day);
+  final DateTime nextMin = DateTime(now.year, now.month, now.day, now.hour, now.minute).add(const Duration(minutes: 1));
   // 改的是複本：按取消就不會動到原本的鬧鐘。
   final AlarmItem draft = AlarmItem(
     id: existing?.id ?? alarms.newId(),
-    hour: existing?.hour ?? 7,
-    minute: existing?.minute ?? 0,
+    hour: existing?.hour ?? (today ? nextMin.hour : 7),
+    minute: existing?.minute ?? (today ? nextMin.minute : 0),
     days: existing?.days ?? 0,
     source: existing?.source ?? 'tune:soundlight_sunrise',
     gradual: existing?.gradual ?? true,

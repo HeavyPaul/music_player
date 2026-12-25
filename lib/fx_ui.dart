@@ -33,24 +33,7 @@ Future<void> showPlaybackOptions(BuildContext context) {
             children: <Widget>[
               const SheetHandle(),
               SheetTitle(c.tr('fx_title')),
-              MenuRow(
-                icon: Icons.bedtime_rounded,
-                color: fx.sleepActive ? AppColors.pink : null,
-                label: c.tr('fx_sleep'),
-                trailing: _ValueText(sleepSummary(c), on: fx.sleepActive),
-                onTap: () => showSleepSheet(c),
-              ),
-              MenuRow(
-                icon: Icons.speed_rounded,
-                color: (fx.speed - 1.0).abs() > 0.001 ? AppColors.pink : null,
-                label: c.tr('fx_speed'),
-                trailing: _ValueText(
-                  fmtSpeed(fx.speed),
-                  on: (fx.speed - 1.0).abs() > 0.001,
-                ),
-                onTap: () => showSpeedSheet(c),
-              ),
-              ..._lockedRows(c, c),
+              ..._allRows(c, c),
               const SizedBox(height: 8),
             ],
           ),
@@ -64,37 +47,26 @@ Future<void> showPlaybackOptions(BuildContext context) {
 /// [context] 是選單下面那個頁面的 context（用來開下一個畫面），
 /// [sheetContext] 是選單自己的 context（用來把選單關掉）。
 List<Widget> playbackMenuRows(BuildContext context, BuildContext sheetContext) {
-  final bool speedOn = (fx.speed - 1.0).abs() > 0.001;
-  return <Widget>[
-    MenuRow(
-      icon: Icons.bedtime_rounded,
-      color: fx.sleepActive ? AppColors.pink : null,
-      label: sheetContext.tr('fx_sleep'),
-      trailing: _ValueText(sleepSummary(sheetContext), on: fx.sleepActive),
-      onTap: () {
-        Navigator.of(sheetContext).pop();
-        showSleepSheet(context);
-      },
-    ),
-    MenuRow(
-      icon: Icons.speed_rounded,
-      color: speedOn ? AppColors.pink : null,
-      label: sheetContext.tr('fx_speed'),
-      trailing: _ValueText(fmtSpeed(fx.speed), on: speedOn),
-      onTap: () {
-        Navigator.of(sheetContext).pop();
-        showSpeedSheet(context);
-      },
-    ),
-    ..._lockedRows(context, sheetContext, closeFirst: true),
-  ];
+  return _allRows(context, sheetContext, closeFirst: true);
 }
 
-/// 淡入淡出、等化器、錄音、跳動長條：沒買 VIP 的時候淡入淡出、等化器、錄音是灰色的，點了只會跳出 VIP 說明，不能用。
-/// 跳動長條是裝飾，人人都能開關。這些只放在播放頁的選單，設定頁沒有。
-/// [context] 用來開下一個畫面；[sheetContext] 是選單自己（[closeFirst] 時先把它關掉）。
-List<Widget> _lockedRows(BuildContext context, BuildContext sheetContext, {bool closeFirst = false}) {
-  Widget row(Feature f, IconData icon, Color? color, String label, Widget? trailing, VoidCallback go) {
+/// 兩組：「功能」＝睡眠定時、播放速度、錄音；「特效」＝淡入淡出、等化器、跳動長條。
+Widget _group(BuildContext context, String key) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(22, 12, 22, 2),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        context.tr(key),
+        style: const TextStyle(color: AppColors.violetSoft, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+      ),
+    ),
+  );
+}
+
+List<Widget> _allRows(BuildContext context, BuildContext sheetContext, {bool closeFirst = false}) {
+  final bool speedOn = (fx.speed - 1.0).abs() > 0.001;
+  Widget go(BuildContext c, Feature f, IconData icon, Color? color, String label, Widget? trailing, VoidCallback run) {
     final bool ok = vip.can(f);
     return MenuRow(
       icon: icon,
@@ -107,13 +79,46 @@ List<Widget> _lockedRows(BuildContext context, BuildContext sheetContext, {bool 
           return;
         }
         if (closeFirst) Navigator.of(sheetContext).pop();
-        go();
+        run();
       },
     );
   }
 
   return <Widget>[
-    row(
+    _group(sheetContext, 'fx_group_features'),
+    MenuRow(
+      icon: Icons.bedtime_rounded,
+      color: fx.sleepActive ? AppColors.pink : null,
+      label: sheetContext.tr('fx_sleep'),
+      trailing: _ValueText(sleepSummary(sheetContext), on: fx.sleepActive),
+      onTap: () {
+        if (closeFirst) Navigator.of(sheetContext).pop();
+        showSleepSheet(context);
+      },
+    ),
+    MenuRow(
+      icon: Icons.speed_rounded,
+      color: speedOn ? AppColors.pink : null,
+      label: sheetContext.tr('fx_speed'),
+      trailing: _ValueText(fmtSpeed(fx.speed), on: speedOn),
+      onTap: () {
+        if (closeFirst) Navigator.of(sheetContext).pop();
+        showSpeedSheet(context);
+      },
+    ),
+    if (kNativeEnabled)
+      go(
+        sheetContext,
+        Feature.record,
+        Icons.mic_rounded,
+        inlineRec.recording ? AppColors.rose : null,
+        sheetContext.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
+        null,
+        () => unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start()),
+      ),
+    _group(sheetContext, 'fx_group_effects'),
+    go(
+      sheetContext,
       Feature.fadeFx,
       Icons.waves_rounded,
       fx.fadeSec > 0 ? AppColors.pink : null,
@@ -122,22 +127,14 @@ List<Widget> _lockedRows(BuildContext context, BuildContext sheetContext, {bool 
       () => showFadeSheet(context),
     ),
     if (kNativeEnabled)
-      row(
+      go(
+        sheetContext,
         Feature.equalizer,
         Icons.equalizer_rounded,
         eq.enabled ? AppColors.pink : null,
         sheetContext.tr('eq_title'),
         _ValueText(eqSummary(sheetContext), on: eq.enabled),
         () => showEqSheet(context),
-      ),
-    if (kNativeEnabled)
-      row(
-        Feature.record,
-        Icons.mic_rounded,
-        inlineRec.recording ? AppColors.rose : null,
-        sheetContext.tr(inlineRec.recording ? 'rem_stop' : 'rec_title'),
-        null,
-        () => unawaited(inlineRec.recording ? inlineRec.stop() : inlineRec.start()),
       ),
     ListenableBuilder(
       listenable: settings,

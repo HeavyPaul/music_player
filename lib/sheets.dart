@@ -25,6 +25,7 @@ void showToast(
   bool queueLink = false,
   String? actionLabel,
   VoidCallback? onAction,
+  double? aboveY,
 }) {
   if (!context.mounted) return;
   final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
@@ -68,9 +69,12 @@ void showToast(
         0.0,
         28.0,
         // 鍵盤打開時，Scaffold 會把提示往上推一個鍵盤的高度，所以要先扣掉，不然會跑到畫面外。
-        (mq.size.height - mq.padding.top - 230.0 - mq.padding.bottom - mq.viewInsets.bottom)
-            .clamp(16.0, 4000.0)
-            .toDouble(),
+        // aboveY：提示的下緣放在螢幕上這個高度的上面一點點（例如播放頁，剛好在播放按鈕那一排上面）。
+        aboveY != null
+            ? (mq.size.height - aboveY + 10.0).clamp(16.0, 4000.0).toDouble()
+            : (mq.size.height - mq.padding.top - 230.0 - mq.padding.bottom - mq.viewInsets.bottom)
+                .clamp(16.0, 4000.0)
+                .toDouble(),
       ),
       duration: Duration(milliseconds: (navigator == null && onAction == null) ? 1800 : 4500),
       action: onAction != null

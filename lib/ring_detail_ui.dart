@@ -110,8 +110,8 @@ class _RingDetail extends StatelessWidget {
       final RingSummary sum = summarizeRing(steps);
       final String summary = sum.snoozes == 0
           ? context.tr('act_ring_nosnooze')
-          : (sum.minutes > 0
-              ? context.tr('act_ring_snoozed', <String, String>{'n': '${sum.snoozes}', 'm': '${sum.minutes}'})
+          : (sum.snoozeMs > 0
+              ? context.tr('act_ring_snoozed', <String, String>{'n': '${sum.snoozes}', 't': sum.clock})
               : context.tr('act_ring_snoozed_n', <String, String>{'n': '${sum.snoozes}'}));
       rows.add(const SizedBox(height: 6));
       rows.add(_line(Icons.bedtime_rounded, AppColors.violetSoft, summary));

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'activity.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -94,6 +95,49 @@ class _MediaSectionState extends State<MediaSection> {
   }
 }
 
+/// 單獨一頁的「相片」（有返回鍵）：從「活動」的歷史記錄跳過來用。
+class PhotosPage extends StatelessWidget {
+  const PhotosPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.base,
+      body: AuroraBackground(
+        child: SafeArea(
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
+                child: Row(
+                  children: <Widget>[
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.textHi, size: 20),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    Text(
+                      context.tr('media_photos'),
+                      style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+              ),
+              const Expanded(child: PhotosSection()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 在 App 裡打開一張照片的大圖。
+void openPhotoViewer(BuildContext context, int id) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (BuildContext c) => _PhotoViewer(ids: <int>[id], index: 0)),
+  );
+}
+
 class _Photo {
   _Photo(this.id, this.title, this.size);
   final int id;
@@ -157,11 +201,23 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
   }
 
   Future<void> _take() async {
+    final Set<int> before = <int>{for (final _Photo p in _items) p.id};
     final String r = await nativeTools.takePhoto();
     if (!mounted) return;
     if (r == 'ok') {
-      showToast(context, context.tr('photo_saved'));
       await _load();
+      // 新拍的相片：「活動」的歷史記錄記一筆（有紅框，第一次點可以改名字）
+      for (final _Photo p in _items) {
+        if (!before.contains(p.id)) {
+          ActivityLog.instance.add(
+            ActKind.added,
+            trNow('act_new_photo', <String, String>{'name': p.title}),
+            photo: '${p.id}',
+            names: <String>[p.title],
+          );
+          break;
+        }
+      }
     } else if (r == 'old') {
       showToast(context, context.tr('photo_old'));
     } else if (r == 'error') {

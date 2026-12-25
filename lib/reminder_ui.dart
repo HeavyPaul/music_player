@@ -17,25 +17,31 @@ import 'theme.dart';
 /// 錄音最長幾秒（到了自動停）。
 const int kReminderMaxSec = 60;
 
-Future<void> openReminderEditor(BuildContext context, {DateTime? day}) {
+Future<void> openReminderEditor(BuildContext context, {DateTime? day, AlarmItem? existing}) {
   return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => ReminderEditor(day: day)),
+    MaterialPageRoute<void>(builder: (BuildContext c) => ReminderEditor(day: day, existing: existing)),
   );
 }
 
 class ReminderEditor extends StatefulWidget {
-  const ReminderEditor({super.key, this.day});
+  const ReminderEditor({super.key, this.day, this.existing});
 
   /// 先選好的日期（從行事曆點進來時）。
   final DateTime? day;
+
+  /// 要修改的提醒（沒有就是新增）。
+  final AlarmItem? existing;
 
   @override
   State<ReminderEditor> createState() => _ReminderEditorState();
 }
 
 class _ReminderEditorState extends State<ReminderEditor> {
-  late final int _id = alarms.newId();
+  late final int _id = widget.existing?.id ?? alarms.newId();
   final TextEditingController _note = TextEditingController();
+
+  /// 修改時原本的聲音（取消的話不能把它刪掉）。
+  String? _origSource;
   late DateTime _day;
   late TimeOfDay _time;
   String _source = 'tune:soundlight_sunrise';
@@ -52,13 +58,29 @@ class _ReminderEditorState extends State<ReminderEditor> {
   /// 每週重複的星期（bit0 = 星期一），至少留一天。
   int _wdays = 0;
 
-  String get _recName => 'rem_$_id';
+  late final String _recName = widget.existing == null ? 'rem_$_id' : 'rem_${_id}_${DateTime.now().millisecondsSinceEpoch}';
   bool get _hasRec => _source.startsWith('rec:');
 
   @override
   void initState() {
     super.initState();
     final DateTime n = DateTime.now().add(const Duration(hours: 1));
+    final AlarmItem? ex = widget.existing;
+    if (ex != null) {
+      // 修改：把原本的設定全部放進來
+      final DateTime t0 = DateTime.now();
+      final DateTime d0 = ex.date > 0
+          ? DateTime(ex.date ~/ 10000, (ex.date ~/ 100) % 100, ex.date % 100)
+          : DateTime(t0.year, t0.month, t0.day);
+      _day = d0;
+      _time = TimeOfDay(hour: ex.hour, minute: ex.minute);
+      _note.text = ex.note;
+      _source = ex.source;
+      _origSource = ex.source;
+      _rep = ex.days == 0 ? 0 : (ex.days == 127 ? 1 : 2);
+      _wdays = ex.days == 0 || ex.days == 127 ? 1 << (_day.weekday - 1) : ex.days;
+      return;
+    }
     final DateTime d0 = widget.day ?? n;
     _day = DateTime(d0.year, d0.month, d0.day);
     _time = TimeOfDay(hour: n.hour, minute: n.minute);
@@ -71,7 +93,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
     _note.dispose();
     if (_recording) unawaited(nativeTools.recDiscard());
     unawaited(nativeTools.recPlayStop());
-    if (!_saved && _hasRec) unawaited(nativeTools.recDelete(_source.substring(4)));
+    if (!_saved && _hasRec && _source != _origSource) unawaited(nativeTools.recDelete(_source.substring(4)));
     super.dispose();
   }
 
@@ -82,7 +104,7 @@ class _ReminderEditorState extends State<ReminderEditor> {
   /// 之前錄的那一段丟掉（重錄，或改選別的聲音）。
   Future<void> _dropRec() async {
     await nativeTools.recPlayStop();
-    if (_hasRec) {
+    if (_hasRec && _source != _origSource) {
       await nativeTools.recDelete(_source.substring(4));
     }
     _source = 'tune:soundlight_sunrise';
@@ -208,8 +230,17 @@ class _ReminderEditorState extends State<ReminderEditor> {
       note: _note.text.trim(),
       rem: true,
     );
-    alarms.items.add(a);
+    final int at = alarms.items.indexWhere((AlarmItem x) => x.id == _id);
+    if (at >= 0) {
+      a.on = alarms.items[at].on;
+      alarms.items[at] = a;
+    } else {
+      alarms.items.add(a);
+    }
     _saved = true;
+    // 修改時換了聲音：原本錄的那段不要了
+    final String? old = _origSource;
+    if (old != null && old.startsWith('rec:') && old != _source) unawaited(nativeTools.recDelete(old.substring(4)));
     await alarms.save();
     if (!mounted) return;
     showToast(context, context.tr('rem_saved'));

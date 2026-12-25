@@ -26,7 +26,7 @@ void plainToast(String message) {
 }
 
 /// 工作的種類：做出新歌的在「Clip & Merge」歌單裡看進度，做出新影片的在影片分頁看。
-enum BgJobKind { song, video }
+enum BgJobKind { song, video, rec }
 
 /// 一個正在背景進行的工作。
 class BgJob {

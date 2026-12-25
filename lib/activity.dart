@@ -31,6 +31,10 @@ class ActEvent {
     this.hideHist = false,
     this.remind = false,
     this.go,
+    this.names = const <String>[],
+    this.pl,
+    this.oldName,
+    this.photo,
   });
 
   final int at;
@@ -54,7 +58,7 @@ class ActEvent {
   List<String> steps;
 
   /// 「新錄音」通知：錄音檔的位置。點一下打開錄音清單，紅框就會不見。別的通知是 null。
-  final String? rec;
+  String? rec;
 
   /// 「新影片」通知裡的影片（影片編號）：第一次點可以改名字，之後點跳到影片清單。
   final List<int> videoIds;
@@ -71,18 +75,34 @@ class ActEvent {
   /// 點這一則要去哪裡（目前只有 'videos' = 影片做好了，跳到影片清單）。別的通知是 null。
   final String? go;
 
+  /// 「加進歌單」那一則：加進去的每一首歌的名字（點開看清單用），和歌單的名字。
+  List<String> names;
+  final String? pl;
+
+  /// 新影片、新錄音、新相片：改名字之前的名字（改過名字才有）。
+  String? oldName;
+
+  /// 新相片：照片的檔案位置（點開看資訊、跳到相片頁用）。別的通知是 null。
+  final String? photo;
+
   /// 同時出現在「最近」和「歷史記錄」的紀錄（鬧鐘、倒數、提醒響了，碼錶停止）。
   bool get shared => kind == ActKind.rang || kind == ActKind.watch;
 
   /// 現在「通知」頁的「最近發生的事」看得到這一則嗎。
-  bool get inRecent => !inHistory && !hideRecent;
+  bool get inRecent => shared && !hideRecent;
 
   /// 現在「歷史記錄」頁看得到這一則嗎。
   bool get inHistoryView => (inHistory || shared) && !hideHist;
 
   /// 放在「歷史記錄」的（新歌、新影片、新錄音，和最愛／歌單的整理紀錄），不放在「通知」的「最近發生的事」。
+  /// 背景工作做完（影片做好了、下載完成）和刪除歌曲的通知也放在這裡：「通知」只留跟時間有關的。
   bool get inHistory =>
-      kind == ActKind.added || kind == ActKind.favOn || kind == ActKind.favOff || kind == ActKind.plist;
+      kind == ActKind.added ||
+      kind == ActKind.favOn ||
+      kind == ActKind.favOff ||
+      kind == ActKind.plist ||
+      kind == ActKind.job ||
+      kind == ActKind.deleted;
 
   Map<String, Object> toJson() {
     final int? r = ref;
@@ -99,6 +119,10 @@ class ActEvent {
       if (videoIds.isNotEmpty) 'v': videoIds,
       if (remind) 'm': 1,
       if (go != null) 'g': go!,
+      if (names.isNotEmpty) 'n': names,
+      if (pl != null) 'pn': pl!,
+      if (oldName != null) 'o': oldName!,
+      if (photo != null) 'ph': photo!,
       if (hideRecent || hideHist) 'h': (hideRecent ? 1 : 0) | (hideHist ? 2 : 0),
     };
   }
@@ -115,6 +139,7 @@ class ActEvent {
     final Object? st = j['s'];
     final Object? rp = j['p'];
     final Object? vs = j['v'];
+    final Object? nm = j['n'];
     return ActEvent(
       a.toInt(),
       ActKind.values[k.toInt()],
@@ -127,6 +152,10 @@ class ActEvent {
       videoIds: vs is List ? <int>[for (final Object? x in vs) if (x is num) x.toInt()] : const <int>[],
       remind: j['m'] == 1,
       go: j['g'] is String ? j['g'] as String : null,
+      names: nm is List ? <String>[for (final Object? x in nm) if (x is String) x] : const <String>[],
+      pl: j['pn'] is String ? j['pn'] as String : null,
+      oldName: j['o'] is String ? j['o'] as String : null,
+      photo: j['ph'] is String ? j['ph'] as String : null,
       hideRecent: j['h'] is num && ((j['h'] as num).toInt() & 1) != 0,
       hideHist: j['h'] is num && ((j['h'] as num).toInt() & 2) != 0,
     );
@@ -241,14 +270,16 @@ class HistoryFilter {
   /// 鬧鐘、倒數、提醒響了，和碼錶停止的紀錄。
   static const int alarmLog = 4;
 
-  static bool playIn(int f, PlayRecord p) => f == all || (f == podcastRadio && p.media != 0);
+  /// 聽過的歌、Podcast、電台都放在「Podcast、電台與歌曲」這個標籤。
+  static bool playIn(int f, PlayRecord p) => f == all || f == podcastRadio;
 
   static bool _isAlarm(ActEvent e) => e.kind == ActKind.rang || e.kind == ActKind.watch;
 
   static bool _isList(ActEvent e) => e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.plist;
 
   static bool eventIn(int f, ActEvent e) {
-    if (e.kind == ActKind.added) return f == all || f == newMusic;
+    if (e.kind == ActKind.added || e.kind == ActKind.job) return f == all || f == newMusic;
+    if (e.kind == ActKind.deleted) return f == all;
     if (_isList(e)) return f == all || f == lists;
     if (_isAlarm(e)) return f == all || f == alarmLog;
     return false;
@@ -256,7 +287,7 @@ class HistoryFilter {
 
   static bool trashIn(int f, TrashItem t) {
     final ActEvent? e = t.event;
-    if (e != null) return f == all || (e.kind == ActKind.added && f == newMusic) || (_isList(e) && f == lists) || (_isAlarm(e) && f == alarmLog);
+    if (e != null) return eventIn(f, e);
     final PlayRecord? p = t.play;
     return p != null && playIn(f, p);
   }
@@ -376,6 +407,9 @@ class ActivityLog extends ChangeNotifier {
     List<String> steps = const <String>[],
     bool remind = false,
     String? go,
+    List<String> names = const <String>[],
+    String? pl,
+    String? photo,
   }) {
     events.insert(
       0,
@@ -391,6 +425,9 @@ class ActivityLog extends ChangeNotifier {
         steps: steps,
         remind: remind,
         go: go,
+        names: names,
+        pl: pl,
+        photo: photo,
       ),
     );
     if (events.length > _maxEvents) events.removeRange(_maxEvents, events.length);
@@ -537,6 +574,7 @@ class ActivityLog extends ChangeNotifier {
     }
     final int histCutoff = now - keepDays * day;
     final List<ActEvent> old = events.where((ActEvent e) {
+      if (e.kind == ActKind.job || e.kind == ActKind.deleted) return e.at < histCutoff;
       if (e.inHistory) return false;
       if (e.shared) return (e.hideRecent && e.hideHist) || e.at < histCutoff;
       return e.at < cutoff;
@@ -544,7 +582,7 @@ class ActivityLog extends ChangeNotifier {
     if (old.isEmpty) return changed;
     events.removeWhere((ActEvent e) => old.contains(e));
     for (final ActEvent e in old) {
-      final int gone = e.at + (e.shared ? keepDays : recentDays) * day;
+      final int gone = e.at + (e.shared || e.inHistory ? keepDays : recentDays) * day;
       if (gone + keepDays * day <= now) continue; // 連「已刪除」都過期了
       final TrashItem t = TrashItem(gone, event: e);
       final int i = trash.indexWhere((TrashItem x) => x.deletedAt < gone);
@@ -609,6 +647,22 @@ class ActivityLog extends ChangeNotifier {
   void markRead(ActEvent e) {
     if (!e.fresh) return;
     e.fresh = false;
+    notifyListeners();
+    unawaited(_saveEvents());
+  }
+
+  /// 改過名字：通知上顯示的文字換成新的；錄音檔改名之後檔案位置也換了。
+  void renamedTo(ActEvent e, String text, {String? recPath, String? shown}) {
+    e.text = text;
+    if (recPath != null) e.rec = recPath;
+    if (shown != null) e.names = <String>[shown];
+    notifyListeners();
+    unawaited(_saveEvents());
+  }
+
+  /// 新影片、新錄音、新相片改過名字了：記下原來的名字（之後點開要顯示「從什麼改成什麼」）。
+  void noteRenamed(ActEvent e, String oldName) {
+    e.oldName ??= oldName;
     notifyListeners();
     unawaited(_saveEvents());
   }

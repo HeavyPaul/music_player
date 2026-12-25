@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'activity_page.dart' show ActivityBell;
 import 'artwork.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -146,6 +147,7 @@ class _SongListPageState extends State<SongListPage> {
               icon: const Icon(Icons.playlist_add_rounded, color: AppColors.textHi),
               onPressed: () => _addSongs(context),
             ),
+          const ActivityBell(),
           if (widget.playlist != null)
             PopupMenuButton<String>(
               color: AppColors.surface,

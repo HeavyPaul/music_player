@@ -8,8 +8,10 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'controller.dart';
 import 'i18n.dart';
+import 'config.dart';
 import 'inline_rec.dart';
 import 'native_tools.dart';
+import 'rec_merge.dart';
 import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -33,6 +35,198 @@ class _RecorderPageState extends State<RecorderPage> {
   Timer? _poll;
   List<RecordingFile> _files = <RecordingFile>[];
   String? _playingPath;
+
+  /// 多選（合併、刪除用）：[_picked] 是選的順序，合併就照這個順序接起來。
+  bool _selecting = false;
+  final List<String> _picked = <String>[];
+
+  void _startSelect(String path) {
+    setState(() {
+      _selecting = true;
+      _picked
+        ..clear()
+        ..add(path);
+    });
+  }
+
+  void _exitSelect() {
+    setState(() {
+      _selecting = false;
+      _picked.clear();
+    });
+  }
+
+  void _toggle(String path) {
+    setState(() {
+      if (!_picked.remove(path)) _picked.add(path);
+    });
+  }
+
+  List<RecordingFile> _pickedFiles() {
+    final List<RecordingFile> out = <RecordingFile>[];
+    for (final String p in _picked) {
+      for (final RecordingFile f in _files) {
+        if (f.path == p) out.add(f);
+      }
+    }
+    return out;
+  }
+
+  Future<void> _mergePicked() async {
+    await _stopPlayback();
+    if (!mounted) return;
+    final bool started = await mergeRecsFlow(context, _pickedFiles());
+    if (started && mounted) _exitSelect();
+  }
+
+  Future<void> _deletePicked() async {
+    final List<RecordingFile> list = _pickedFiles();
+    if (list.isEmpty) return;
+    final bool yes = await askConfirm(
+      context,
+      title: context.tr('rec_delete_title'),
+      message: context.trn('n_selected', list.length),
+      okLabel: context.tr('delete'),
+    );
+    if (!yes) return;
+    await _stopPlayback();
+    for (final RecordingFile f in list) {
+      await nativeTools.recDelete(f.path);
+    }
+    if (mounted) _exitSelect();
+    await _reload();
+  }
+
+  /// 每一列右邊的「⋮」：分享、設成鈴聲、改名字、選取／合併、刪除。
+  Future<void> _menu(RecordingFile f) async {
+    final int dot = f.name.lastIndexOf('.');
+    final String base = dot > 0 ? f.name.substring(0, dot) : f.name;
+    await showAppSheet<void>(
+      context,
+      (BuildContext c) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SheetHandle(),
+          SheetTitle(base),
+          MenuRow(
+            icon: Icons.share_outlined,
+            label: c.tr('menu_share'),
+            onTap: () async {
+              Navigator.of(c).pop();
+              final bool ok = await nativeTools.recShare(f.path, base);
+              if (!ok && mounted) showToast(context, context.tr('rec_share_failed'));
+            },
+          ),
+          MenuRow(
+            icon: Icons.ring_volume_rounded,
+            label: c.tr('menu_ringtone'),
+            onTap: () {
+              Navigator.of(c).pop();
+              ringtoneFlow(context, path: f.path, title: base);
+            },
+          ),
+          MenuRow(
+            icon: Icons.edit_outlined,
+            label: c.tr('rename'),
+            onTap: () {
+              Navigator.of(c).pop();
+              unawaited(_rename(f));
+            },
+          ),
+          MenuRow(
+            icon: Icons.checklist_rounded,
+            label: c.tr('select'),
+            onTap: () {
+              Navigator.of(c).pop();
+              _startSelect(f.path);
+            },
+          ),
+          if (kNativeEnabled)
+            MenuRow(
+              icon: Icons.merge_type_rounded,
+              label: c.tr('sel_merge'),
+              onTap: () {
+                Navigator.of(c).pop();
+                _startSelect(f.path);
+                showToast(context, context.tr('rmerge_need_two'));
+              },
+            ),
+          MenuRow(
+            icon: Icons.delete_outline_rounded,
+            label: c.tr('delete'),
+            onTap: () {
+              Navigator.of(c).pop();
+              unawaited(_delete(f));
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _selectHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 12, 0),
+      child: Row(
+        children: <Widget>[
+          IconButton(
+            icon: const Icon(Icons.close_rounded, color: AppColors.textHi),
+            onPressed: _exitSelect,
+          ),
+          Text(
+            context.trn('n_selected', _picked.length),
+            style: const TextStyle(color: AppColors.textHi, fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+          const Spacer(),
+          Flexible(
+            child: Text(
+              context.tr('rmerge_order_hint'),
+              textAlign: TextAlign.end,
+              style: const TextStyle(color: AppColors.textLow, fontSize: 12, height: 1.3),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _selectBar(BuildContext context) {
+    Widget button(IconData icon, String label, bool enabled, VoidCallback tap) {
+      return Expanded(
+        child: InkWell(
+          onTap: enabled ? tap : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Opacity(
+              opacity: enabled ? 1.0 : 0.35,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(icon, color: AppColors.textHi),
+                  const SizedBox(height: 4),
+                  Text(label, style: const TextStyle(color: AppColors.textMid, fontSize: 12)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: AppColors.surface,
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: <Widget>[
+            if (kNativeEnabled) button(Icons.merge_type_rounded, context.tr('sel_merge'), _picked.length >= 2, _mergePicked),
+            button(Icons.delete_outline_rounded, context.tr('delete'), _picked.isNotEmpty, _deletePicked),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -385,6 +579,7 @@ class _RecorderPageState extends State<RecorderPage> {
               ),
               const SizedBox(height: 10),
               const Divider(color: AppColors.line, height: 1),
+              if (_selecting) _selectHeader(context),
               Expanded(
                 child: _files.isEmpty
                     ? Center(
@@ -398,10 +593,12 @@ class _RecorderPageState extends State<RecorderPage> {
                         itemBuilder: (BuildContext c, int i) {
                           final RecordingFile f = _files[i];
                           final bool playing = _playingPath == f.path;
+                          final int order = _picked.indexOf(f.path);
                           return ListTile(
+                            onTap: _selecting ? () => _toggle(f.path) : null,
                             title: Text(
                               f.name,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: AppColors.textHi),
                             ),
@@ -412,69 +609,41 @@ class _RecorderPageState extends State<RecorderPage> {
                                 fontSize: 12.5,
                               ),
                             ),
-                            leading: IconButton(
-                              icon: Icon(
-                                playing
-                                    ? Icons.stop_circle_rounded
-                                    : Icons.play_circle_fill_rounded,
-                                color: AppColors.violetSoft,
-                                size: 34,
-                              ),
-                              onPressed: () => _togglePlay(f),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.share_outlined,
-                                    color: AppColors.textLow,
+                            leading: _selecting
+                                ? SizedBox(
+                                    width: 40,
+                                    child: Center(
+                                      child: order >= 0
+                                          ? CircleAvatar(
+                                              radius: 14,
+                                              backgroundColor: AppColors.pink,
+                                              child: Text(
+                                                '${order + 1}',
+                                                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
+                                              ),
+                                            )
+                                          : const Icon(Icons.radio_button_unchecked_rounded, color: AppColors.textLow),
+                                    ),
+                                  )
+                                : IconButton(
+                                    icon: Icon(
+                                      playing ? Icons.stop_circle_rounded : Icons.play_circle_fill_rounded,
+                                      color: AppColors.violetSoft,
+                                      size: 34,
+                                    ),
+                                    onPressed: () => _togglePlay(f),
                                   ),
-                                  onPressed: () async {
-                                    final int dot = f.name.lastIndexOf('.');
-                                    final bool ok = await nativeTools.recShare(
-                                      f.path,
-                                      dot > 0 ? f.name.substring(0, dot) : f.name,
-                                    );
-                                    if (!ok && context.mounted) {
-                                      showToast(context, context.tr('rec_share_failed'));
-                                    }
-                                  },
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.ring_volume_rounded,
-                                    color: AppColors.textLow,
+                            trailing: _selecting
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.more_vert_rounded, color: AppColors.textMid),
+                                    onPressed: () => unawaited(_menu(f)),
                                   ),
-                                  onPressed: () {
-                                    final int dot = f.name.lastIndexOf('.');
-                                    ringtoneFlow(
-                                      context,
-                                      path: f.path,
-                                      title: dot > 0 ? f.name.substring(0, dot) : f.name,
-                                    );
-                                  },
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    color: AppColors.textLow,
-                                  ),
-                                  onPressed: () => _rename(f),
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: AppColors.textLow,
-                                  ),
-                                  onPressed: () => _delete(f),
-                                ),
-                              ],
-                            ),
                           );
                         },
                       ),
               ),
+              if (_selecting) _selectBar(context),
             ],
           );
     if (widget.embedded) return content;

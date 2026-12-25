@@ -41,6 +41,13 @@ class RingSummary {
 
   /// 睡了幾分鐘（四捨五入）。
   int get minutes => (snoozeMs / 60000).round();
+
+  /// 一共貪睡多久，「分:秒」（例如 10:03）。
+  String get clock {
+    final int s = (snoozeMs / 1000).round();
+    final int m = s ~/ 60;
+    return '$m:${(s % 60).toString().padLeft(2, '0')}';
+  }
 }
 
 /// 按貪睡之後最長等多久（貪睡最長 60 分鐘，多留一點）。超過這麼久沒動靜，下一次響就算新的一次。

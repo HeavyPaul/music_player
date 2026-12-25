@@ -16,6 +16,8 @@ import android.media.MediaMuxer;
 import android.media.MediaRecorder;
 import android.media.MediaPlayer;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
@@ -388,6 +390,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                         cven == null ? 0L : cven.longValue(), cvtitle, jobArgs(call), result);
             } else if ("jobProgress".equals(method)) {
                 result.success(new java.util.HashMap<String, Integer>(JobService.progressCopy()));
+            } else if ("mergeRecs".equals(method)) {
+                List<Object> rpaths = call.argument("paths");
+                String rtitle = call.argument("title");
+                mergeRecs(rpaths, rtitle, jobArgs(call), result);
             } else if ("mergeVideos".equals(method)) {
                 List<Object> vids = call.argument("videoIds");
                 String vmtitle = call.argument("title");
@@ -2802,6 +2808,105 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }, "soundlight-merge").start();
     }
 
+    /** Joins voice recordings (files in the recordings folder) into one new recording. Replies the new path, or false. */
+    private void mergeRecs(final List<Object> rawPaths, final String title, final String[] jb,
+            final MethodChannel.Result result) {
+        if (appContext == null || rawPaths == null || rawPaths.size() < 2 || rawPaths.size() > 30) {
+            result.success(Boolean.FALSE);
+            return;
+        }
+        final String[] paths = new String[rawPaths.size()];
+        for (int i = 0; i < paths.length; i++) {
+            Object o = rawPaths.get(i);
+            paths[i] = o instanceof String ? (String) o : null;
+            if (paths[i] == null || !insideRecDir(paths[i]) || !new File(paths[i]).isFile()) {
+                result.success(Boolean.FALSE);
+                return;
+            }
+        }
+        final boolean bg = jb != null;
+        if (bg) {
+            JobService.begin(appContext, jb[3], jb[0]);
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                if (bg) {
+                    JobService.bindThread(jb[3]);
+                }
+                String madePath = null;
+                try {
+                    File dir = new File(appContext.getCacheDir(), "clips");
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        throw new IOException("no cache folder");
+                    }
+                    File tmp = new File(dir, "recmerge_" + System.currentTimeMillis() + ".m4a");
+                    final long deadline = System.currentTimeMillis() + 20L * 60L * 1000L;
+                    AacWriter[] holder = new AacWriter[1];
+                    try {
+                        for (int i = 0; i < paths.length; i++) {
+                            decodeSourceInto(null, paths[i], holder, tmp, deadline, i, paths.length);
+                        }
+                        if (holder[0] == null || holder[0].fedFrames == 0) {
+                            throw new IOException("nothing to export");
+                        }
+                        holder[0].finish(deadline);
+                    } finally {
+                        if (holder[0] != null) {
+                            holder[0].release();
+                        }
+                    }
+                    String base = (title == null || title.trim().length() == 0) ? "Merged" : title.trim();
+                    base = base.replaceAll("[\\\\/:*?\"<>|]", "_");
+                    File to = new File(recDir(), base + ".m4a");
+                    int n = 2;
+                    while (to.exists()) {
+                        to = new File(recDir(), base + " (" + n + ").m4a");
+                        n++;
+                    }
+                    if (!tmp.renameTo(to)) {
+                        FileInputStream in = new FileInputStream(tmp);
+                        FileOutputStream out = new FileOutputStream(to);
+                        try {
+                            byte[] buf = new byte[65536];
+                            int r;
+                            while ((r = in.read(buf)) > 0) {
+                                out.write(buf, 0, r);
+                            }
+                        } finally {
+                            in.close();
+                            out.close();
+                        }
+                        tmp.delete();
+                    }
+                    madePath = to.getAbsolutePath();
+                } catch (Throwable t) {
+                    Log.w(TAG, "mergeRecs failed", t);
+                    AlarmReceiver.alog(appContext, "mergeRecs failed: " + t);
+                }
+                if (bg) {
+                    JobService.end(appContext, jb[3], madePath != null, madePath != null ? jb[1] : jb[2]);
+                }
+                final String outPath = madePath;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (outPath != null) {
+                                result.success(outPath);
+                            } else {
+                                result.success(Boolean.FALSE);
+                            }
+                        } catch (Throwable t) {
+                            Log.w(TAG, "mergeRecs reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "soundlight-recmerge").start();
+    }
+
     /** Decodes the songs one after the other and encodes them as one AAC .m4a in the cache folder. */
     private File mergeAudio(long[] ids) throws IOException {
         File dir = new File(appContext.getCacheDir(), "clips");
@@ -2837,10 +2942,20 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     private void decodeSongInto(long songId, AacWriter[] holder, File out, long deadline, int index, int count)
             throws IOException {
         Uri src = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
+        decodeSourceInto(src, null, holder, out, deadline, index, count);
+    }
+
+    /** Same as [decodeSongInto], but the sound is either a MediaStore [src] or a plain file at [path]. */
+    private void decodeSourceInto(Uri src, String path, AacWriter[] holder, File out, long deadline, int index,
+            int count) throws IOException {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec dec = null;
         try {
-            ex.setDataSource(appContext, src, null);
+            if (path != null) {
+                ex.setDataSource(path);
+            } else {
+                ex.setDataSource(appContext, src, null);
+            }
             int track = -1;
             MediaFormat inFmt = null;
             for (int i = 0; i < ex.getTrackCount(); i++) {

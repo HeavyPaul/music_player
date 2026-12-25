@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'alarm.dart';
 import 'alarm_ui.dart' show openAlarmEditor;
 import 'calendar_logic.dart';
+import 'holidays.dart';
 import 'i18n.dart';
 import 'notes.dart';
 import 'notes_ui.dart';
@@ -104,6 +105,8 @@ class _CalendarTabState extends State<CalendarTab> {
     final DateTime n = DateTime.now();
     _picked = DateTime(n.year, n.month, n.day);
     _month = DateTime(n.year, n.month, 1);
+    // 國定假日（開關開著才會下載；已經存過就不重抓）
+    unawaited(holidays.load().then((_) => holidays.refresh()));
   }
 
   void _shift(int d) {
@@ -115,6 +118,7 @@ class _CalendarTabState extends State<CalendarTab> {
     final bool today = day == DateTime(now.year, now.month, now.day);
     final bool hasRing = anyRingOnDay(alarms.items, day, now);
     final bool hasNote = notes.onDay(day).isNotEmpty;
+    final bool isHol = holidays.isHoliday(day);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _picked = day),
@@ -131,7 +135,7 @@ class _CalendarTabState extends State<CalendarTab> {
             Text(
               '${day.day}',
               style: TextStyle(
-                color: sel ? Colors.white : AppColors.textHi,
+                color: sel ? Colors.white : (isHol ? AppColors.rose : AppColors.textHi),
                 fontSize: 15,
                 fontWeight: today ? FontWeight.w800 : FontWeight.w500,
               ),
@@ -142,6 +146,7 @@ class _CalendarTabState extends State<CalendarTab> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
+                  if (isHol) const _Dot(AppColors.rose),
                   if (hasRing) const _Dot(AppColors.amber),
                   if (hasNote) const _Dot(AppColors.cyan),
                 ],
@@ -190,8 +195,8 @@ class _CalendarTabState extends State<CalendarTab> {
     );
   }
 
-  Widget _item(IconData icon, Color color, String text, String sub, {Widget? trailing}) {
-    return Container(
+  Widget _item(IconData icon, Color color, String text, String sub, {Widget? trailing, VoidCallback? onTap}) {
+    final Widget box = Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
       decoration: BoxDecoration(
@@ -216,6 +221,8 @@ class _CalendarTabState extends State<CalendarTab> {
         ],
       ),
     );
+    if (onTap == null) return box;
+    return InkWell(borderRadius: BorderRadius.circular(14), onTap: onTap, child: box);
   }
 
   Widget _addBtn(String label, VoidCallback tap) {
@@ -247,7 +254,7 @@ class _CalendarTabState extends State<CalendarTab> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[alarms, notes]),
+      listenable: Listenable.merge(<Listenable>[alarms, notes, holidays]),
       builder: (BuildContext c, Widget? w) {
         final DateTime now = DateTime.now();
         String two(int n) => n.toString().padLeft(2, '0');
@@ -285,7 +292,21 @@ class _CalendarTabState extends State<CalendarTab> {
               style: const TextStyle(color: AppColors.violetSoft, fontSize: 14, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
-            if (ring.isEmpty && dayNotes.isEmpty)
+            if (holidays.on && holidays.status.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  c.tr(
+                    holidays.status == 'loading'
+                        ? 'hol_loading'
+                        : (holidays.status == 'none' ? 'hol_none' : 'hol_offline'),
+                    <String, String>{'cc': holidays.country.isEmpty ? '?' : holidays.country},
+                  ),
+                  style: const TextStyle(color: AppColors.textLow, fontSize: 12.5, height: 1.35),
+                ),
+              ),
+            for (final String h in holidays.namesOn(_picked)) _item(Icons.celebration_rounded, AppColors.rose, h, c.tr('hol_label')),
+            if (ring.isEmpty && dayNotes.isEmpty && holidays.namesOn(_picked).isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Text(c.tr('cal_nothing'), style: const TextStyle(color: AppColors.textLow, fontSize: 14)),
@@ -296,6 +317,10 @@ class _CalendarTabState extends State<CalendarTab> {
                 a.isReminder ? AppColors.amber : AppColors.pink,
                 a.isReminder ? (a.note.isEmpty ? c.tr('rem_default') : a.note) : c.tr('alarm_title'),
                 '${two(a.hour)}:${two(a.minute)}${a.isRec ? ' · ${c.tr('rem_voice')}' : ''}${a.days != 0 ? ' · ${alarms.daysText(c, a)}' : ''}',
+                // 點一下可以修改（提醒：日期、時間、重複、聲音；鬧鐘：跟鬧鐘頁一樣的編輯視窗）
+                onTap: () => unawaited(
+                  a.isReminder ? openReminderEditor(c, existing: a) : openAlarmEditor(c, existing: a),
+                ),
                 trailing: IconButton(
                   icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
                   onPressed: () {

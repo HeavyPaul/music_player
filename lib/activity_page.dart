@@ -19,9 +19,12 @@ import 'alarm_ui.dart' show openAlarmEditor;
 import 'bg_job.dart';
 import 'controller.dart';
 import 'list_pages.dart' show SongListPage;
-import 'native_tools.dart' show clockText;
+import 'native_tools.dart' show RecordingFile, clockText, nativeTools;
+import 'media_ui.dart' show PhotosPage, openPhotoViewer;
+import 'holidays.dart';
 import 'online.dart';
 import 'record_ui.dart' show RecorderPage;
+import 'reminder_ui.dart' show openReminderEditor;
 import 'ring_detail_ui.dart' show showRingDetail;
 import 'watch_detail_ui.dart' show showCountdownDetail, showWatchDetail;
 import 'sheets.dart';
@@ -168,6 +171,87 @@ class _ActivityPageState extends State<ActivityPage> {
   int _newSince = 0;
   int _hNewSince = 0;
 
+  /// 這次打開之後點過的列（左上角的紅點就不見了，不用離開再進來）。
+  final Set<int> _dotGone = <int>{};
+
+  /// 剛按了「清除」：下面顯示「復原」的小條（幾秒後自己消失）。
+  VoidCallback? _undoFn;
+  Timer? _undoTimer;
+
+  void _offerUndo(VoidCallback undo) {
+    _undoTimer?.cancel();
+    setState(() => _undoFn = undo);
+    _undoTimer = Timer(const Duration(seconds: 7), () {
+      if (mounted) setState(() => _undoFn = null);
+    });
+  }
+
+  void _dropUndo() {
+    _undoTimer?.cancel();
+    _undoFn = null;
+  }
+
+  Widget _undoBar(BuildContext context) {
+    final VoidCallback? f = _undoFn;
+    if (f == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          padding: const EdgeInsets.only(left: 14),
+          decoration: BoxDecoration(
+            color: AppColors.glass,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(context.tr('act_cleared'), style: const TextStyle(color: AppColors.textMid, fontSize: 13)),
+              TextButton(
+                onPressed: () {
+                  f();
+                  _undoTimer?.cancel();
+                  setState(() => _undoFn = null);
+                },
+                child: Text(context.tr('act_undo'), style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w800)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 右上角的國定假日開關：點一下開（自動判斷國家、下載三年），再點一下關。
+  void _toggleHolidays() {
+    final bool v = !holidays.on;
+    unawaited(holidays.setOn(v));
+    final String cc = holidays.country.isEmpty ? '?' : holidays.country;
+    showToast(context, v ? context.tr('hol_on_msg', <String, String>{'cc': cc}) : context.tr('hol_off_msg'));
+  }
+
+  /// 長按：自己指定國家（兩個英文字母）；留空就回到自動。
+  Future<void> _pickHolidayCountry() async {
+    final String? v = await askText(
+      context,
+      title: context.tr('hol_country_title'),
+      initial: holidays.manual ? holidays.country : '',
+      hint: 'US / TW / JP',
+      okLabel: context.tr('save'),
+      maxLength: 2,
+    );
+    if (v == null) return;
+    await holidays.setCountry(v);
+  }
+
+  /// 點一下這一列：左上角的紅點就不見了。
+  VoidCallback _seen(int at, VoidCallback f) => () {
+        if (!_dotGone.contains(at)) setState(() => _dotGone.add(at));
+        f();
+      };
+
   @override
   void initState() {
     super.initState();
@@ -188,6 +272,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
   @override
   void dispose() {
+    _undoTimer?.cancel();
     ActivityLog.instance.removeListener(_seenWhileOpen);
     scheduleMicrotask(_tab >= 3 ? ActivityLog.instance.markHistorySeen : ActivityLog.instance.markSeen);
     super.dispose();
@@ -230,7 +315,10 @@ class _ActivityPageState extends State<ActivityPage> {
         selected: on,
         showCheckmark: false,
         onSelected: (bool v) {
-          setState(() => _tab = i);
+          setState(() {
+            _tab = i;
+            _dropUndo();
+          });
           if (i == 0) ActivityLog.instance.markSeen();
           if (i == 3) ActivityLog.instance.markHistorySeen();
         },
@@ -248,7 +336,7 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   /// 區塊標題：左邊一個淡色圓角底的小圖示，後面是名字和數量，再往右一條細線。
-  Widget _head(String text, {IconData? icon, Color color = AppColors.violetSoft, int count = 0}) {
+  Widget _head(String text, {IconData? icon, Color color = AppColors.violetSoft, int count = 0, Widget? action}) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 18, 2, 9),
       child: Row(
@@ -285,6 +373,7 @@ class _ActivityPageState extends State<ActivityPage> {
           ],
           const SizedBox(width: 12),
           Expanded(child: Container(height: 1, color: AppColors.line)),
+          if (action != null) ...<Widget>[const SizedBox(width: 6), action],
         ],
       ),
     );
@@ -388,15 +477,16 @@ class _ActivityPageState extends State<ActivityPage> {
     Widget? trailing,
     bool fresh = false,
     bool isNew = false,
+    int lines = 3,
   }) {
-    // isNew：這次打開之後才新來的，整列淡淡地染上圖示的顏色。
-    return Container(
+    // isNew：這次打開之後才新來的，左上角一個小紅點（點了就不見；不靠顏色框，色盲也看得到）。
+    final Widget body = Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
       decoration: BoxDecoration(
-        color: isNew ? Color.alphaBlend(color.withAlpha(26), AppColors.glass) : AppColors.glass,
+        color: AppColors.glass,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isNew ? color.withAlpha(140) : AppColors.line),
+        border: Border.all(color: AppColors.line),
       ),
       child: Row(
         children: <Widget>[
@@ -419,14 +509,14 @@ class _ActivityPageState extends State<ActivityPage> {
                         TextSpan(text: '  $text'),
                       ],
                     ),
-                    maxLines: 3,
+                    maxLines: lines,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: AppColors.textHi, fontSize: 14.5, height: 1.3),
                   )
                 else
                   Text(
                     text,
-                    maxLines: 3,
+                    maxLines: lines,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: AppColors.textHi, fontSize: 14.5, height: 1.3),
                   ),
@@ -442,6 +532,22 @@ class _ActivityPageState extends State<ActivityPage> {
           if (trailing != null) trailing,
         ],
       ),
+    );
+    if (!isNew) return body;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        body,
+        const Positioned(
+          left: 5,
+          top: 5,
+          child: SizedBox(
+            width: 11,
+            height: 11,
+            child: DecoratedBox(decoration: BoxDecoration(color: _kNewRed, shape: BoxShape.circle)),
+          ),
+        ),
+      ],
     );
   }
 
@@ -527,6 +633,14 @@ class _ActivityPageState extends State<ActivityPage> {
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
                 OutlinedButton(onPressed: () => Navigator.of(sc).pop(), child: Text(sc.tr('close'))),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  onPressed: () {
+                    Navigator.of(sc).pop();
+                    unawaited(openReminderEditor(context, existing: a));
+                  },
+                  child: Text(sc.tr('rem_edit')),
+                ),
                 const SizedBox(width: 10),
                 FilledButton(
                   onPressed: () {
@@ -700,25 +814,29 @@ class _ActivityPageState extends State<ActivityPage> {
     }
   }
 
-  /// 一則通知。有歌的（「新歌」）：還有紅框（第一次點）→ 改名字，存好就跳到那個資料夾，紅框消失；
-  /// 已經讀過 → 點一下直接播那首歌；長按有「播放、改名字、打開資料夾」。
+  /// 一則通知。新影片、新錄音、新相片都一樣：第一次點（有紅框）→ 改名字，存好紅框就不見；
+  /// 之後點 → 看「什麼時候建立、從什麼名字改成什麼」，下面兩個按鈕：播放、去 App 裡放它的地方。
+  /// 新歌：第一次點改名字、之後直接播；長按有選單。
   Widget _eventRow(BuildContext context, ActEvent e,
       {required Widget trailing, bool tappable = true, bool clockOnly = false}) {
-    // 一般鬧鐘響的紀錄（有鬧鐘編號）：點一下看明細，右邊多一個小箭頭提示
     final bool ring = tappable && e.kind == ActKind.rang && e.ref != null;
-    // 碼錶停止的紀錄：點一下看開始、暫停、繼續、停止的時間
     final bool watch = tappable && e.kind == ActKind.watch && e.steps.isNotEmpty;
-    // 倒數結束的紀錄（沒有鬧鐘編號、有開始和結束的時間）：點一下看從幾點開始、設多久、加了多少
     final bool countdown = tappable && e.kind == ActKind.rang && e.ref == null && e.steps.isNotEmpty;
-    // 影片做好了的通知：點一下跳到影片清單
     final bool toVideos = tappable && e.kind == ActKind.job && e.go == 'videos';
+    // 加進歌單／最愛：點開看加了哪些歌
+    final bool listInfo = tappable &&
+        (e.kind == ActKind.plist || e.kind == ActKind.favOn || e.kind == ActKind.favOff) &&
+        e.names.isNotEmpty;
+    final bool newFile = tappable && (e.rec != null || e.videoIds.isNotEmpty || e.photo != null);
+    final bool dot = tappable && _isNewSince(e.at) && !_dotGone.contains(e.at);
     final Widget row = _row(
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
       e.text,
       sub: clockOnly ? fmtClock(e.at) : fmtStamp(e.at),
-      isNew: tappable && _isNewSince(e.at),
-      trailing: (ring || watch || countdown || toVideos)
+      isNew: dot,
+      lines: newFile ? 1 : 2,
+      trailing: (ring || watch || countdown || toVideos || listInfo)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -726,58 +844,290 @@ class _ActivityPageState extends State<ActivityPage> {
           : trailing,
       fresh: tappable && e.fresh,
     );
+    VoidCallback? tap;
+    VoidCallback? long;
     if (toVideos) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: _openVideos,
-        child: row,
-      );
+      tap = _openVideos;
+    } else if (ring) {
+      tap = () => unawaited(showRingDetail(context, e));
+    } else if (countdown) {
+      tap = () => unawaited(showCountdownDetail(context, e));
+    } else if (watch) {
+      tap = () => unawaited(showWatchDetail(context, e));
+    } else if (listInfo) {
+      tap = () => unawaited(_showAdded(e));
+    } else if (newFile) {
+      tap = () => unawaited(_tapNewFile(e));
+    } else if (tappable && e.songIds.isNotEmpty) {
+      tap = () => unawaited(_tapNewSong(e));
+      long = () => unawaited(_tapNewSong(e, menu: true));
     }
-    if (ring) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => unawaited(showRingDetail(context, e)),
-        child: row,
-      );
-    }
-    if (countdown) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => unawaited(showCountdownDetail(context, e)),
-        child: row,
-      );
-    }
-    if (watch) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => unawaited(showWatchDetail(context, e)),
-        child: row,
-      );
-    }
-    if (tappable && e.rec != null) {
-      // 新錄音：點一下（或長按）打開錄音清單，紅框拿掉
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _openRecordings(e),
-        onLongPress: () => _openRecordings(e),
-        child: row,
-      );
-    }
-    if (tappable && e.videoIds.isNotEmpty) {
-      // 新影片：第一次（紅框還在）→ 改名字，存好就跳到影片清單；之後 → 直接跳到影片清單。長按有選單。
-      return InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => unawaited(_tapNewVideo(e)),
-        onLongPress: () => unawaited(_tapNewVideo(e, menu: true)),
-        child: row,
-      );
-    }
-    if (!tappable || e.songIds.isEmpty) return row;
+    if (tap == null) return row;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () => unawaited(_tapNewSong(e)),
-      onLongPress: () => unawaited(_tapNewSong(e, menu: true)),
+      onTap: _seen(e.at, tap),
+      onLongPress: long,
       child: row,
+    );
+  }
+
+  /// 「已加入歌單／最愛」這一列：列出加進去的每一首歌；有歌單的話下面有按鈕可以直接去那個歌單。
+  Future<void> _showAdded(ActEvent e) async {
+    if (!mounted) return;
+    UserPlaylist? target;
+    final String? plName = e.pl;
+    if (plName != null) {
+      for (final UserPlaylist p in app.playlists) {
+        if (p.name == plName) target = p;
+      }
+    }
+    final UserPlaylist? goList = target;
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(sc).size.height * 0.75),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SheetHandle(),
+            SheetTitle(e.text),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final String n in e.names)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.music_note_rounded, color: AppColors.violetSoft, size: 20),
+                      title: Text(n, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.textHi)),
+                    ),
+                ],
+              ),
+            ),
+            if (goList != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(sc).pop();
+                      _openPlaylist(goList);
+                    },
+                    icon: const Icon(Icons.queue_music_rounded),
+                    label: Text(sc.tr('act_go_playlist', <String, String>{'pl': goList.name})),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openPlaylist(UserPlaylist list) {
+    if (!mounted) return;
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext c) => SongListPage(
+            title: list.name,
+            source: () => app.songsOfPlaylist(list),
+            playlist: list,
+            emptyText: c.tr('pl_user_empty'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _baseName(String path) {
+    final String n = path.split('/').last;
+    final int dot = n.lastIndexOf('.');
+    return dot > 0 ? n.substring(0, dot) : n;
+  }
+
+  /// 新影片、新錄音、新相片被點了。
+  Future<void> _tapNewFile(ActEvent e) async {
+    if (e.videoIds.isNotEmpty) {
+      final List<VideoItem> list = await _videosOf(e);
+      if (!mounted) return;
+      if (list.isEmpty) {
+        showToast(context, context.tr('act_video_gone'));
+        return;
+      }
+      final VideoItem? v = list.length == 1 ? list.first : await _pickVideo(list);
+      if (v == null || !mounted) return;
+      if (e.fresh) {
+        await _renameFirst(e, v.title, (String name) async {
+          await videos.renameVideo(v, name);
+          return true;
+        });
+      } else {
+        await _fileInfo(e, v.title, play: () => _playVideo(v), go: _openVideos);
+      }
+      return;
+    }
+    final String? rp = e.rec;
+    if (rp != null) {
+      final List<RecordingFile> all = await nativeTools.recList();
+      RecordingFile? f;
+      for (final RecordingFile x in all) {
+        if (x.path == rp) f = x;
+      }
+      if (!mounted) return;
+      if (f == null) {
+        showToast(context, context.tr('act_rec_gone'));
+        return;
+      }
+      final RecordingFile file = f;
+      final String base = _baseName(file.path);
+      if (e.fresh) {
+        await _renameFirst(e, base, (String name) async {
+          final bool ok = await nativeTools.recRename(file.path, name);
+          if (!ok) return false;
+          // 改名之後檔案換了位置：用大小和修改時間找回來
+          for (final RecordingFile x in await nativeTools.recList()) {
+            if (x.size == file.size && x.modified == file.modified) {
+              ActivityLog.instance.renamedTo(e, e.text, recPath: x.path);
+            }
+          }
+          return true;
+        });
+      } else {
+        await _fileInfo(e, base, play: () => unawaited(_playRecording(file.path)), go: _openRecordings, recPath: file.path);
+      }
+      return;
+    }
+    final String photoName = e.names.isEmpty ? '' : e.names.first;
+    if (e.fresh) {
+      await _renameFirst(e, photoName, (String n) async {
+        ActivityLog.instance.renamedTo(e, e.text, shown: n);
+        return true;
+      });
+    } else {
+      final int? id = int.tryParse(e.photo ?? '');
+      await _fileInfo(
+        e,
+        photoName,
+        play: () {
+          if (id != null && mounted) openPhotoViewer(context, id);
+        },
+        go: _openPhotos,
+        playLabel: context.tr('act_view'),
+      );
+    }
+  }
+
+  /// 第一次點：問新名字。按了「儲存」才算：紅框不見、記下原來的名字、通知上的字換成新名字。
+  Future<void> _renameFirst(ActEvent e, String current, Future<bool> Function(String name) apply) async {
+    final String? name = await askText(
+      context,
+      title: context.tr('rename'),
+      initial: current,
+      hint: context.tr('name_hint'),
+      okLabel: context.tr('save'),
+      maxLength: 80,
+    );
+    if (name == null || !mounted) return;
+    final String n = name.trim();
+    if (n.isNotEmpty && n != current) {
+      final bool ok = await apply(n);
+      if (!mounted) return;
+      if (!ok) {
+        showToast(context, context.tr('rename_failed'));
+        return;
+      }
+      ActivityLog.instance.noteRenamed(e, current);
+      final String key = e.photo != null ? 'act_new_photo' : (e.rec != null ? 'act_new_rec' : 'act_new_video');
+      ActivityLog.instance.renamedTo(e, context.tr(key, <String, String>{'name': n}));
+    }
+    ActivityLog.instance.markRead(e);
+  }
+
+  /// 讀過之後再點：什麼時候建立、從什麼名字改成什麼，下面兩個按鈕。
+  Future<void> _fileInfo(
+    ActEvent e,
+    String name, {
+    required VoidCallback play,
+    required VoidCallback go,
+    String? playLabel,
+    String? recPath,
+  }) async {
+    if (!mounted) return;
+    final String? old = e.oldName;
+    final String created = context.tr('act_info_created', <String, String>{'t': fmtStamp(e.at)});
+    final String renamed = (old != null && old != name)
+        ? context.tr('act_info_renamed', <String, String>{'old': old, 'new': name})
+        : '';
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SheetHandle(),
+          SheetTitle(name),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                renamed.isEmpty ? created : '$created\n$renamed',
+                style: const TextStyle(color: AppColors.textMid, fontSize: 14, height: 1.5),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(sc).pop();
+                      play();
+                    },
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: Text(playLabel ?? sc.tr('play')),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(sc).pop();
+                      go();
+                    },
+                    icon: const Icon(Icons.folder_open_rounded),
+                    label: Text(sc.tr('act_go_folder')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 播放一個錄音檔（用手機的播放，先把音樂暫停）。
+  Future<void> _playRecording(String path) async {
+    try {
+      await app.player.pause();
+    } catch (_) {
+      // 暫停失敗就算了。
+    }
+    final bool ok = await nativeTools.recPlay(path);
+    if (!ok && mounted) showToast(context, context.tr('rec_error'));
+  }
+
+  void _openPhotos() {
+    if (!mounted) return;
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (BuildContext c) => const PhotosPage()),
+      ),
     );
   }
 
@@ -786,44 +1136,6 @@ class _ActivityPageState extends State<ActivityPage> {
     if (!videos.loaded) await videos.load(silent: true);
     final Set<int> want = e.videoIds.toSet();
     return <VideoItem>[for (final VideoItem v in videos.items) if (want.contains(v.id)) v];
-  }
-
-  /// 「新影片」這一列被點了：紅框還在 → 先問新名字（按了「儲存」才算讀過），再跳到影片清單；
-  /// 讀過了 → 直接跳到影片清單。好幾部影片時先選一部。長按有「播放、改名字、打開資料夾」。
-  Future<void> _tapNewVideo(ActEvent e, {bool menu = false}) async {
-    final List<VideoItem> list = await _videosOf(e);
-    if (!mounted) return;
-    if (list.isEmpty) {
-      showToast(context, context.tr('act_video_gone'));
-      return;
-    }
-    if (!menu && !e.fresh) {
-      _openVideos();
-      return;
-    }
-    final VideoItem? v = list.length == 1 ? list.first : await _pickVideo(list);
-    if (v == null || !mounted) return;
-    if (menu) {
-      await _videoSheet(v, e);
-    } else {
-      await _renameNewVideo(v, e, thenOpen: true);
-    }
-  }
-
-  /// 改影片的名字（只改 App 裡顯示的名字）：按了「儲存」才算讀過（紅框拿掉）；[thenOpen] 時存好就跳到影片清單。
-  Future<void> _renameNewVideo(VideoItem v, ActEvent e, {bool thenOpen = false}) async {
-    final String? name = await askText(
-      context,
-      title: context.tr('rename'),
-      initial: v.title,
-      hint: context.tr('name_hint'),
-      okLabel: context.tr('save'),
-      maxLength: 80,
-    );
-    if (name == null) return;
-    if (name.trim() != v.title) await videos.renameVideo(v, name);
-    ActivityLog.instance.markRead(e);
-    if (thenOpen && mounted) _openVideos();
   }
 
   /// 影片清單（單獨一頁，有返回鍵）。
@@ -870,50 +1182,9 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// 一部新影片的選項（長按）：播放、改名字、打開影片清單（打開就算讀過）。
-  Future<void> _videoSheet(VideoItem v, ActEvent e) async {
+  /// 錄音清單（單獨一頁，有返回鍵）。
+  void _openRecordings() {
     if (!mounted) return;
-    await showAppSheet<void>(
-      context,
-      (BuildContext sc) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const SheetHandle(),
-          SheetTitle(v.title),
-          MenuRow(
-            icon: Icons.play_arrow_rounded,
-            label: sc.tr('play'),
-            onTap: () {
-              Navigator.of(sc).pop();
-              _playVideo(v);
-            },
-          ),
-          MenuRow(
-            icon: Icons.edit_outlined,
-            label: sc.tr('rename'),
-            onTap: () {
-              Navigator.of(sc).pop();
-              if (mounted) unawaited(_renameNewVideo(v, e));
-            },
-          ),
-          MenuRow(
-            icon: Icons.folder_open_rounded,
-            label: sc.tr('act_open_folder'),
-            onTap: () {
-              Navigator.of(sc).pop();
-              ActivityLog.instance.markRead(e);
-              _openVideos();
-            },
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-
-  /// 「新錄音」這一列被點了：紅框拿掉（讀過了），打開錄音清單。
-  void _openRecordings(ActEvent e) {
-    ActivityLog.instance.markRead(e);
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(builder: (BuildContext c) => const RecorderPage()),
@@ -1126,7 +1397,25 @@ class _ActivityPageState extends State<ActivityPage> {
         if (nothing)
           _emptyBlock(Icons.notifications_none_rounded, context.tr('act_empty'))
         else ...<Widget>[
-          _head(context.tr('act_recent'), icon: Icons.notifications_rounded, color: AppColors.violetSoft, count: ev.length),
+          _head(
+            context.tr('act_recent'),
+            icon: Icons.notifications_rounded,
+            color: AppColors.violetSoft,
+            count: ev.length,
+            action: ev.isEmpty
+                ? null
+                : TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () {
+                      final VoidCallback? undo = ActivityLog.instance.clearEvents();
+                      if (undo != null) _offerUndo(undo);
+                    },
+                    child: Text(context.tr('act_clear_all'), style: const TextStyle(color: AppColors.pink, fontSize: 13)),
+                  ),
+          ),
           if (ev.isEmpty)
             _row(Icons.notifications_none_rounded, AppColors.textLow, context.tr('act_empty'))
           else
@@ -1173,10 +1462,11 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _filterBar(int current, ValueChanged<int> onPick, {int fresh = 0}) {
     Widget chip(String label, int v) {
       final bool on = current == v;
-      return Padding(
+      return Flexible(
+        child: Padding(
         padding: const EdgeInsets.only(right: 8),
         child: ChoiceChip(
-          label: Text(label),
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
           selected: on,
           showCheckmark: false,
           visualDensity: VisualDensity.compact,
@@ -1190,23 +1480,26 @@ class _ActivityPageState extends State<ActivityPage> {
           ),
           side: const BorderSide(color: AppColors.line),
         ),
+        ),
       );
     }
 
     final String newLabel = fresh > 0 ? '${context.tr('act_f_new')} · $fresh' : context.tr('act_f_new');
+    Widget line(List<Widget> kids) => Row(children: kids);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: <Widget>[
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
+      child: Column(
+        children: <Widget>[
+          line(<Widget>[
             chip(context.tr('act_f_all'), HistoryFilter.all),
-            chip(newLabel, HistoryFilter.newMusic),
-            chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
-            chip(context.tr('act_f_lists'), HistoryFilter.lists),
             chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
-          ],
-        ),
+            chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
+          ]),
+          line(<Widget>[
+            chip(newLabel, HistoryFilter.newMusic),
+            chip(context.tr('act_f_lists'), HistoryFilter.lists),
+          ]),
+        ],
       ),
     );
   }
@@ -1409,6 +1702,21 @@ class _ActivityPageState extends State<ActivityPage> {
                             style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
                           ),
                         ),
+                        if (_tab == 1)
+                          ListenableBuilder(
+                            listenable: holidays,
+                            builder: (BuildContext hc, Widget? hw) => GestureDetector(
+                              onLongPress: () => unawaited(_pickHolidayCountry()),
+                              child: IconButton(
+                                tooltip: hc.tr('hol_title'),
+                                icon: Icon(
+                                  Icons.celebration_rounded,
+                                  color: holidays.on ? AppColors.pink : AppColors.textMid,
+                                ),
+                                onPressed: () => _toggleHolidays(),
+                              ),
+                            ),
+                          ),
                         if (_tab == 3)
                           IconButton(
                             tooltip: context.tr('act_tab_deleted'),
@@ -1422,12 +1730,7 @@ class _ActivityPageState extends State<ActivityPage> {
                                   ? ActivityLog.instance.clearEvents()
                                   : ActivityLog.instance.clearHistory(_hFilter);
                               if (undo == null) return;
-                              showToast(
-                                context,
-                                context.tr('act_cleared'),
-                                actionLabel: context.tr('act_undo'),
-                                onAction: undo,
-                              );
+                              _offerUndo(undo);
                             },
                             child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
                           ),
@@ -1443,6 +1746,7 @@ class _ActivityPageState extends State<ActivityPage> {
                       ],
                     ),
                   ),
+                  _undoBar(context),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(13, 8, 13, 0),
                     child: Row(

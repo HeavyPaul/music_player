@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'activity_page.dart' show ActivityBell;
 import 'artwork.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -268,6 +269,13 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
+  /// 這個按鈕在螢幕上的位置（上緣），提示訊息要放在它上面一點。
+  double? _topOf(BuildContext c) {
+    final RenderObject? o = c.findRenderObject();
+    if (o is RenderBox && o.hasSize) return o.localToGlobal(Offset.zero).dy;
+    return null;
+  }
+
   Widget _empty(BuildContext context) {
     return Column(
       children: <Widget>[
@@ -340,6 +348,7 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
           ),
+          const ActivityBell(),
           // 睡眠、速度、淡入淡出、等化器都收在這個「⋮」選單裡；有任何一個開著，三個點就會變粉紅色。
           ListenableBuilder(
             listenable: Listenable.merge(<Listenable>[fx, eq]),
@@ -522,20 +531,23 @@ class _PlayerPageState extends State<PlayerPage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              IconButton(
-                iconSize: 26,
-                tooltip: context.tr('shuffle'),
-                icon: Icon(
-                  Icons.shuffle_rounded,
-                  color: app.shuffleOn ? AppColors.pink : AppColors.textLow,
+              Builder(
+                builder: (BuildContext bc) => IconButton(
+                  iconSize: 26,
+                  tooltip: context.tr('shuffle'),
+                  icon: Icon(
+                    Icons.shuffle_rounded,
+                    color: app.shuffleOn ? AppColors.pink : AppColors.textLow,
+                  ),
+                  onPressed: () {
+                    app.toggleShuffle();
+                    showToast(
+                      context,
+                      context.tr(app.shuffleOn ? 'shuffle_on_msg' : 'shuffle_off_msg'),
+                      aboveY: _topOf(bc),
+                    );
+                  },
                 ),
-                onPressed: () {
-                  app.toggleShuffle();
-                  showToast(
-                    context,
-                    context.tr(app.shuffleOn ? 'shuffle_on_msg' : 'shuffle_off_msg'),
-                  );
-                },
               ),
               IconButton(
                 iconSize: 42,
@@ -570,6 +582,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           : AppColors.pink,
                     ),
                     onPressed: () {
+                      final double? y = _topOf(context);
                       // 點一下換下一種，下面跳一行說明現在是哪一種。
                       final LoopMode next = mode == LoopMode.off
                           ? LoopMode.all
@@ -580,6 +593,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         context.tr(next == LoopMode.off
                             ? 'rep_off'
                             : (next == LoopMode.all ? 'rep_all' : 'rep_one_msg')),
+                        aboveY: y,
                       );
                     },
                   );
