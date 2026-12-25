@@ -1,6 +1,8 @@
 // 這個檔案管「彈出的東西」：提示訊息、輸入文字的對話框、
 // 歌曲選單、加入播放清單、歌曲資訊。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
@@ -579,19 +581,9 @@ Future<void> showSongMenu(
             MenuRow(
               icon: Icons.smart_display_rounded,
               label: sheetContext.tr('menu_youtube'),
-              onTap: () async {
+              onTap: () {
                 Navigator.of(sheetContext).pop();
-                // 只是用歌名＋歌手去 YouTube 搜「official video」，不下載、不在 App 內播放。
-                final String artist = (song.artist ?? '').trim();
-                final String q = <String>[
-                  song.title,
-                  if (artist.isNotEmpty && !artist.startsWith('<')) artist,
-                  'official video',
-                ].join(' ');
-                final bool ok = await nativeTools.openUrl(
-                  'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent(q)}',
-                );
-                if (!ok && context.mounted) showToast(context, context.tr('youtube_failed'));
+                unawaited(openSongOnYoutube(context, song));
               },
             ),
           if (kNativeEnabled && !net)
@@ -810,4 +802,19 @@ Future<void> showSongInfo(BuildContext context, SongModel song) {
       );
     },
   );
+}
+
+
+/// 用歌名＋歌手去 YouTube 搜「official video」，直接開 YouTube。不下載、不在 App 內播放。
+Future<void> openSongOnYoutube(BuildContext context, SongModel song) async {
+  final String artist = (song.artist ?? '').trim();
+  final String q = <String>[
+    song.title,
+    if (artist.isNotEmpty && !artist.startsWith('<')) artist,
+    'official video',
+  ].join(' ');
+  final bool ok = await nativeTools.openUrl(
+    'https://www.youtube.com/results?search_query=${Uri.encodeQueryComponent(q)}',
+  );
+  if (!ok && context.mounted) showToast(context, context.tr('youtube_failed'));
 }

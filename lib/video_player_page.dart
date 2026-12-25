@@ -13,6 +13,7 @@ import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
+import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
 import 'video_cut_ui.dart';
@@ -35,6 +36,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
   bool _failed = false;
   bool _showControls = true;
   bool _landscape = false;
+
+  /// 重複播放現在這支影片（開著的時候不會跳下一支）。
+  bool _loop = false;
   double _speed = 1.0;
   double? _drag;
   Timer? _hideTimer;
@@ -173,6 +177,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     } catch (_) {
       // 倍速設定失敗就用正常速度。
     }
+    try {
+      await c.setLooping(_loop);
+    } catch (_) {
+      // 設定失敗就不重複。
+    }
     await c.play();
     if (!mounted || token != _openToken) {
       c.removeListener(_onTick);
@@ -203,6 +212,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     if (v.isInitialized &&
         dur > 0 &&
         v.position.inMilliseconds >= dur - 200 &&
+        !_loop &&
         !_finishedHandled) {
       _finishedHandled = true;
       if (_index < widget.items.length - 1) {
@@ -608,6 +618,20 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
             icon: const Icon(Icons.content_cut_rounded, color: Colors.white),
             onPressed: () => unawaited(_openCut()),
           ),
+        IconButton(
+          tooltip: context.tr('video_repeat'),
+          icon: Icon(
+            Icons.repeat_one_rounded,
+            color: _loop ? AppColors.pink : Colors.white,
+          ),
+          onPressed: () {
+            final VideoPlayerController? vc = _c;
+            setState(() => _loop = !_loop);
+            if (vc != null) unawaited(vc.setLooping(_loop));
+            showToast(context, context.tr(_loop ? 'video_repeat_on' : 'video_repeat_off'));
+            _scheduleHide();
+          },
+        ),
         IconButton(
           tooltip: context.tr('video_rotate'),
           icon: Icon(

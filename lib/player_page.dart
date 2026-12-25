@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'artwork.dart';
+import 'config.dart';
 import 'controller.dart';
 import 'eq_controller.dart';
 import 'fx_ui.dart';
@@ -503,6 +504,12 @@ class _PlayerPageState extends State<PlayerPage> {
                   ],
                 ),
               ),
+              if (kNativeEnabled && song.id > -1000)
+                IconButton(
+                  tooltip: context.tr('menu_youtube'),
+                  icon: const Icon(Icons.smart_display_rounded, color: AppColors.textMid, size: 30),
+                  onPressed: () => unawaited(openSongOnYoutube(context, song)),
+                ),
               FavButton(song: song, size: 30),
             ],
           ),
