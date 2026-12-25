@@ -596,6 +596,7 @@ class _RecorderPageState extends State<RecorderPage> {
                           final int order = _picked.indexOf(f.path);
                           return ListTile(
                             onTap: _selecting ? () => _toggle(f.path) : null,
+                            onLongPress: _selecting ? null : () => _startSelect(f.path),
                             title: Text(
                               f.name,
                               maxLines: 2,

@@ -272,9 +272,12 @@ class VideoLibrary extends ChangeNotifier {
         if (byId[i] != null) byId[i]!.title,
     ];
     if (names.isEmpty) return;
+    final String? made = fresh.length == 1 ? ActivityLog.instance.takeMade(video: true) : null;
     ActivityLog.instance.add(
       ActKind.added,
-      fresh.length == 1
+      made != null
+          ? trNow(made)
+          : fresh.length == 1
           ? trNow('act_new_video', <String, String>{'name': names.first})
           : trNow('act_new_videos', <String, String>{'n': '${fresh.length}', 'names': names.join(', ')}),
       videoIds: fresh.take(20).toList(),

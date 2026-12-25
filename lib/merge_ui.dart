@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'activity.dart';
 import 'config.dart';
 import 'bg_job.dart';
 import 'controller.dart';
@@ -88,6 +89,7 @@ Future<void> _mergeInBackground(List<int> ids, String name, String running) asyn
     );
     ok = made > 0;
     if (ok) {
+      ActivityLog.instance.markMade('act_made_merge_song', video: false);
       try {
         // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「Clip & Merge」歌單。
         await app.loadLibrary(silent: true);

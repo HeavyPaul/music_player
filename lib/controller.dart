@@ -1086,10 +1086,18 @@ class AppController extends ChangeNotifier {
           if (_byId[i] != null) _byId[i]!.title,
       ];
       if (names.isEmpty) return e.text;
+      if (_isMadeLabel(e.text)) return e.text; // 「新的剪輯」這類標題不跟著歌名變
       return e.songIds.length == 1
           ? trNow('act_new_song', <String, String>{'name': names.first})
           : trNow('act_new_songs', <String, String>{'n': '${e.songIds.length}', 'names': names.join(', ')});
     });
+  }
+
+  bool _isMadeLabel(String t) {
+    for (final String k in <String>['act_made_clip', 'act_made_merge_song']) {
+      if (t == trNow(k)) return true;
+    }
+    return false;
   }
 
   void setSort(SongSort mode) {
@@ -1549,9 +1557,12 @@ class AppController extends ChangeNotifier {
         if (_byId[i] != null) _byId[i]!.title,
     ];
     if (names.isEmpty) return;
+    final String? made = fresh.length == 1 ? ActivityLog.instance.takeMade(video: false) : null;
     ActivityLog.instance.add(
       ActKind.added,
-      fresh.length == 1
+      made != null
+          ? trNow(made)
+          : fresh.length == 1
           ? trNow('act_new_song', <String, String>{'name': names.first})
           : trNow('act_new_songs', <String, String>{'n': '${fresh.length}', 'names': names.join(', ')}),
       songIds: fresh.take(20).toList(),

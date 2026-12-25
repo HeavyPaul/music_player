@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'activity.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'entitlements.dart';
@@ -156,6 +157,7 @@ Future<void> _saveClipSong({
     );
     ok = made > 0;
     if (ok) {
+      ActivityLog.instance.markMade('act_made_clip', video: false);
       try {
         // 新的音檔進了手機的音樂庫：重新讀一次，歌曲清單就會多一首，並放進「Clip & Merge」歌單。
         await app.loadLibrary(silent: true);

@@ -10,6 +10,55 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.3', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'New: Notifications show the song that is playing now, with a play/pause button.',
+      'Changed: tap a playing podcast or radio in History to pause it; no duplicate history entry.',
+      'Changed: in Calendar the Add buttons are above the day list.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 通知頁最上面顯示正在播放的歌，可播放、暫停',
+      '修改 - 歷史記錄點正在播的 Podcast、電台會暫停，不再多一筆記錄',
+      '修改 - 行事曆的新增按鈕移到當天清單上面',
+    ],
+    'zh_CN': <String>[
+      '新增 - 通知页最上面显示正在播放的歌，可播放、暂停',
+      '修改 - 历史记录点正在播的播客、电台会暂停，不再多一条记录',
+      '修改 - 日历的新增按钮移到当天清单上面',
+    ],
+  }, <String>[
+    '通知頁加 _nowPlaying（app.current + playingStream）。歷史記錄 _playHistory：已是目前播放的同一個 id 就切換暫停／播放，不重連、不新增歷史。',
+    '行事曆：三個新增按鈕移到日期標題下、當天清單上面。',
+    '還沒在手機上測過。',
+  ]),
+  UpdateNote('2.8.2', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Changed: tapping a new video, recording or photo in History shows its info, with a Rename button.',
+      'Changed: merged and clipped files show "New merged…" or "New clip" instead of a long name.',
+      'Changed: History filters rearranged; Songs are now separate from Podcasts & Radio.',
+      'Changed: long-press a recording to select many.',
+      'Fixed: finished video merges no longer show twice.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 歷史記錄點新影片、錄音、相片會先看資訊，裡面有「改名」按鈕',
+      '修改 - 合併和剪輯出來的檔案顯示「新的合併…」「新的剪輯」，不再顯示長檔名',
+      '修改 - 歷史記錄分類重新排列，歌曲和 Podcast、電台分開',
+      '修改 - 錄音長按就可以多選',
+      '修正 - 影片合併完成不再出現兩筆',
+    ],
+    'zh_CN': <String>[
+      '修改 - 历史记录点新视频、录音、照片会先看信息，里面有“改名”按钮',
+      '修改 - 合并和剪辑出来的文件显示“新的合并…”“新的剪辑”，不再显示长文件名',
+      '修改 - 历史记录分类重新排列，歌曲和播客、电台分开',
+      '修改 - 录音长按就可以多选',
+      '修正 - 视频合并完成不再出现两条',
+    ],
+  }, <String>[
+    '歷史記錄點新檔案一律開資訊視窗（_fileInfo 多 rename 參數，點開就 markRead）。',
+    '合併／剪輯做好後 ActivityLog.markMade 記標記，新檔被發現時（_noteNewSongs、_noteNewVideos）標題改用 act_made_* 文字；改歌名不會蓋掉。',
+    '影片合併／剪輯成功不再記 job 通知（只跳提示）。分類新增 HistoryFilter.songs；錄音列表加 onLongPress 進多選。',
+    '全部都還沒在手機上測過。',
+  ]),
   UpdateNote('2.8.1', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New: national holidays in the Calendar (party icon, top right).',

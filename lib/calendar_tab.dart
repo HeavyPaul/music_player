@@ -292,6 +292,20 @@ class _CalendarTabState extends State<CalendarTab> {
               style: const TextStyle(color: AppColors.violetSoft, fontSize: 14, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                _addBtn(c.tr('rem_add'), () => unawaited(openReminderEditor(c, day: _picked))),
+                const SizedBox(width: 8),
+                _addBtn(c.tr('note_add'), () => unawaited(openNoteEditor(c, day: _picked))),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                _addBtn(c.tr('alarm_add'), () => unawaited(openAlarmEditor(c, day: _picked))),
+              ],
+            ),
+            const SizedBox(height: 14),
             if (holidays.on && holidays.status.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -333,20 +347,6 @@ class _CalendarTabState extends State<CalendarTab> {
                 ),
               ),
             for (final NoteItem n in dayNotes) NoteCard(key: ValueKey<int>(n.id), note: n, showGroup: false),
-            const SizedBox(height: 4),
-            Row(
-              children: <Widget>[
-                _addBtn(c.tr('rem_add'), () => unawaited(openReminderEditor(c, day: _picked))),
-                const SizedBox(width: 8),
-                _addBtn(c.tr('note_add'), () => unawaited(openNoteEditor(c, day: _picked))),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                _addBtn(c.tr('alarm_add'), () => unawaited(openAlarmEditor(c, day: _picked))),
-              ],
-            ),
           ],
         );
       },

@@ -270,8 +270,11 @@ class HistoryFilter {
   /// 鬧鐘、倒數、提醒響了，和碼錶停止的紀錄。
   static const int alarmLog = 4;
 
-  /// 聽過的歌、Podcast、電台都放在「Podcast、電台與歌曲」這個標籤。
-  static bool playIn(int f, PlayRecord p) => f == all || f == podcastRadio;
+  /// 自己手機裡聽過的歌（Podcast 和電台另外放在 [podcastRadio]）。
+  static const int songs = 5;
+
+  /// 聽過的歌放在「歌曲」，Podcast 和電台放在「Podcast 與電台」。
+  static bool playIn(int f, PlayRecord p) => f == all || (f == songs && p.media == 0) || (f == podcastRadio && p.media != 0);
 
   static bool _isAlarm(ActEvent e) => e.kind == ActKind.rang || e.kind == ActKind.watch;
 
@@ -641,6 +644,29 @@ class ActivityLog extends ChangeNotifier {
       plays.insert(i < 0 ? plays.length : i, p);
       if (plays.length > _maxPlays) plays.removeRange(_maxPlays, plays.length);
     }
+  }
+
+  // 剛用「合併」或「剪輯」做出來的新檔：記一下，等新檔被發現時標題就用「新的合併影片」這類字，不用長檔名。
+  String? _madeKey;
+  bool _madeVideo = false;
+  int _madeAt = 0;
+
+  void markMade(String key, {required bool video}) {
+    _madeKey = key;
+    _madeVideo = video;
+    _madeAt = DateTime.now().millisecondsSinceEpoch;
+  }
+
+  /// 取出（並清掉）標記；超過 10 分鐘或種類不同就不用。
+  String? takeMade({required bool video}) {
+    final String? k = _madeKey;
+    if (k == null || _madeVideo != video) return null;
+    if (DateTime.now().millisecondsSinceEpoch - _madeAt > 600000) {
+      _madeKey = null;
+      return null;
+    }
+    _madeKey = null;
+    return k;
   }
 
   /// 新歌改過名字了：紅框拿掉。

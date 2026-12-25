@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'activity.dart';
 import 'bg_job.dart';
 import 'config.dart';
 import 'entitlements.dart';
@@ -75,6 +76,7 @@ Future<void> _mergeVideosInBackground(List<int> ids, String name, String running
       jobKey: job.id,
     );
     if (ok) {
+      ActivityLog.instance.markMade('act_made_merge_video', video: true);
       try {
         await videos.load(silent: true);
       } catch (_) {
@@ -84,5 +86,10 @@ Future<void> _mergeVideosInBackground(List<int> ids, String name, String running
   } finally {
     BgJobs.instance.finish(job);
   }
-  bgToast(trNow(ok ? 'vmerge_saved' : 'vmerge_failed'), go: ok ? 'videos' : null);
+  if (ok) {
+    // 做好的新影片會自己出現在「歷史記錄」（有小紅點），這裡只跳提示，不再多記一則通知。
+    plainToast(trNow('vmerge_saved'));
+  } else {
+    bgToast(trNow('vmerge_failed'));
+  }
 }

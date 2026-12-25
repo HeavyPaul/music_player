@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'activity.dart';
 import 'bg_job.dart';
 import 'entitlements.dart';
 import 'i18n.dart';
@@ -318,6 +319,7 @@ Future<void> _cutInBackground(int videoId, int startMs, int endMs, String name) 
       jobKey: job.id,
     );
     if (ok) {
+      ActivityLog.instance.markMade('act_made_clip', video: true);
       try {
         // 新的影片進了手機的影片庫：重新讀一次，清單就會多一支。
         await videos.load(silent: true);
@@ -328,5 +330,9 @@ Future<void> _cutInBackground(int videoId, int startMs, int endMs, String name) 
   } finally {
     BgJobs.instance.finish(job);
   }
-  bgToast(trNow(ok ? 'vcut_saved' : 'vcut_failed'), go: ok ? 'videos' : null);
+  if (ok) {
+    plainToast(trNow('vcut_saved'));
+  } else {
+    bgToast(trNow('vcut_failed'));
+  }
 }

@@ -72,12 +72,10 @@ Future<void> _mergeInBackground(List<String> paths, String name, String running)
     return;
   }
   plainToast(trNow('rmerge_saved'));
-  // 新錄音記在歷史記錄（有紅框，第一次點可以改名字）
-  final String file = made.split('/').last;
-  final int dot = file.lastIndexOf('.');
+  // 新錄音記在歷史記錄（有小紅點，點開可以改名字）
   ActivityLog.instance.add(
     ActKind.added,
-    trNow('act_new_rec', <String, String>{'name': dot > 0 ? file.substring(0, dot) : file}),
+    trNow('act_made_merge_rec'),
     rec: made,
   );
 }

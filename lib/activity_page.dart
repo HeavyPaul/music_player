@@ -23,6 +23,7 @@ import 'native_tools.dart' show RecordingFile, clockText, nativeTools;
 import 'media_ui.dart' show PhotosPage, openPhotoViewer;
 import 'holidays.dart';
 import 'online.dart';
+import 'player_page.dart' show openPlayer;
 import 'record_ui.dart' show RecorderPage;
 import 'reminder_ui.dart' show openReminderEditor;
 import 'ring_detail_ui.dart' show showRingDetail;
@@ -959,14 +960,16 @@ class _ActivityPageState extends State<ActivityPage> {
       }
       final VideoItem? v = list.length == 1 ? list.first : await _pickVideo(list);
       if (v == null || !mounted) return;
-      if (e.fresh) {
-        await _renameFirst(e, v.title, (String name) async {
+      await _fileInfo(
+        e,
+        v.title,
+        play: () => _playVideo(v),
+        go: _openVideos,
+        rename: () => _renameFirst(e, v.title, (String name) async {
           await videos.renameVideo(v, name);
           return true;
-        });
-      } else {
-        await _fileInfo(e, v.title, play: () => _playVideo(v), go: _openVideos);
-      }
+        }),
+      );
       return;
     }
     final String? rp = e.rec;
@@ -983,8 +986,13 @@ class _ActivityPageState extends State<ActivityPage> {
       }
       final RecordingFile file = f;
       final String base = _baseName(file.path);
-      if (e.fresh) {
-        await _renameFirst(e, base, (String name) async {
+      await _fileInfo(
+        e,
+        base,
+        play: () => unawaited(_playRecording(file.path)),
+        go: _openRecordings,
+        recPath: file.path,
+        rename: () => _renameFirst(e, base, (String name) async {
           final bool ok = await nativeTools.recRename(file.path, name);
           if (!ok) return false;
           // 改名之後檔案換了位置：用大小和修改時間找回來
@@ -994,30 +1002,25 @@ class _ActivityPageState extends State<ActivityPage> {
             }
           }
           return true;
-        });
-      } else {
-        await _fileInfo(e, base, play: () => unawaited(_playRecording(file.path)), go: _openRecordings, recPath: file.path);
-      }
+        }),
+      );
       return;
     }
     final String photoName = e.names.isEmpty ? '' : e.names.first;
-    if (e.fresh) {
-      await _renameFirst(e, photoName, (String n) async {
+    final int? id = int.tryParse(e.photo ?? '');
+    await _fileInfo(
+      e,
+      photoName,
+      play: () {
+        if (id != null && mounted) openPhotoViewer(context, id);
+      },
+      go: _openPhotos,
+      playLabel: context.tr('act_view'),
+      rename: () => _renameFirst(e, photoName, (String n) async {
         ActivityLog.instance.renamedTo(e, e.text, shown: n);
         return true;
-      });
-    } else {
-      final int? id = int.tryParse(e.photo ?? '');
-      await _fileInfo(
-        e,
-        photoName,
-        play: () {
-          if (id != null && mounted) openPhotoViewer(context, id);
-        },
-        go: _openPhotos,
-        playLabel: context.tr('act_view'),
-      );
-    }
+      }),
+    );
   }
 
   /// 第一次點：問新名字。按了「儲存」才算：紅框不見、記下原來的名字、通知上的字換成新名字。
@@ -1054,8 +1057,10 @@ class _ActivityPageState extends State<ActivityPage> {
     required VoidCallback go,
     String? playLabel,
     String? recPath,
+    Future<void> Function()? rename,
   }) async {
     if (!mounted) return;
+    ActivityLog.instance.markRead(e); // 點開就算看過：小紅點消失
     final String? old = e.oldName;
     final String created = context.tr('act_info_created', <String, String>{'t': fmtStamp(e.at)});
     final String renamed = (old != null && old != name)
@@ -1106,6 +1111,21 @@ class _ActivityPageState extends State<ActivityPage> {
               ],
             ),
           ),
+          if (rename != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sc).pop();
+                    unawaited(rename());
+                  },
+                  icon: const Icon(Icons.edit_rounded),
+                  label: Text(sc.tr('rename')),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1363,6 +1383,55 @@ class _ActivityPageState extends State<ActivityPage> {
     return out;
   }
 
+  /// 最上面：現在在聽的歌（沒有在聽就不顯示）。點一下開播放頁，右邊按鈕播放／暫停。
+  Widget _nowPlaying(BuildContext context) {
+    return ListenableBuilder(
+      listenable: app,
+      builder: (BuildContext c, Widget? w) {
+        final SongModel? s = app.current;
+        if (s == null) return const SizedBox.shrink();
+        final String who = s.artist ?? '';
+        return StreamBuilder<bool>(
+          stream: app.player.playingStream,
+          initialData: app.player.playing,
+          builder: (BuildContext c2, AsyncSnapshot<bool> snap) {
+            final bool playing = snap.data ?? false;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _head(c2.tr('now_playing'), icon: Icons.graphic_eq_rounded, color: AppColors.cyan),
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => openPlayer(c2),
+                  child: _row(
+                    Icons.music_note_rounded,
+                    AppColors.cyan,
+                    app.currentTitle,
+                    sub: (who.isEmpty || who == '<unknown>') ? null : who,
+                    trailing: IconButton(
+                      icon: Icon(
+                        playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+                        color: AppColors.violetSoft,
+                        size: 34,
+                      ),
+                      onPressed: () {
+                        if (playing) {
+                          unawaited(app.player.pause());
+                        } else {
+                          unawaited(app.player.play());
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _notes(BuildContext context) {
     final List<BgJob> jobs = BgJobs.instance.all;
     // 新歌的通知放在「歷史記錄」，這裡不列。
@@ -1372,6 +1441,7 @@ class _ActivityPageState extends State<ActivityPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: <Widget>[
+        _nowPlaying(context),
         if (jobs.isNotEmpty) ...<Widget>[
           _head(context.tr('act_in_progress'), icon: Icons.hourglass_top_rounded, color: AppColors.amber, count: jobs.length),
           for (final BgJob j in jobs)
@@ -1435,6 +1505,20 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   Future<void> _playHistory(PlayRecord r) async {
+    // 已經是正在播的這一個：再點一次就是暫停／繼續，不重新連線，也不多記一筆歷史。
+    final SongModel? now = app.current;
+    if (now != null && now.id == r.songId) {
+      try {
+        if (app.player.playing) {
+          await app.player.pause();
+        } else {
+          unawaited(app.player.play());
+        }
+      } catch (_) {
+        // 暫停／播放失敗就算了。
+      }
+      return;
+    }
     showToast(context, context.tr('online_connecting'));
     final SongModel s = songOfHistory(
       id: r.songId,
@@ -1492,12 +1576,13 @@ class _ActivityPageState extends State<ActivityPage> {
         children: <Widget>[
           line(<Widget>[
             chip(context.tr('act_f_all'), HistoryFilter.all),
-            chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
             chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
+            chip(context.tr('act_f_songs'), HistoryFilter.songs),
+            chip(context.tr('act_f_lists'), HistoryFilter.lists),
           ]),
           line(<Widget>[
+            chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
             chip(newLabel, HistoryFilter.newMusic),
-            chip(context.tr('act_f_lists'), HistoryFilter.lists),
           ]),
         ],
       ),
@@ -1527,6 +1612,7 @@ class _ActivityPageState extends State<ActivityPage> {
   IconData _emptyIcon(int filter) {
     if (filter == HistoryFilter.newMusic) return Icons.library_music_outlined;
     if (filter == HistoryFilter.podcastRadio) return Icons.podcasts_rounded;
+    if (filter == HistoryFilter.songs) return Icons.music_note_rounded;
     if (filter == HistoryFilter.lists) return Icons.favorite_border_rounded;
     if (filter == HistoryFilter.alarmLog) return Icons.alarm_rounded;
     return Icons.history_rounded;
@@ -1538,6 +1624,8 @@ class _ActivityPageState extends State<ActivityPage> {
         ? context.tr('act_empty_new')
         : (_hFilter == HistoryFilter.podcastRadio
             ? context.tr('act_empty_online')
+            : _hFilter == HistoryFilter.songs
+            ? context.tr('act_empty_songs')
             : (_hFilter == HistoryFilter.lists
                 ? context.tr('act_empty_lists')
                 : (_hFilter == HistoryFilter.alarmLog ? context.tr('act_empty_alarms') : context.tr('act_history_empty'))));
