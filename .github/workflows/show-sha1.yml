@@ -1,0 +1,21 @@
+name: Show signing SHA-1
+
+# 手動執行一次：把簽名金鑰的 SHA-1 印在執行結果裡（Google 登入要用）。
+on:
+  workflow_dispatch:
+
+jobs:
+  sha1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print SHA-1
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+        run: |
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > /tmp/k.jks
+          keytool -list -v -keystore /tmp/k.jks -alias "$UPLOAD_KEY_ALIAS" -storepass "$UPLOAD_KEYSTORE_PASSWORD" 2>/dev/null | grep -E "SHA1|SHA256" | sed 's/^ *//' > /tmp/fp.txt
+          cat /tmp/fp.txt
+          { echo '### SHA-1'; echo '```'; grep SHA1 /tmp/fp.txt | sed 's/SHA1: //'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          rm -f /tmp/k.jks
