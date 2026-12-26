@@ -33,7 +33,7 @@ Future<void> segmentForSong(BuildContext context, SongModel song) async {
     final bool ok = await app.playQueue(<SongModel>[song], 0);
     if (!context.mounted) return;
     if (!ok) {
-      showToast(context, context.tr('cant_play'));
+      noteFail(context.tr('cant_play'));
       return;
     }
   }
@@ -119,10 +119,7 @@ Future<bool> exportClipFlow(
   final bool ok = made > 0;
   if (context.mounted) {
     Navigator.of(context, rootNavigator: true).pop();
-    showToast(
-      context,
-      context.tr(ok ? (asSong ? 'clip_song_saved' : 'clip_exported') : 'clip_export_failed'),
-    );
+    if (!ok) unawaited(bgFail(context.tr('clip_export_failed')));
   }
   return ok;
 }
@@ -176,7 +173,7 @@ Future<void> _saveClipSong({
     // 做好的新歌會自己出現在「歷史記錄」（有紅框的新歌），這裡只跳提示，不再多記一則通知。
     plainToast(trNow('clip_song_saved'));
   } else {
-    bgToast(trNow('clip_export_failed'));
+    unawaited(bgFail(trNow('clip_export_failed')));
   }
 }
 
@@ -789,7 +786,7 @@ class ClipsPage extends StatelessWidget {
   Future<void> _play(BuildContext context, List<SavedClip> list, int index) async {
     final bool ok = await app.playClips(list, index);
     if (!ok && context.mounted) {
-      showToast(context, context.tr('cant_play'));
+      noteFail(context.tr('cant_play'));
     }
   }
 }
@@ -882,7 +879,7 @@ class _ClipRow extends StatelessWidget {
             final int n = await app.playClipsNext(<SavedClip>[clip]);
             if (!context.mounted) return;
             if (n == 0) {
-              showToast(context, context.tr('cant_play'));
+              noteFail(context.tr('cant_play'));
             } else if (!wasEmpty) {
               showToast(context, context.trn('toast_play_next', n), queueLink: true);
             }
@@ -911,7 +908,7 @@ class _ClipRow extends StatelessWidget {
             final String? path = await app.prepareClip(clip);
             if (!context.mounted) return;
             if (path == null) {
-              showToast(context, context.tr('clip_export_failed'));
+              unawaited(bgFail(context.tr('clip_export_failed')));
             } else {
               await ringtoneFlow(context, path: path, title: clip.name);
             }

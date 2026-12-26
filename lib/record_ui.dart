@@ -15,6 +15,7 @@ import 'rec_merge.dart';
 import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'bg_job.dart' show noteFail;
 
 class RecorderPage extends StatefulWidget {
   const RecorderPage({super.key, this.embedded = false});
@@ -114,7 +115,7 @@ class _RecorderPageState extends State<RecorderPage> {
             onTap: () async {
               Navigator.of(c).pop();
               final bool ok = await nativeTools.recShare(f.path, base);
-              if (!ok && mounted) showToast(context, context.tr('rec_share_failed'));
+              if (!ok && mounted) noteFail(context.tr('rec_share_failed'));
             },
           ),
           MenuRow(
@@ -274,7 +275,7 @@ class _RecorderPageState extends State<RecorderPage> {
   Future<void> _start() async {
     if (_busy) return;
     if (inlineRec.recording) {
-      showToast(context, context.tr('rec_inline_busy'));
+      noteFail(context.tr('rec_inline_busy'));
       return;
     }
     setState(() => _busy = true);
@@ -284,7 +285,7 @@ class _RecorderPageState extends State<RecorderPage> {
         st = await Permission.microphone.request();
       }
       if (!st.isGranted) {
-        if (mounted) showToast(context, context.tr('rec_denied'));
+        if (mounted) noteFail(context.tr('rec_denied'));
         return;
       }
       await _stopPlayback();
@@ -300,7 +301,7 @@ class _RecorderPageState extends State<RecorderPage> {
         });
         _startTimer();
       } else {
-        showToast(context, context.tr('rec_error'));
+        noteFail(context.tr('rec_error'));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -345,9 +346,9 @@ class _RecorderPageState extends State<RecorderPage> {
     if (r == 'ok') {
       showToast(context, context.tr('rec_saved'));
     } else if (r == 'short') {
-      showToast(context, context.tr('rec_short'));
+      noteFail(context.tr('rec_short'));
     } else if (r == 'error') {
-      showToast(context, context.tr('rec_error'));
+      noteFail(context.tr('rec_error'));
     }
     await _reload();
     if (r == 'ok' && mounted && _files.isNotEmpty) {
@@ -375,7 +376,7 @@ class _RecorderPageState extends State<RecorderPage> {
     final bool ok = await nativeTools.recPlay(f.path);
     if (!mounted) return;
     if (!ok) {
-      showToast(context, context.tr('rec_error'));
+      noteFail(context.tr('rec_error'));
       return;
     }
     setState(() => _playingPath = f.path);
@@ -412,7 +413,7 @@ class _RecorderPageState extends State<RecorderPage> {
     if (_playingPath == f.path) await _stopPlayback();
     final bool ok = await nativeTools.recRename(f.path, name.trim());
     if (!mounted) return;
-    if (!ok) showToast(context, context.tr('rename_failed'));
+    if (!ok) noteFail(context.tr('rename_failed'));
     await _reload();
   }
 

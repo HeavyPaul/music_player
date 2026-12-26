@@ -333,6 +333,6 @@ Future<void> _cutInBackground(int videoId, int startMs, int endMs, String name) 
   if (ok) {
     plainToast(trNow('vcut_saved'));
   } else {
-    bgToast(trNow('vcut_failed'));
+    unawaited(bgFail(trNow('vcut_failed')));
   }
 }

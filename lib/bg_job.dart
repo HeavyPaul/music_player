@@ -15,14 +15,40 @@ import 'util.dart';
 /// 系統通知是原生端另外發的，所以 App 關掉了使用者也會收到。
 void bgToast(String message, {String? go}) {
   ActivityLog.instance.add(ActKind.job, message, go: go);
-  final BuildContext? c = rootNavKey.currentContext;
-  if (c != null && c.mounted) showToast(c, message);
+}
+
+/// 背景工作失敗：記一則通知，第二行寫原因（空間不夠、讀不到檔案、格式不支援…）。
+Future<void> bgFail(String message, {String? go}) async {
+  final List<String> r = await nativeTools.lastError();
+  final String code = r[0];
+  final String why;
+  if (code == 'space') {
+    why = trNow('fail_space');
+  } else if (code == 'read') {
+    why = trNow('fail_read');
+  } else if (code == 'format') {
+    why = trNow('fail_format');
+  } else {
+    why = r[1].isEmpty ? trNow('fail_other') : '${trNow('fail_other')} (${r[1]})';
+  }
+  ActivityLog.instance.add(ActKind.job, message, go: go, names: <String>[why]);
+}
+
+/// 記一則通知（不跳提示）：沒有背景工作可看原因的小失敗。
+void noteFail(String message) {
+  final ActivityLog log = ActivityLog.instance;
+  if (log.events.isNotEmpty && log.events.first.text == message &&
+      DateTime.now().millisecondsSinceEpoch - log.events.first.at < 5000) {
+    return; // 幾秒內一模一樣的不重複記
+  }
+  log.add(ActKind.job, message);
 }
 
 /// 只跳一則提示，不記進「活動」的通知（例如「這首歌一開始就播完」這種不是背景工作的訊息）。
-void plainToast(String message) {
+void plainToast(String message, {bool keep = false}) {
+  if (!keep) return; // 已經有通知記錄了，不再跳提示框（只有重複播放、隨機播放例外）
   final BuildContext? c = rootNavKey.currentContext;
-  if (c != null && c.mounted) showToast(c, message);
+  if (c != null && c.mounted) showToast(c, message, keep: true);
 }
 
 /// 工作的種類：做出新歌的在「Clip & Merge」歌單裡看進度，做出新影片的在影片分頁看。

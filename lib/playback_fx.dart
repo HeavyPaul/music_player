@@ -146,13 +146,13 @@ class PlaybackFx extends ChangeNotifier {
         // 手機的播放器沒有照設定的速度放：顯示它實際的速度，並告訴使用者。
         speed = p.speed;
         notifyListeners();
-        plainToast(trNow('fx_speed_unsupported'));
+        noteFail(trNow('fx_speed_unsupported'));
       }
     } catch (_) {
       // 設定失敗就改回播放器實際的速度，並告訴使用者。
       speed = p.speed;
       notifyListeners();
-      plainToast(trNow('fx_speed_unsupported'));
+      noteFail(trNow('fx_speed_unsupported'));
     }
   }
 

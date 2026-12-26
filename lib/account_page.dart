@@ -22,6 +22,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'vip_ui.dart';
 import 'widgets.dart';
+import 'bg_job.dart' show noteFail;
 
 /// Google Play 的訂閱管理頁（可以在這裡取消訂閱）。
 const String kPlaySubscriptionsUrl =
@@ -257,16 +258,16 @@ class AccountPage extends StatelessWidget {
     final SignInResult r = await account.signIn();
     if (!context.mounted) return;
     if (r == SignInResult.notConfigured) {
-      showToast(context, context.tr('acct_not_set_up'));
+      noteFail(context.tr('acct_not_set_up'));
     } else if (r == SignInResult.failed) {
-      showToast(context, context.tr('acct_sign_in_failed'));
+      noteFail(context.tr('acct_sign_in_failed'));
     }
   }
 
   Future<void> _manage(BuildContext context) async {
     final bool ok = await nativeTools.openUrl(kPlaySubscriptionsUrl);
     if (!ok && context.mounted) {
-      showToast(context, context.tr('acct_manage_fail'));
+      noteFail(context.tr('acct_manage_fail'));
     }
   }
 

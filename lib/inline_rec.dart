@@ -43,7 +43,7 @@ class InlineRecorder extends ChangeNotifier {
         st = await Permission.microphone.request();
       }
       if (!st.isGranted) {
-        plainToast(trNow('rec_denied'));
+        noteFail(trNow('rec_denied'));
         return;
       }
       playLog.add('record: start (music playing=$wasPlaying ${app.player.processingState.name})');
@@ -88,9 +88,9 @@ class InlineRecorder extends ChangeNotifier {
     playLog.add('record: stop ($r) music playing=${app.player.playing} ${app.player.processingState.name}');
     if (wasPlaying) unawaited(app.keepPlaying('record stop'));
     if (r == 'short') {
-      plainToast(trNow('rec_short'));
+      noteFail(trNow('rec_short'));
     } else if (r == 'error') {
-      plainToast(trNow('rec_error'));
+      noteFail(trNow('rec_error'));
     } else if (r == 'ok') {
       plainToast(trNow('rec_saved'));
       await _askName();
@@ -120,7 +120,7 @@ class InlineRecorder extends ChangeNotifier {
       );
       if (name == null || name.trim().isEmpty || name.trim() == base) return;
       final bool ok = await nativeTools.recRename(newest.path, name.trim());
-      if (!ok) plainToast(trNow('rename_failed'));
+      if (!ok) noteFail(trNow('rename_failed'));
     } catch (e) {
       playLog.add('record: name prompt failed: $e');
     }

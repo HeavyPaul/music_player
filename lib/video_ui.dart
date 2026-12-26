@@ -18,6 +18,7 @@ import 'util.dart';
 import 'video_library.dart';
 import 'video_player_page.dart';
 import 'widgets.dart';
+import 'bg_job.dart' show noteFail;
 
 void openVideo(BuildContext context, List<VideoItem> list, int index) {
   Navigator.of(context).push<void>(
@@ -203,15 +204,15 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
         showToast(context, context.tr('video_deleted'));
       }
     } else if (r == MediaOutcome.unsupported) {
-      showToast(context, context.tr('video_del_unsupported'));
+      noteFail(context.tr('video_del_unsupported'));
     } else if (r == MediaOutcome.error) {
-      showToast(context, context.tr('del_failed'));
+      noteFail(context.tr('del_failed'));
     }
   }
 
   Future<void> _mergePicked() async {
     if (_pickedMixed()) {
-      showToast(context, context.tr('vmerge_mixed'));
+      noteFail(context.tr('vmerge_mixed'));
       return;
     }
     final bool started = await mergeVideosFlow(context, _pickedList());
@@ -409,7 +410,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
               Navigator.of(c).pop();
               final bool ok = await nativeTools.shareVideo(v.id, v.title);
               if (!ok && context.mounted) {
-                showToast(context, context.tr('video_share_failed'));
+                noteFail(context.tr('video_share_failed'));
               }
             },
           ),
@@ -472,9 +473,9 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
                 await videos.forgetVideo(v);
                 if (context.mounted) showToast(context, context.tr('video_deleted'));
               } else if (r == MediaOutcome.unsupported) {
-                showToast(context, context.tr('video_del_unsupported'));
+                noteFail(context.tr('video_del_unsupported'));
               } else if (r == MediaOutcome.error) {
-                showToast(context, context.tr('del_failed'));
+                noteFail(context.tr('del_failed'));
               }
             },
           ),
@@ -543,7 +544,7 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
       // 手機通常要再過一下子才讀完新影片的長度和縮圖，所以稍後再看一次。
       Timer(const Duration(seconds: 3), () => unawaited(videos.load(silent: true)));
     } else if (r == 'error') {
-      showToast(context, context.tr('video_rec_failed'));
+      noteFail(context.tr('video_rec_failed'));
     }
   }
 

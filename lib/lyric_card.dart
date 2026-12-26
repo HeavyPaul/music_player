@@ -15,6 +15,7 @@ import 'lyrics_service.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'bg_job.dart' show noteFail;
 
 /// 圖片上最多放幾行（太多的話圖片會長到手機放不下）。
 const int kCardMaxLines = 80;
@@ -83,7 +84,7 @@ class _LyricCardPageState extends State<LyricCardPage> {
 
   Future<void> _share() async {
     if (_picked.isEmpty) {
-      showToast(context, context.tr('lc_none'));
+      noteFail(context.tr('lc_none'));
       return;
     }
     setState(() => _busy = true);
@@ -105,7 +106,7 @@ class _LyricCardPageState extends State<LyricCardPage> {
     }
     if (!mounted) return;
     setState(() => _busy = false);
-    if (!ok) showToast(context, context.tr('lc_failed'));
+    if (!ok) noteFail(context.tr('lc_failed'));
   }
 
   @override

@@ -367,6 +367,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
             } else if ("recDelete".equals(method)) {
                 String path = call.argument("path");
                 result.success(Boolean.valueOf(recDelete(path)));
+            } else if ("lastError".equals(method)) {
+                String le = lastErr;
+                lastErr = "";
+                result.success(le);
             } else if ("exportClip".equals(method)) {
                 Number esid = call.argument("songId");
                 Number est = call.argument("startMs");
@@ -2376,6 +2380,42 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         }
     }
 
+    /** 最近一次「剪、合併」失敗的原因：「代碼|技術說明」，代碼是 space／read／format／other。App 讀走之後就清掉。 */
+    private static volatile String lastErr = "";
+
+    private static void noteFail(Throwable t) {
+        String code = "other";
+        String detail = "";
+        try {
+            Throwable c = t;
+            StringBuilder all = new StringBuilder();
+            int guard = 0;
+            while (c != null && guard++ < 6) {
+                all.append(c.getClass().getName()).append(' ').append(String.valueOf(c.getMessage())).append(' ');
+                c = c.getCause();
+            }
+            String m = all.toString().toLowerCase(java.util.Locale.US);
+            if (m.contains("enospc") || m.contains("no space") || m.contains("not enough space")) {
+                code = "space";
+            } else if (m.contains("filenotfound") || m.contains("securityexception") || m.contains("permission")
+                    || m.contains("eacces") || m.contains("enoent") || m.contains("failed to open")
+                    || m.contains("could not open") || m.contains("setdatasource")) {
+                code = "read";
+            } else if (m.contains("codec") || m.contains("format") || m.contains("mime") || m.contains("track")
+                    || m.contains("decoder") || m.contains("encoder") || m.contains("unsupported")
+                    || m.contains("muxer") || m.contains("extractor")) {
+                code = "format";
+            }
+            detail = t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage());
+            if (detail.length() > 120) {
+                detail = detail.substring(0, 120);
+            }
+        } catch (Throwable ignore) {
+            // 分類失敗就當作「其他」。
+        }
+        lastErr = code + "|" + detail.replace('|', '/');
+    }
+
     private void exportClip(final long songId, final long startMs, final long endMs, final String title,
             final String clipId, final boolean asSong, final String[] jb, final MethodChannel.Result result) {
         if (appContext == null || songId < 0 || endMs <= startMs || Build.VERSION.SDK_INT < 29) {
@@ -2403,6 +2443,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 } catch (Throwable t) {
                     Log.w(TAG, "exportClip failed", t);
                     AlarmReceiver.alog(appContext, "exportClip failed: " + t);
+                    noteFail(t);
                 }
                 if (bg) {
                     JobService.end(appContext, jb[3], shown != null, shown != null ? jb[1] : jb[2]);
@@ -2785,6 +2826,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 } catch (Throwable t) {
                     Log.w(TAG, "mergeSongs failed", t);
                     AlarmReceiver.alog(appContext, "mergeSongs failed: " + t);
+                    noteFail(t);
                 }
                 if (bg) {
                     JobService.end(appContext, jb[3], shown != null, shown != null ? jb[1] : jb[2]);
@@ -2884,6 +2926,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 } catch (Throwable t) {
                     Log.w(TAG, "mergeRecs failed", t);
                     AlarmReceiver.alog(appContext, "mergeRecs failed: " + t);
+                    noteFail(t);
                 }
                 if (bg) {
                     JobService.end(appContext, jb[3], madePath != null, madePath != null ? jb[1] : jb[2]);
@@ -3317,6 +3360,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 } catch (Throwable t) {
                     Log.w(TAG, "cutVideo failed", t);
                     AlarmReceiver.alog(appContext, "cutVideo failed: " + t);
+                    noteFail(t);
                 }
                 final boolean ok = shown != null;
                 if (bg) {
@@ -3548,6 +3592,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 } catch (Throwable t) {
                     Log.w(TAG, "mergeVideos failed", t);
                     AlarmReceiver.alog(appContext, "mergeVideos failed: " + t);
+                    noteFail(t);
                 }
                 final boolean ok = shown != null;
                 if (bg) {

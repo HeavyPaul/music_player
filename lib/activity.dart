@@ -335,7 +335,7 @@ class ActivityLog extends ChangeNotifier {
   static final ActivityLog instance = ActivityLog._();
 
   static const int _maxEvents = 400;
-  static const int _maxPlays = 800;
+  static const int _maxPlays = 5000;
   static const int _maxTrash = 800;
 
   /// 刪掉的東西在「已刪除」裡留幾天。
@@ -585,7 +585,7 @@ class ActivityLog extends ChangeNotifier {
     final List<ActEvent> old = events.where((ActEvent e) {
       if (e.kind == ActKind.job || e.kind == ActKind.deleted) return e.at < histCutoff;
       if (e.inHistory) return false;
-      if (e.shared) return (e.hideRecent && e.hideHist) || e.at < histCutoff;
+      if (e.shared) return e.hideRecent && e.hideHist; // 歷史記錄不會自己刪掉，只有使用者自己刪
       return e.at < cutoff;
     }).toList();
     if (old.isEmpty) return changed;

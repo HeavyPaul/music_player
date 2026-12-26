@@ -628,7 +628,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
             final VideoPlayerController? vc = _c;
             setState(() => _loop = !_loop);
             if (vc != null) unawaited(vc.setLooping(_loop));
-            showToast(context, context.tr(_loop ? 'video_repeat_on' : 'video_repeat_off'));
+            showToast(context, context.tr(_loop ? 'video_repeat_on' : 'video_repeat_off'), keep: true);
             _scheduleHide();
           },
         ),

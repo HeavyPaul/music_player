@@ -16,6 +16,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'bg_job.dart' show noteFail;
 
 /// 把資料存成備份檔。Android 會跳出「儲存檔案」視窗，可以選手機或 Google 雲端硬碟。
 Future<void> backupSave(BuildContext context) async {
@@ -52,7 +53,7 @@ Future<void> backupSave(BuildContext context) async {
       ActivityLog.instance.add(ActKind.backup, trNow('bk_done'), names: lines);
       showToast(context, context.tr('backup_saved'));
     } else if (r.status == FileStatus.error) {
-      showToast(context, context.tr('backup_failed'));
+      noteFail(context.tr('backup_failed'));
     }
     return;
   }
@@ -64,7 +65,7 @@ Future<void> backupSave(BuildContext context) async {
     showToast(context, context.tr('backup_copied'));
   } catch (_) {
     if (!context.mounted) return;
-    showToast(context, context.tr('backup_failed'));
+    noteFail(context.tr('backup_failed'));
   }
 }
 
@@ -76,7 +77,7 @@ Future<void> backupRestore(BuildContext context) async {
     if (r.status == FileStatus.cancel) return;
     if (r.status != FileStatus.ok) {
       if (context.mounted) {
-        showToast(context, context.tr('restore_open_failed'));
+        noteFail(context.tr('restore_open_failed'));
       }
       return;
     }

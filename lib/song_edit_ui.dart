@@ -14,6 +14,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'bg_job.dart' show noteFail;
 
 /// 改歌名／歌手／封面的視窗。按了「儲存」回傳 true，取消或點外面關掉回傳 false。
 Future<bool> showEditSong(BuildContext context, SongModel song) async {
@@ -74,9 +75,9 @@ class _EditSongSheetState extends State<_EditSongSheet> {
     if (!mounted) return;
     setState(() => _guessing = false);
     if (net) {
-      showToast(context, context.tr('guess_offline'));
+      noteFail(context.tr('guess_offline'));
     } else if (names.isEmpty) {
-      showToast(context, context.tr('guess_none'));
+      noteFail(context.tr('guess_none'));
     } else {
       final String? pick = await chooseGuessedArtist(context, names);
       if (pick != null && mounted) setState(() => _artist.text = pick);
@@ -172,7 +173,7 @@ class _EditSongSheetState extends State<_EditSongSheet> {
                   onPressed: () {
                     final SplitParts? r = splitArtistTitle(_title.text);
                     if (r == null) {
-                      showToast(context, context.tr('split_none'));
+                      noteFail(context.tr('split_none'));
                       return;
                     }
                     setState(() {

@@ -14,6 +14,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
 import 'widgets.dart';
+import 'bg_job.dart' show noteFail;
 
 /// 首頁上面「Radio」「Podcasts」兩個標籤點開後直接顯示的內容（不用再進另一頁）。
 Widget onlineRadioTab() => const _RadioTab();
@@ -376,7 +377,7 @@ class _RadioTabState extends State<_RadioTab> with AutomaticKeepAliveClientMixin
     if (ok) {
       unawaited(OnlineApi.countClick(s.id));
     } else {
-      showToast(context, context.tr('online_play_failed'));
+      noteFail(context.tr('online_play_failed'));
     }
   }
 
@@ -811,7 +812,7 @@ class _PodcastPageState extends State<PodcastPage> {
     showToast(context, context.tr('online_connecting'));
     final bool ok = await app.playQueue(<SongModel>[songOfEpisode(_show, e)], 0);
     if (!mounted) return;
-    if (!ok) showToast(context, context.tr('online_play_failed'));
+    if (!ok) noteFail(context.tr('online_play_failed'));
   }
 
   Widget _episode(BuildContext context, PodcastEpisode e) {

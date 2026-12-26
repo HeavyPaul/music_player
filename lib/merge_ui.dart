@@ -105,6 +105,6 @@ Future<void> _mergeInBackground(List<int> ids, String name, String running) asyn
   if (ok) {
     plainToast(trNow('merge_saved')); // 新歌會出現在「歷史記錄」，不再多記一則通知
   } else {
-    bgToast(trNow('merge_failed'));
+    unawaited(bgFail(trNow('merge_failed')));
   }
 }

@@ -81,15 +81,15 @@ class ActivityBell extends StatelessWidget {
                     decoration: const BoxDecoration(color: AppColors.pink, shape: BoxShape.circle),
                   ),
                 ),
-              // 背景工作（做新歌、合併、剪影片、下載）進行中：鈴鐺右下角一個轉圈的小圓環，點進去看進度。
+              // 背景工作（做新歌、合併、剪影片、下載）進行中：鈴鐺正中間一圈轉圈的圓環，點進去看進度。
               if (working)
-                const Positioned(
-                  right: -3,
-                  bottom: -3,
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.amber),
+                const Positioned.fill(
+                  child: Center(
+                    child: SizedBox(
+                      width: 31,
+                      height: 31,
+                      child: CircularProgressIndicator(strokeWidth: 2.2, color: AppColors.amber),
+                    ),
                   ),
                 ),
             ],
@@ -156,6 +156,13 @@ class _EverySecondState extends State<_EverySecond> {
   Widget build(BuildContext context) => widget.builder(context);
 }
 
+/// 歷史記錄裡合併成一列的一組（一樣的歌、電台、通知）。
+class _Group {
+  _Group(this.key, this.items);
+  final String key;
+  final List<Object> items;
+}
+
 class ActivityPage extends StatefulWidget {
   const ActivityPage({super.key});
 
@@ -169,8 +176,11 @@ class _ActivityPageState extends State<ActivityPage> {
   /// 「歷史記錄」和「已刪除」各自選的標籤（見 [HistoryFilter]）。
   int _hFilter = HistoryFilter.all;
 
-  /// 歷史記錄：是否顯示「之前播過的」（同一個電台／節目比較早的幾筆）。
-  bool _showPrev = false;
+  /// 歷史記錄：「隱藏相同頻道」開著時，同一個電台／節目只顯示最後一次。
+  bool _hideSame = false;
+
+  /// 歷史記錄裡已經點開的合併列（'分組|內容'）。
+  final Set<String> _open = <String>{};
   int _dFilter = HistoryFilter.all;
 
   /// 打開這一頁的那一刻，「通知」和「歷史記錄」上次看是幾點：比這個晚的就是這次才新來的（列上有淡淡的顏色）。
@@ -201,32 +211,38 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _undoBar(BuildContext context) {
     final VoidCallback? f = _undoFn;
     if (f == null) return const SizedBox.shrink();
-    // 浮在上面（Positioned），不佔位置，下面的分頁和按鈕不會被推開。
+    // 浮在畫面最下面（Positioned），不佔位置、不蓋住分頁，上面的東西不會被推開。
     return Positioned(
-      top: 52,
-      right: 12,
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Container(
-          padding: const EdgeInsets.only(left: 14),
-          decoration: BoxDecoration(
-            color: AppColors.glass,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.line),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(context.tr('act_cleared'), style: const TextStyle(color: AppColors.textMid, fontSize: 13)),
-              TextButton(
-                onPressed: () {
-                  f();
-                  _undoTimer?.cancel();
-                  setState(() => _undoFn = null);
-                },
-                child: Text(context.tr('act_undo'), style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w800)),
+      left: 0,
+      right: 0,
+      bottom: 18,
+      child: Center(
+        child: Material(
+          color: AppColors.violet,
+          borderRadius: BorderRadius.circular(24),
+          elevation: 4,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: () {
+              f();
+              _undoTimer?.cancel();
+              setState(() => _undoFn = null);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white.withAlpha(120)),
               ),
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(Icons.undo_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Text(context.tr('act_undo'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5)),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -487,6 +503,7 @@ class _ActivityPageState extends State<ActivityPage> {
     bool fresh = false,
     bool isNew = false,
     int lines = 3,
+    int badge = 0,
   }) {
     // isNew：這次打開之後才新來的，左上角一個小紅點（點了就不見；不靠顏色框，色盲也看得到）。
     final Widget body = Container(
@@ -499,11 +516,34 @@ class _ActivityPageState extends State<ActivityPage> {
       ),
       child: Row(
         children: <Widget>[
-          Container(
+          SizedBox(
             width: 42,
             height: 42,
-            decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(13)),
-            child: Icon(icon, color: color, size: 23),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(13)),
+                  child: Icon(icon, color: color, size: 23),
+                ),
+                if (badge > 1)
+                  Positioned(
+                    right: -6,
+                    bottom: -6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: AppColors.violet,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.base, width: 1.5),
+                      ),
+                      child: Text('×$badge', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -590,7 +630,7 @@ class _ActivityPageState extends State<ActivityPage> {
             if (v) return;
             a.on = false;
             unawaited(alarms.save());
-            plainToast(context.tr('act_alarm_off', <String, String>{'t': time}));
+            ActivityLog.instance.add(ActKind.job, context.tr('act_alarm_off', <String, String>{'t': time}), names: <String>[context.tr('act_by_you_off')]);
           },
         ),
       ),
@@ -655,7 +695,7 @@ class _ActivityPageState extends State<ActivityPage> {
                   onPressed: () {
                     Navigator.of(sc).pop();
                     alarms.removeReminder(a);
-                    plainToast(trNow('rem_deleted'));
+                    ActivityLog.instance.add(ActKind.job, trNow('rem_deleted'), names: <String>[trNow('act_by_you_del')]);
                   },
                   child: Text(sc.tr('delete')),
                 ),
@@ -973,7 +1013,8 @@ class _ActivityPageState extends State<ActivityPage> {
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
       e.text,
-      sub: clockOnly ? fmtClock(e.at) : fmtStamp(e.at),
+      sub: (e.kind == ActKind.job && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
+          (clockOnly ? fmtClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
       lines: newFile ? 1 : 2,
       trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates)
@@ -1102,7 +1143,7 @@ class _ActivityPageState extends State<ActivityPage> {
       final List<VideoItem> list = await _videosOf(e);
       if (!mounted) return;
       if (list.isEmpty) {
-        showToast(context, context.tr('act_video_gone'));
+        noteFail(context.tr('act_video_gone'));
         return;
       }
       final VideoItem? v = list.length == 1 ? list.first : await _pickVideo(list);
@@ -1128,7 +1169,7 @@ class _ActivityPageState extends State<ActivityPage> {
       }
       if (!mounted) return;
       if (f == null) {
-        showToast(context, context.tr('act_rec_gone'));
+        noteFail(context.tr('act_rec_gone'));
         return;
       }
       final RecordingFile file = f;
@@ -1186,7 +1227,7 @@ class _ActivityPageState extends State<ActivityPage> {
       final bool ok = await apply(n);
       if (!mounted) return;
       if (!ok) {
-        showToast(context, context.tr('rename_failed'));
+        noteFail(context.tr('rename_failed'));
         return;
       }
       ActivityLog.instance.noteRenamed(e, current);
@@ -1221,7 +1262,7 @@ class _ActivityPageState extends State<ActivityPage> {
           const SheetHandle(),
           SheetTitle(name),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -1230,49 +1271,33 @@ class _ActivityPageState extends State<ActivityPage> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.of(sc).pop();
-                      play();
-                    },
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(playLabel ?? sc.tr('play')),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(sc).pop();
-                      go();
-                    },
-                    icon: const Icon(Icons.folder_open_rounded),
-                    label: Text(sc.tr('act_go_folder')),
-                  ),
-                ),
-              ],
-            ),
+          // 跟歌曲的視窗一樣：一列一列，每列有圖示（播放、重新命名、打開資料夾）。
+          MenuRow(
+            icon: Icons.play_arrow_rounded,
+            label: playLabel ?? sc.tr('play'),
+            onTap: () {
+              Navigator.of(sc).pop();
+              play();
+            },
           ),
           if (rename != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.of(sc).pop();
-                    unawaited(rename());
-                  },
-                  icon: const Icon(Icons.edit_rounded),
-                  label: Text(sc.tr('rename')),
-                ),
-              ),
+            MenuRow(
+              icon: Icons.edit_outlined,
+              label: sc.tr('rename'),
+              onTap: () {
+                Navigator.of(sc).pop();
+                unawaited(rename());
+              },
             ),
+          MenuRow(
+            icon: Icons.folder_open_rounded,
+            label: sc.tr('act_open_folder'),
+            onTap: () {
+              Navigator.of(sc).pop();
+              go();
+            },
+          ),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -1286,7 +1311,7 @@ class _ActivityPageState extends State<ActivityPage> {
       // 暫停失敗就算了。
     }
     final bool ok = await nativeTools.recPlay(path);
-    if (!ok && mounted) showToast(context, context.tr('rec_error'));
+    if (!ok && mounted) noteFail(context.tr('rec_error'));
   }
 
   void _openPhotos() {
@@ -1373,7 +1398,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final List<SongModel> songs = _songsOf(e);
     if (!mounted) return;
     if (songs.isEmpty) {
-      showToast(context, context.tr('act_song_gone'));
+      noteFail(context.tr('act_song_gone'));
       return;
     }
     final SongModel? song = songs.length == 1 ? songs.first : await _pickSong(songs);
@@ -1394,7 +1419,7 @@ class _ActivityPageState extends State<ActivityPage> {
   /// 讀過的新歌：點一下直接播那首歌。
   Future<void> _playNew(SongModel song) async {
     final bool ok = await app.playQueue(<SongModel>[song], 0);
-    if (!ok && mounted) showToast(context, context.tr('act_song_gone'));
+    if (!ok && mounted) noteFail(context.tr('act_song_gone'));
   }
 
   Future<SongModel?> _pickSong(List<SongModel> songs) {
@@ -1618,16 +1643,18 @@ class _ActivityPageState extends State<ActivityPage> {
             count: ev.length,
             action: ev.isEmpty
                 ? null
-                : TextButton(
-                    style: TextButton.styleFrom(
+                : OutlinedButton(
+                    style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      side: const BorderSide(color: AppColors.pink),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: () {
                       final VoidCallback? undo = ActivityLog.instance.clearEvents();
                       if (undo != null) _offerUndo(undo);
                     },
-                    child: Text(context.tr('act_clear_all'), style: const TextStyle(color: AppColors.pink, fontSize: 13)),
+                    child: Text(context.tr('act_clear_all'), style: const TextStyle(color: AppColors.pink, fontSize: 13, fontWeight: FontWeight.w700)),
                   ),
           ),
           if (ev.isEmpty)
@@ -1674,7 +1701,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool ok = await app.playQueue(<SongModel>[s], 0);
     if (!mounted) return;
     if (!ok) {
-      showToast(context, context.tr('online_play_failed'));
+      noteFail(context.tr('online_play_failed'));
       return;
     }
     if (r.media == 1 && r.startMs > 1000) {
@@ -1742,38 +1769,141 @@ class _ActivityPageState extends State<ActivityPage> {
   /// 同一個電台、節目的識別（統計和「之前播的」都用它分組）。
   String _playKey(PlayRecord p) => p.uri.isNotEmpty ? 'u${p.uri}' : 'i${p.songId}';
 
-  /// 目前這個標籤下，被收起來的「之前播的」有幾筆。
-  int _prevCount = 0;
-
   /// 歷史記錄的內容：聽歌紀錄和新歌通知混在一起，照時間新到舊排。
-  /// 電台、Podcast：同一個只顯示最新的一筆，比較早的收在「顯示之前播的」裡。
+  /// 電台、Podcast：預設每一次都各顯示一筆；「隱藏相同頻道」開著時，同一個只留最後一次。
   List<Object> _historyItems(int filter) {
     final ActivityLog log = ActivityLog.instance;
     final Set<String> seen = <String>{};
-    final Set<PlayRecord> older = <PlayRecord>{};
-    for (final PlayRecord p in log.plays) {
-      if (p.media == 0) continue;
-      if (!seen.add(_playKey(p))) older.add(p);
-    }
-    int hidden = 0;
     final List<Object> out = <Object>[];
     for (final PlayRecord p in log.plays) {
       if (!HistoryFilter.playIn(filter, p)) continue;
-      if (older.contains(p)) {
-        if (!_showPrev) {
-          hidden++;
-          continue;
-        }
-      }
+      if (_hideSame && p.media != 0 && !seen.add('${p.media}|${_playKey(p)}')) continue;
       out.add(p);
     }
-    _prevCount = _showPrev ? older.where((PlayRecord p) => HistoryFilter.playIn(filter, p)).length : hidden;
     for (final ActEvent e in log.events) {
       if (e.inHistoryView && HistoryFilter.eventIn(filter, e)) out.add(e);
     }
     int at(Object o) => o is PlayRecord ? o.at : (o as ActEvent).at;
     out.sort((Object x, Object y) => at(y).compareTo(at(x)));
     return out;
+  }
+
+  /// 這一筆屬於哪一組：0 今天、1 昨天起到 7 天、2 7～30 天、3 30 天以上。
+  int _bucket(int nowMs, int ms) {
+    final int n = dayDiff(nowMs, ms);
+    if (n <= 0) return 0;
+    if (n <= 7) return 1;
+    if (n <= 30) return 2;
+    return 3;
+  }
+
+  String _groupKey(Object o) {
+    if (o is PlayRecord) return 'p${o.media}|${_playKey(o)}';
+    final ActEvent e = o as ActEvent;
+    return 'e${e.kind.index}|${e.text}';
+  }
+
+  /// 分成「今天／7 天內／7～30 天／30 天以上」四組，加上標題。
+  /// 今天的每筆照舊；比較舊的三組，一樣的內容（同一首歌、同一個電台、同樣的通知）併成一列，圖示上寫有幾個，點一下展開。
+  List<Object> _bucketed(BuildContext context, List<Object> items) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    int at(Object o) => o is PlayRecord ? o.at : (o as ActEvent).at;
+    final List<Object> out = <Object>[];
+    for (int b = 0; b < 4; b++) {
+      final List<Object> mine = items.where((Object o) => _bucket(now, at(o)) == b).toList();
+      if (mine.isEmpty) continue;
+      out.add(context.tr(const <String>['act_today', 'act_b_week', 'act_b_month', 'act_b_older'][b]));
+      if (b == 0) {
+        out.addAll(mine);
+        continue;
+      }
+      final Map<String, List<Object>> groups = <String, List<Object>>{};
+      for (final Object o in mine) {
+        groups.putIfAbsent(_groupKey(o), () => <Object>[]).add(o);
+      }
+      final Set<String> done = <String>{};
+      for (final Object o in mine) {
+        final String k = _groupKey(o);
+        final List<Object> g = groups[k]!;
+        if (g.length == 1) {
+          out.add(o);
+        } else if (done.add(k)) {
+          out.add(_Group('$b|$k', g));
+        }
+      }
+    }
+    return out;
+  }
+
+  /// 合併的那一列（圖示上有 ×幾個）。點一下展開每一筆，再點收起。
+  Widget _groupRow(BuildContext context, _Group g) {
+    final Object first = g.items.first;
+    final bool open = _open.contains(g.key);
+    final String when = first is PlayRecord ? fmtStamp(first.at).substring(0, 11) : fmtStamp((first as ActEvent).at).substring(0, 11);
+    final Widget head = InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => setState(() {
+        if (!_open.remove(g.key)) _open.add(g.key);
+      }),
+      child: _row(
+        first is PlayRecord
+            ? (first.media == 0 ? Icons.music_note_rounded : (first.media == 1 ? Icons.podcasts_rounded : Icons.radio_rounded))
+            : _icon((first as ActEvent).kind),
+        first is PlayRecord ? (first.media == 0 ? AppColors.violetSoft : AppColors.cyan) : AppColors.pink,
+        first is PlayRecord ? first.title : (first as ActEvent).text,
+        sub: when,
+        badge: g.items.length,
+        trailing: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: AppColors.textMid),
+      ),
+    );
+    if (!open) return head;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        head,
+        for (final Object o in g.items)
+          Padding(
+            padding: const EdgeInsets.only(left: 18),
+            child: _historyRow(context, o, stamp: true),
+          ),
+      ],
+    );
+  }
+
+  Widget _historyRow(BuildContext context, Object o, {bool stamp = false}) {
+    if (o is ActEvent) {
+      return _eventRow(
+        context,
+        o,
+        clockOnly: !stamp,
+        trailing: IconButton(
+          icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+          onPressed: () => ActivityLog.instance.removeFromHistory(o),
+        ),
+      );
+    }
+    final PlayRecord r = o as PlayRecord;
+    return _playRow(
+      context,
+      r,
+      canPlay: true,
+      clockOnly: !stamp,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (r.media != 0)
+            IconButton(
+              tooltip: context.tr('act_play_info'),
+              icon: const Icon(Icons.info_outline_rounded, color: AppColors.textMid),
+              onPressed: () => unawaited(_playInfo(r)),
+            ),
+          IconButton(
+            icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+            onPressed: () => ActivityLog.instance.removePlay(r),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 這個電台／節目的統計：播過幾次、總共幾分鐘、有播的天數；列出每一次，[current] 那一次特別醒目。
@@ -1863,7 +1993,7 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   Widget _history(BuildContext context) {
-    final List<Object> list = _withDays(context, _historyItems(_hFilter));
+    final List<Object> list = _bucketed(context, _historyItems(_hFilter));
     final String empty = _hFilter == HistoryFilter.newMusic
         ? context.tr('act_empty_new')
         : (_hFilter == HistoryFilter.podcastRadio
@@ -1873,64 +2003,43 @@ class _ActivityPageState extends State<ActivityPage> {
             : (_hFilter == HistoryFilter.lists
                 ? context.tr('act_empty_lists')
                 : (_hFilter == HistoryFilter.alarmLog ? context.tr('act_empty_alarms') : context.tr('act_history_empty'))));
+    final bool canHide = (_hFilter == HistoryFilter.all || _hFilter == HistoryFilter.podcastRadio) &&
+        ActivityLog.instance.plays.any((PlayRecord p) => p.media != 0);
     return Column(
       children: <Widget>[
         _filterBar(_hFilter, (int v) => setState(() => _hFilter = v), fresh: ActivityLog.instance.freshCount),
+        if (canHide)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  backgroundColor: _hideSame ? AppColors.cyan.withAlpha(36) : null,
+                  side: BorderSide(color: _hideSame ? AppColors.cyan : AppColors.line),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () => setState(() => _hideSame = !_hideSame),
+                icon: Icon(_hideSame ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: AppColors.cyan, size: 18),
+                label: Text(
+                  context.tr('act_hide_same'),
+                  style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ),
+            ),
+          ),
         Expanded(
-          child: (list.isEmpty && _prevCount == 0 && !_showPrev)
+          child: list.isEmpty
               ? _emptyNote(empty, icon: _emptyIcon(_hFilter))
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  itemCount: list.length + (_prevCount > 0 || _showPrev ? 1 : 0),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
+                  itemCount: list.length,
                   itemBuilder: (BuildContext c, int i) {
-                    if (i == list.length) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: TextButton.icon(
-                          onPressed: () => setState(() => _showPrev = !_showPrev),
-                          icon: Icon(_showPrev ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: AppColors.cyan),
-                          label: Text(
-                            c.tr(_showPrev ? 'act_hide_prev' : 'act_show_prev'),
-                            style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      );
-                    }
                     final Object o = list[i];
                     if (o is String) return _dayHead(o);
-                    if (o is ActEvent) {
-                      return _eventRow(
-                        c,
-                        o,
-                        clockOnly: true,
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                          onPressed: () => ActivityLog.instance.removeFromHistory(o),
-                        ),
-                      );
-                    }
-                    final PlayRecord r = o as PlayRecord;
-                    return _playRow(
-                      c,
-                      r,
-                      canPlay: true,
-                      clockOnly: true,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (r.media != 0)
-                            IconButton(
-                              tooltip: c.tr('act_play_info'),
-                              icon: const Icon(Icons.info_outline_rounded, color: AppColors.textMid),
-                              onPressed: () => unawaited(_playInfo(r)),
-                            ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                            onPressed: () => ActivityLog.instance.removePlay(r),
-                          ),
-                        ],
-                      ),
-                    );
+                    if (o is _Group) return _groupRow(c, o);
+                    return _historyRow(c, o);
                   },
                 ),
         ),
@@ -2072,6 +2181,26 @@ class _ActivityPageState extends State<ActivityPage> {
                                   color: holidays.on ? AppColors.pink : AppColors.textMid,
                                 ),
                                 onPressed: () => _toggleHolidays(),
+                              ),
+                            ),
+                          ),
+                        if (_tab == 3)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                side: const BorderSide(color: AppColors.pink),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: () {
+                                final VoidCallback? undo = ActivityLog.instance.clearHistory(_hFilter);
+                                if (undo != null) _offerUndo(undo);
+                              },
+                              child: Text(
+                                context.tr('act_clear'),
+                                style: const TextStyle(color: AppColors.pink, fontSize: 13, fontWeight: FontWeight.w700),
                               ),
                             ),
                           ),

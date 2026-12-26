@@ -10,6 +10,39 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.8', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'New: failed jobs now say why.',
+      'New: history groups by today, 7 days, 30 days; repeats merge.',
+      'New: hide repeated radio channels.',
+      'New: turning off an alarm or countdown is logged.',
+      'Changed: Clear and Undo are buttons now.',
+      'Removed: pop-up messages (see Notifications instead).',
+    ],
+    'zh_TW': <String>[
+      '新增 - 失敗會寫原因',
+      '新增 - 歷史依今天、7天、30天分組，重複的合併',
+      '新增 - 隱藏相同電台',
+      '新增 - 關閉鬧鐘、取消倒數會留記錄',
+      '修改 - 清除和復原改成按鈕',
+      '移除 - 浮出的提示框（改看通知）',
+    ],
+    'zh_CN': <String>[
+      '新增 - 失败会写原因',
+      '新增 - 历史按今天、7天、30天分组，重复的合并',
+      '新增 - 隐藏相同电台',
+      '新增 - 关闭闹钟、取消倒数会留记录',
+      '修改 - 清除和撤销改成按钮',
+      '移除 - 浮出的提示框（改看通知）',
+    ],
+  }, <String>[
+    '鈴鐺轉圈改 Positioned.fill + Center（正中間）。',
+    '失敗原因：原生 noteFail() 分類（space／read／format／other）存 lastErr，channel 方法 lastError；Dart bgFail() 讀取後留 job 通知，第二行（names.first）寫原因。剪歌、合併歌、合併錄音、剪影片、合併影片都用。',
+    '歷史記錄：電台／Podcast 每次各一筆；「隱藏相同頻道」開關（_hideSame）。分 今天／7天內／7～30天／30天以上 四組（_bucketed），舊的三組同樣內容合併成 _Group（圖示 ×N，點開展開）。歷史記錄不再自動刪（拿掉 30 天；_maxPlays 800→5000）。',
+    'Clear（歷史右上、通知 Recent）與 Undo 改成有框按鈕；Undo 浮在畫面最下面，不蓋分頁。新錄音／影片／相片的視窗改成一列一列（播放、重新命名、打開資料夾）。',
+    '關閉／開啟鬧鐘、取消倒數、刪提醒各留一則 job 通知（第二行寫原因）。showToast 預設不顯示（keep:true 才顯示：重複、隨機、影片重複）；失敗類改 noteFail 記通知。',
+    '還沒在手機上測過。',
+  ]),
   UpdateNote('2.8.7', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New: backup done notice (tap to see what was saved).',

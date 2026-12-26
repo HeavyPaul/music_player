@@ -20,6 +20,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'util.dart';
 import 'widgets.dart';
+import 'bg_job.dart' show noteFail;
 
 // =====================================================================
 // 播放頁裡的歌詞區
@@ -224,7 +225,7 @@ class _ActionsRow extends StatelessWidget {
 Future<void> _toolSplit(BuildContext context, SongModel song) async {
   final SplitParts? r = splitArtistTitle(song.title);
   if (r == null) {
-    showToast(context, context.tr('split_none'));
+    noteFail(context.tr('split_none'));
     return;
   }
   await app.editSong(song, title: r.title, artist: r.artist);
@@ -250,9 +251,9 @@ Future<void> _toolGuess(BuildContext context, SongModel song) async {
   }
   if (!context.mounted) return;
   if (offline) {
-    showToast(context, context.tr('guess_offline'));
+    noteFail(context.tr('guess_offline'));
   } else if (names.isEmpty) {
-    showToast(context, context.tr('guess_none'));
+    noteFail(context.tr('guess_none'));
   } else {
     final String? pick = await chooseGuessedArtist(context, names);
     if (pick == null) return;

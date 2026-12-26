@@ -22,7 +22,7 @@ Future<bool> mergeRecsFlow(BuildContext context, List<RecordingFile> list) async
     return false;
   }
   if (list.length > kRecMergeMax) {
-    showToast(context, context.tr('rmerge_too_many', <String, String>{'n': '$kRecMergeMax'}));
+    noteFail(context.tr('rmerge_too_many', <String, String>{'n': '$kRecMergeMax'}));
     return false;
   }
   if (!requireMerge(context)) return false;
@@ -68,7 +68,7 @@ Future<void> _mergeInBackground(List<String> paths, String name, String running)
     BgJobs.instance.finish(job);
   }
   if (made == null) {
-    bgToast(trNow('rmerge_failed'));
+    unawaited(bgFail(trNow('rmerge_failed')));
     return;
   }
   plainToast(trNow('rmerge_saved'));

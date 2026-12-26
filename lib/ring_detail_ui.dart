@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 
 import 'activity.dart';
 import 'alarm.dart';
-import 'bg_job.dart' show plainToast;
 import 'i18n.dart';
 import 'reminder_ui.dart' show ReminderEditor;
 import 'ring_log.dart';
@@ -29,7 +28,8 @@ Future<void> _turnOn(AlarmItem a) async {
   a.on = true;
   if (!a.stillAhead) a.date = 0;
   await alarms.save();
-  plainToast(trNow('act_alarm_on', <String, String>{'t': '${_two(a.hour)}:${_two(a.minute)}'}));
+  ActivityLog.instance.add(ActKind.job, trNow('act_alarm_on', <String, String>{'t': '${_two(a.hour)}:${_two(a.minute)}'}),
+      names: <String>[trNow('act_by_you_on')]);
 }
 
 class _RingDetail extends StatelessWidget {

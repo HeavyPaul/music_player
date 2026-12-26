@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
 import 'activity_page.dart' show ActivityBell;
+import 'activity.dart' show ActKind, ActivityLog;
 import 'alarm.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -18,6 +19,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'timer_ui.dart';
 import 'util.dart';
+import 'bg_job.dart' show noteFail;
 
 String _time(BuildContext context, int hour, int minute) =>
     TimeOfDay(hour: hour, minute: minute).format(context);
@@ -368,6 +370,12 @@ class _AlarmPageState extends State<AlarmPage> {
                     // 指定日期的鬧鐘，日期已經過了又打開：改成「下一次」響。
                     if (v && !a.stillAhead) a.date = 0;
                     unawaited(alarms.save());
+                    final String hhmm = '${a.hour.toString().padLeft(2, '0')}:${a.minute.toString().padLeft(2, '0')}';
+                    ActivityLog.instance.add(
+                      ActKind.job,
+                      context.tr(v ? 'act_alarm_on' : 'act_alarm_off', <String, String>{'t': hhmm}),
+                      names: <String>[context.tr(v ? 'act_by_you_on' : 'act_by_you_off')],
+                    );
                   },
                 ),
               ],
@@ -779,7 +787,7 @@ class _AlarmEditorState extends State<_AlarmEditor> {
               FilledButton(
                 onPressed: () {
                   if (!a.stillAhead) {
-                    showToast(context, context.tr('rem_past'));
+                    noteFail(context.tr('rem_past'));
                     return;
                   }
                   Navigator.of(context).pop(true);

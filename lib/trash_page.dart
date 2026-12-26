@@ -9,6 +9,7 @@ import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'bg_job.dart' show noteFail;
 
 void openTrash(BuildContext context) {
   Navigator.of(context).push<void>(
@@ -49,10 +50,10 @@ class TrashPage extends StatelessWidget {
       case MediaOutcome.cancel:
         break;
       case MediaOutcome.unsupported:
-        showToast(context, context.tr('del_unsupported'));
+        noteFail(context.tr('del_unsupported'));
         break;
       case MediaOutcome.error:
-        showToast(context, context.tr('del_failed'));
+        noteFail(context.tr('del_failed'));
         break;
     }
   }

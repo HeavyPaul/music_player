@@ -9,6 +9,7 @@ import 'controller.dart';
 import 'i18n.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'bg_job.dart' show noteFail;
 
 /// 從 list 的第 index 首開始播放。
 Future<void> playFrom(
@@ -19,7 +20,7 @@ Future<void> playFrom(
 }) async {
   final bool ok = await app.playQueue(list, index, shuffle: shuffle);
   if (!ok && context.mounted) {
-    showToast(context, context.tr('cant_play'));
+    noteFail(context.tr('cant_play'));
   }
 }
 

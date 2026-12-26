@@ -501,7 +501,7 @@ class AppController extends ChangeNotifier {
         // 重載兩次這首還是卡住：不再重載，換下一首，免得一直停在這裡。
         _sameSongFixes = 0;
         playLog.add('recover ($why): song ${s0.id} is still stuck after 2 reloads: skipping to the next song');
-        plainToast(trNow('play_stuck_skipped', <String, String>{'name': s0.title}));
+        noteFail(trNow('play_stuck_skipped', <String, String>{'name': s0.title}));
         _userCmds++;
         unawaited(_skip(1));
         return;
@@ -2050,7 +2050,7 @@ class AppController extends ChangeNotifier {
     if (_guardTries >= 1) {
       // 重新載入過了還是一開始就結束：這個檔案本身有問題，照播放器的決定繼續播下一首。
       _guardSeq = -1;
-      plainToast(trNow('play_ends_early', <String, String>{'name': name}));
+      noteFail(trNow('play_ends_early', <String, String>{'name': name}));
       return false;
     }
     unawaited(player.pause());

@@ -607,6 +607,21 @@ class NativeTools {
     }
   }
 
+  /// 最近一次剪、合併失敗的原因：[代碼, 技術說明]。代碼是 space／read／format／other；沒有就是空的。
+  Future<List<String>> lastError() async {
+    if (!kNativeEnabled) return <String>['', ''];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('lastError');
+      if (raw is String && raw.isNotEmpty) {
+        final int i = raw.indexOf('|');
+        return i < 0 ? <String>[raw, ''] : <String>[raw.substring(0, i), raw.substring(i + 1)];
+      }
+    } catch (_) {
+      // 讀不到原因就當作不知道。
+    }
+    return <String>['', ''];
+  }
+
   Future<bool> recDelete(String path) =>
       _bool('recDelete', <String, Object?>{'path': path});
 

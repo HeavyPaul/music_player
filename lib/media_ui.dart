@@ -14,6 +14,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'video_ui.dart';
 import 'widgets.dart';
+import 'bg_job.dart' show noteFail;
 
 /// 影片分頁：最上面三個標籤，下面各放各的內容（用到才建出來）。
 class MediaSection extends StatefulWidget {
@@ -219,9 +220,9 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
         }
       }
     } else if (r == 'old') {
-      showToast(context, context.tr('photo_old'));
+      noteFail(context.tr('photo_old'));
     } else if (r == 'error') {
-      showToast(context, context.tr('video_rec_failed'));
+      noteFail(context.tr('video_rec_failed'));
     }
   }
 
@@ -361,7 +362,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
     } catch (_) {
       ok = false;
     }
-    if (!ok && mounted) showToast(context, context.tr('video_rec_failed'));
+    if (!ok && mounted) noteFail(context.tr('video_rec_failed'));
   }
 
   @override

@@ -26,7 +26,10 @@ void showToast(
   String? actionLabel,
   VoidCallback? onAction,
   double? aboveY,
+  bool keep = false,
 }) {
+  // 浮出的提示框已經拿掉（結果都記在「活動」裡）；只有 keep: true 的（重複播放、隨機播放）才會顯示。
+  if (!keep) return;
   if (!context.mounted) return;
   final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;

@@ -545,6 +545,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       context,
                       context.tr(app.shuffleOn ? 'shuffle_on_msg' : 'shuffle_off_msg'),
                       aboveY: _topOf(bc),
+                      keep: true,
                     );
                   },
                 ),
@@ -594,6 +595,7 @@ class _PlayerPageState extends State<PlayerPage> {
                             ? 'rep_off'
                             : (next == LoopMode.all ? 'rep_all' : 'rep_one_msg')),
                         aboveY: y,
+                        keep: true,
                       );
                     },
                   );

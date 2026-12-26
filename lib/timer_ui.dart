@@ -15,6 +15,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'timer_tools.dart';
 import 'watch_log.dart' show watchText;
+import 'bg_job.dart' show noteFail;
 
 String _two(int v) => v.toString().padLeft(2, '0');
 
@@ -59,7 +60,7 @@ Future<void> addCountdownTime(BuildContext context, int seconds) async {
     source: settings.countdownSource,
   );
   if (!ok && context.mounted && countdownCtl.running) {
-    showToast(context, context.tr('cd_failed'));
+    noteFail(context.tr('cd_failed'));
   }
 }
 
@@ -183,7 +184,7 @@ class _CountdownViewState extends State<CountdownView> with SingleTickerProvider
         trNow('cd_time_up'),
         source: settings.countdownSource,
       );
-      if (!ok && mounted) showToast(context, context.tr('cd_failed'));
+      if (!ok && mounted) noteFail(context.tr('cd_failed'));
     } finally {
       _busy = false;
     }

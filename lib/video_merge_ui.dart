@@ -24,7 +24,7 @@ Future<bool> mergeVideosFlow(BuildContext context, List<VideoItem> list) async {
     return false;
   }
   if (list.length > kVideoMergeMax) {
-    showToast(context, context.tr('vmerge_too_many', <String, String>{'n': '$kVideoMergeMax'}));
+    noteFail(context.tr('vmerge_too_many', <String, String>{'n': '$kVideoMergeMax'}));
     return false;
   }
   int total = 0;
@@ -32,7 +32,7 @@ Future<bool> mergeVideosFlow(BuildContext context, List<VideoItem> list) async {
     total += v.sizeBytes;
   }
   if (total > kVideoMergeMaxGb * 1024 * 1024 * 1024) {
-    showToast(context, context.tr('vmerge_too_big', <String, String>{'n': '$kVideoMergeMaxGb'}));
+    noteFail(context.tr('vmerge_too_big', <String, String>{'n': '$kVideoMergeMaxGb'}));
     return false;
   }
   if (!requireMerge(context)) return false;
@@ -90,6 +90,6 @@ Future<void> _mergeVideosInBackground(List<int> ids, String name, String running
     // 做好的新影片會自己出現在「歷史記錄」（有小紅點），這裡只跳提示，不再多記一則通知。
     plainToast(trNow('vmerge_saved'));
   } else {
-    bgToast(trNow('vmerge_failed'));
+    unawaited(bgFail(trNow('vmerge_failed')));
   }
 }
