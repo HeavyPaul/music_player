@@ -290,6 +290,9 @@ class HistoryFilter {
   /// 自己手機裡聽過的歌（Podcast 和電台另外放在 [podcastRadio]）。
   static const int songs = 5;
 
+  /// 還沒看過的（有小紅點或 NEW 的）。
+  static const int unread = 6;
+
   /// 聽過的歌放在「歌曲」，Podcast 和電台放在「Podcast 與電台」。
   static bool playIn(int f, PlayRecord p) => f == all || (f == songs && p.media == 0) || (f == podcastRadio && p.media != 0);
 
@@ -299,6 +302,8 @@ class HistoryFilter {
       e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.plist || e.kind == ActKind.backup;
 
   static bool eventIn(int f, ActEvent e) {
+    if (f == unread) return e.fresh;
+    if (e.kind == ActKind.job && e.go == 'acct') return f == all || f == lists;
     if (e.kind == ActKind.job && e.go == 'updates') return f == all || f == lists;
     if (e.kind == ActKind.job && e.go == 'alarm') return f == all || f == alarmLog;
     if (e.kind == ActKind.backup) return f == all || f == lists;

@@ -8,10 +8,13 @@
 // 還沒設定 kGoogleWebClientId（config.dart）的時候，登入按鈕只會顯示「尚未設定」，不會當機。
 // 這裡每個動作都包了 try/catch：登入失敗只是顯示提醒，不會影響播放。
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'acct_stats.dart';
 import 'config.dart';
 
 /// 按下「用 Google 登入」之後的結果。
@@ -61,6 +64,7 @@ class AccountController extends ChangeNotifier {
     } catch (_) {
       // 讀不到就當作沒登入。
     }
+    await acctStats.load(signedIn);
     notifyListeners();
   }
 
@@ -100,6 +104,7 @@ class AccountController extends ChangeNotifier {
       email = a.email;
       photoUrl = a.photoUrl ?? '';
       await _save();
+      unawaited(acctStats.onSignIn());
       return SignInResult.ok;
     } catch (e) {
       lastError = '$e';
@@ -139,11 +144,13 @@ class AccountController extends ChangeNotifier {
 
   /// 登出：先清掉畫面上的資料，再通知 Google（通知失敗也沒關係）。
   Future<void> signOut() async {
+    final bool was = signedIn;
     name = '';
     email = '';
     photoUrl = '';
     notifyListeners();
     await _save();
+    if (was) unawaited(acctStats.onSignOut());
     if (!configured) return;
     try {
       await _ensureInit();

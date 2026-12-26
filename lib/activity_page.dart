@@ -17,6 +17,7 @@ import 'util.dart' show prettyName;
 import 'act_detail_ui.dart' show reminderSnapshot, showAlarmJobDetail;
 import 'chg_detail_ui.dart' show kChgGo, showChangeDetail;
 import 'trash_files.dart';
+import 'acct_stats.dart';
 import 'activity.dart';
 import 'alarm.dart';
 import 'alarm_ui.dart' show openAlarmEditor;
@@ -1929,7 +1930,7 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   /// 「歷史記錄」和「已刪除」上面的三個小標籤：全部、新音樂、Podcast 與電台。[fresh] > 0 時在「新音樂」後面標出還沒改名字的有幾首。
-  Widget _filterBar(int current, ValueChanged<int> onPick, {int fresh = 0}) {
+  Widget _filterBar(int current, ValueChanged<int> onPick, {int fresh = 0, int? unread}) {
     Widget chip(String label, int v) {
       final bool on = current == v;
       return Flexible(
@@ -1969,6 +1970,8 @@ class _ActivityPageState extends State<ActivityPage> {
           line(<Widget>[
             chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
             chip(newLabel, HistoryFilter.newMusic),
+            if (unread != null)
+              chip(unread > 0 ? '${context.tr('act_f_unread')} · $unread' : context.tr('act_f_unread'), HistoryFilter.unread),
           ]),
         ],
       ),
@@ -2210,12 +2213,15 @@ class _ActivityPageState extends State<ActivityPage> {
     if (filter == HistoryFilter.songs) return Icons.music_note_rounded;
     if (filter == HistoryFilter.lists) return Icons.favorite_border_rounded;
     if (filter == HistoryFilter.alarmLog) return Icons.alarm_rounded;
+    if (filter == HistoryFilter.unread) return Icons.mark_email_unread_outlined;
     return Icons.history_rounded;
   }
 
   Widget _history(BuildContext context) {
     final List<Object> list = _bucketed(context, _historyItems(_hFilter));
-    final String empty = _hFilter == HistoryFilter.newMusic
+    final String empty = _hFilter == HistoryFilter.unread
+        ? context.tr('act_empty_unread')
+        : _hFilter == HistoryFilter.newMusic
         ? context.tr('act_empty_new')
         : (_hFilter == HistoryFilter.podcastRadio
             ? context.tr('act_empty_online')
@@ -2228,7 +2234,13 @@ class _ActivityPageState extends State<ActivityPage> {
         ActivityLog.instance.plays.any((PlayRecord p) => p.media != 0);
     return Column(
       children: <Widget>[
-        _filterBar(_hFilter, (int v) => setState(() => _hFilter = v), fresh: ActivityLog.instance.freshCount),
+        _filterBar(
+          _hFilter,
+          (int v) => setState(() => _hFilter = v),
+          fresh: ActivityLog.instance.freshCount,
+          unread: ActivityLog.instance.events.where((ActEvent e) => e.fresh && e.inHistoryView).length,
+        ),
+        if (_hFilter == HistoryFilter.lists) _statBar(context),
         if (canHide)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
@@ -2266,6 +2278,50 @@ class _ActivityPageState extends State<ActivityPage> {
                 ),
         ),
       ],
+    );
+  }
+
+  /// 「時 分」：1 小時 5 分、23 分。
+  String _hm(int ms) {
+    final int m = ms ~/ 60000;
+    return m >= 60 ? '${m ~/ 60}h ${m % 60}m' : '${m}m';
+  }
+
+  /// 「系統」上面的資訊欄：什麼時候登入、登出、總共登入多久，還有總共聽了幾首、聽了多久。
+  Widget _statBar(BuildContext context) {
+    final List<String> lines = <String>[];
+    if (acctStats.loginAt > 0) lines.add(context.tr('stat_in', <String, String>{'t': fmtStamp(acctStats.loginAt)}));
+    if (acctStats.logoutAt > 0) lines.add(context.tr('stat_out', <String, String>{'t': fmtStamp(acctStats.logoutAt)}));
+    if (acctStats.hasData) lines.add(context.tr('stat_total', <String, String>{'d': _hm(acctStats.totalLoginMs)}));
+    int songs = 0;
+    int ms = 0;
+    for (final PlayRecord p in ActivityLog.instance.plays) {
+      if (p.media == 0) songs++;
+      ms += p.listenedMs;
+    }
+    lines.add(context.tr('stat_songs', <String, String>{'n': '$songs'}));
+    lines.add(context.tr('stat_time', <String, String>{'d': _hm(ms)}));
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: AppColors.glass,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(Icons.insights_rounded, color: AppColors.violetSoft, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              lines.join('\n'),
+              style: const TextStyle(color: AppColors.textMid, fontSize: 13.5, height: 1.45),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

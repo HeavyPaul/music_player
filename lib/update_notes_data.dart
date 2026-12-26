@@ -10,6 +10,30 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.9', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: sign-in and sign-out are listed under System.',
+      'New: an info bar under System shows when you signed in and out, total time signed in, songs played and listening time.',
+      'New: an Unread button in History collects everything you have not seen yet.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 登入、登出的通知放進「系統」',
+      '新增 - 「系統」上面有資訊欄：登入、登出時間，總共登入多久，聽了幾首歌、聽了多久',
+      '新增 - 歷史多了「未讀」按鈕，沒看過的都在這裡',
+    ],
+    'zh_CN': <String>[
+      '新增 - 登录、登出的通知放进“系统”',
+      '新增 - “系统”上面有信息栏：登录、登出时间，一共登录多久，听了几首歌、听了多久',
+      '新增 - 历史多了“未读”按钮，没看过的都在这里',
+    ],
+  }, <String>[
+    '新檔 acct_stats.dart：acct_login_at／acct_logout_at／acct_total_ms 存 SharedPreferences；account.dart 登入成功、登出時呼叫，並記 go==acct 的通知（HistoryFilter.eventIn：全部＋系統）。',
+    '舊的已登入帳號第一次載入時，登入時間從現在開始算。',
+    'HistoryFilter.unread=6：e.fresh 的都算未讀；歷史頁多一顆「未讀 · n」。',
+    '系統頁上方 _statBar：登入統計＋聽歌首數（media==0 的紀錄）＋總聽歌時間（listenedMs 加總，只算還留著的紀錄）。',
+    '精簡版沒有登入，所以只會顯示聽歌的部分。',
+    '沒在手機測過。',
+  ]),
   UpdateNote('2.9.8', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'Fixed: restoring a deleted video or voice note now works, and no fake "new" notice appears.',
