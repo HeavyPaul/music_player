@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 
+import 'bg_job.dart' show noteFail;
+import 'chg_detail_ui.dart' show noteRingChanged;
 import 'entitlements.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -70,15 +72,9 @@ Future<void> ringtoneFlow(
     kind: kind,
     title: title,
   );
-  if (!context.mounted) return;
-  showToast(
-    context,
-    ok
-        ? context.tr(kind == 'notification'
-            ? 'rt_done_notif'
-            : kind == 'alarm'
-                ? 'rt_done_alarm'
-                : 'rt_done_phone')
-        : context.tr('rt_failed'),
-  );
+  if (ok) {
+    await noteRingChanged(songId: songId, path: path, kind: kind, title: title);
+  } else {
+    noteFail(trNow('rt_failed'));
+  }
 }

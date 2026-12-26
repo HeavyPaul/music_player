@@ -108,9 +108,6 @@ class VipState extends ChangeNotifier {
     Feature.equalizer,
     Feature.fadeFx,
     Feature.record,
-    Feature.cover,
-    Feature.avatar,
-    Feature.guess,
   };
 
   int _mergeDay = 0;

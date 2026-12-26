@@ -512,8 +512,22 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     ca.moveTaskToBack(true);
                 }
                 result.success(Boolean.TRUE);
+            } else if ("recTrash".equals(method)) {
+                String tpath = call.argument("path");
+                result.success(Boolean.valueOf(recTrash(tpath)));
+            } else if ("recTrashList".equals(method)) {
+                result.success(recTrashList());
+            } else if ("recRestore".equals(method)) {
+                String rpath = call.argument("path");
+                result.success(Boolean.valueOf(recRestore(rpath)));
+            } else if ("recPurge".equals(method)) {
+                String ppath = call.argument("path");
+                result.success(Boolean.valueOf(recPurge(ppath)));
             } else if ("trash".equals(method) || "restore".equals(method)
-                    || "deleteForever".equals(method) || "deleteVideo".equals(method)) {
+                    || "deleteForever".equals(method) || "deleteVideo".equals(method)
+                    || "trashVideo".equals(method) || "restoreVideo".equals(method)
+                    || "trashImage".equals(method) || "restoreImage".equals(method)
+                    || "deleteImage".equals(method)) {
                 List<?> ids = call.argument("ids");
                 mediaRequest(method, ids, result);
             } else {
@@ -1616,6 +1630,113 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         return new File(path).delete();
     }
 
+    // recording trash: deleted recordings go to a hidden folder inside the recordings folder for 30 days
+    private static final long REC_TRASH_KEEP_MS = 30L * 24L * 60L * 60L * 1000L;
+
+    private File recTrashDir() {
+        File d = new File(recDir(), ".trash");
+        if (!d.exists()) {
+            d.mkdirs();
+        }
+        return d;
+    }
+
+    private boolean recTrash(String path) {
+        if (!insideRecDir(path)) {
+            return false;
+        }
+        recPlayStop();
+        File f = new File(path);
+        if (!f.isFile()) {
+            return false;
+        }
+        File to = new File(recTrashDir(), System.currentTimeMillis() + "__" + f.getName());
+        return f.renameTo(to);
+    }
+
+    private List<Object> recTrashList() {
+        List<Object> out = new ArrayList<Object>();
+        if (appContext == null) {
+            return out;
+        }
+        try {
+            File[] files = recTrashDir().listFiles();
+            if (files == null) {
+                return out;
+            }
+            long now = System.currentTimeMillis();
+            for (File f : files) {
+                String n = f.getName();
+                int cut = n.indexOf("__");
+                if (!f.isFile() || cut <= 0) {
+                    continue;
+                }
+                long at = 0L;
+                try {
+                    at = Long.parseLong(n.substring(0, cut));
+                } catch (Throwable t) {
+                    at = f.lastModified();
+                }
+                if (now - at > REC_TRASH_KEEP_MS) {
+                    f.delete();
+                    continue;
+                }
+                String orig = n.substring(cut + 2);
+                Map<String, Object> m = new HashMap<String, Object>();
+                m.put("name", orig.endsWith(".m4a") ? orig.substring(0, orig.length() - 4) : orig);
+                m.put("path", f.getAbsolutePath());
+                m.put("at", Long.valueOf(at));
+                m.put("size", Long.valueOf(f.length()));
+                out.add(m);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "recTrashList failed", t);
+        }
+        return out;
+    }
+
+    private boolean insideRecTrash(String path) {
+        if (path == null || appContext == null) {
+            return false;
+        }
+        try {
+            String root = recTrashDir().getCanonicalPath() + File.separator;
+            return new File(path).getCanonicalPath().startsWith(root);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private boolean recRestore(String path) {
+        if (!insideRecTrash(path)) {
+            return false;
+        }
+        File f = new File(path);
+        String n = f.getName();
+        int cut = n.indexOf("__");
+        if (cut <= 0) {
+            return false;
+        }
+        String orig = n.substring(cut + 2);
+        File to = new File(recDir(), orig);
+        int k = 2;
+        while (to.exists()) {
+            int dot = orig.lastIndexOf('.');
+            String base = dot > 0 ? orig.substring(0, dot) : orig;
+            String ext = dot > 0 ? orig.substring(dot) : "";
+            to = new File(recDir(), base + " " + k + ext);
+            k++;
+        }
+        return f.renameTo(to);
+    }
+
+    private boolean recPurge(String path) {
+        if (!insideRecTrash(path)) {
+            return false;
+        }
+        return new File(path).delete();
+    }
+
     // ---------------------------------------------------------------
     // ringtone / notification sound / alarm sound
     // ---------------------------------------------------------------
@@ -1882,9 +2003,13 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         ArrayList<Uri> uris = new ArrayList<Uri>();
         for (Object o : ids) {
             if (o instanceof Number) {
-                uris.add(ContentUris.withAppendedId(
-                        "deleteVideo".equals(kind) ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                                : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, ((Number) o).longValue()));
+                Uri base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                if (kind.endsWith("Video")) {
+                    base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                } else if (kind.endsWith("Image")) {
+                    base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                }
+                uris.add(ContentUris.withAppendedId(base, ((Number) o).longValue()));
             }
         }
         if (uris.isEmpty()) {
@@ -1894,9 +2019,9 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         try {
             ContentResolver cr = a.getContentResolver();
             PendingIntent pi;
-            if ("trash".equals(kind)) {
+            if (kind.startsWith("trash")) {
                 pi = MediaStore.createTrashRequest(cr, uris, true);
-            } else if ("restore".equals(kind)) {
+            } else if (kind.startsWith("restore")) {
                 pi = MediaStore.createTrashRequest(cr, uris, false);
             } else {
                 pi = MediaStore.createDeleteRequest(cr, uris);

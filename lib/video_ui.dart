@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'config.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'trash_files.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'video_merge_ui.dart';
@@ -188,21 +189,19 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
       context,
       title: context.tr('video_del_title'),
       message: list.length == 1
-          ? context.tr('video_del_msg', <String, String>{'name': list.first.title})
+          ? '${list.first.title}\n${context.tr('photo_delete_msg')}'
           : context.trn('n_selected', list.length),
       okLabel: context.tr('delete'),
     );
     if (!yes || !mounted) return;
-    final MediaOutcome r = await nativeTools.deleteVideos(<int>[for (final VideoItem v in list) v.id]);
+    final MediaOutcome r = await nativeTools.trashVideos(<int>[for (final VideoItem v in list) v.id]);
     if (!mounted) return;
     if (r == MediaOutcome.ok) {
       for (final VideoItem v in list) {
-        await videos.forgetVideo(v);
+        await fileTrash.addMedia('video', v.id, v.title);
       }
-      if (mounted) {
-        _exitSelect();
-        showToast(context, context.tr('video_deleted'));
-      }
+      await videos.load(silent: true);
+      if (mounted) _exitSelect();
     } else if (r == MediaOutcome.unsupported) {
       noteFail(context.tr('video_del_unsupported'));
     } else if (r == MediaOutcome.error) {
@@ -463,15 +462,15 @@ class _VideosSectionState extends State<VideosSection> with WidgetsBindingObserv
               final bool yes = await askConfirm(
                 context,
                 title: context.tr('video_del_title'),
-                message: context.tr('video_del_msg', <String, String>{'name': v.title}),
+                message: '${v.title}\n${context.tr('photo_delete_msg')}',
                 okLabel: context.tr('delete'),
               );
               if (!yes || !context.mounted) return;
-              final MediaOutcome r = await nativeTools.deleteVideos(<int>[v.id]);
+              final MediaOutcome r = await nativeTools.trashVideos(<int>[v.id]);
               if (!context.mounted) return;
               if (r == MediaOutcome.ok) {
-                await videos.forgetVideo(v);
-                if (context.mounted) showToast(context, context.tr('video_deleted'));
+                await fileTrash.addMedia('video', v.id, v.title);
+                await videos.load(silent: true);
               } else if (r == MediaOutcome.unsupported) {
                 noteFail(context.tr('video_del_unsupported'));
               } else if (r == MediaOutcome.error) {

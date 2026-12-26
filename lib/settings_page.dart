@@ -17,6 +17,7 @@ import 'eq_ui.dart';
 import 'fx_ui.dart';
 import 'guide_page.dart';
 import 'onboarding.dart';
+import 'chg_detail_ui.dart' show noteLangChanged;
 import 'i18n.dart';
 import 'play_log.dart';
 import 'playback_fx.dart';
@@ -57,8 +58,10 @@ Future<void> showLanguageSheet(BuildContext context) {
                     color: l.code == settings.langCode ? AppColors.pink : null,
                     label: l.name,
                     onTap: () async {
+                      final String oldLang = settings.langCode;
                       await settings.setLang(l.code);
                       app.refresh();
+                      noteLangChanged(oldLang, l.code);
                       if (sheetContext.mounted) {
                         Navigator.of(sheetContext).pop();
                       }

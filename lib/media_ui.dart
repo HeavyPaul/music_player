@@ -11,6 +11,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'record_ui.dart';
 import 'sheets.dart';
+import 'trash_files.dart';
 import 'theme.dart';
 import 'video_ui.dart';
 import 'widgets.dart';
@@ -134,9 +135,15 @@ class PhotosPage extends StatelessWidget {
 }
 
 /// 在 App 裡打開一張照片的大圖。
-void openPhotoViewer(BuildContext context, int id) {
+void openPhotoViewer(BuildContext context, int id, {String title = ''}) {
   Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(builder: (BuildContext c) => _PhotoViewer(ids: <int>[id], index: 0)),
+    MaterialPageRoute<void>(
+      builder: (BuildContext c) => _PhotoViewer(
+        ids: <int>[id],
+        index: 0,
+        titles: title.isEmpty ? const <int, String>{} : <int, String>{id: title},
+      ),
+    ),
   );
 }
 
@@ -244,13 +251,20 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
   /// 點照片：在 App 裡直接開大圖（左右滑看下一張），不再問要用哪個 App 開。
   void _open(_Photo p) {
     final int at = _items.indexOf(p);
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (BuildContext c) => _PhotoViewer(
-          ids: <int>[for (final _Photo e in _items) e.id],
-          index: at < 0 ? 0 : at,
-        ),
-      ),
+    unawaited(
+      Navigator.of(context)
+          .push<void>(
+            MaterialPageRoute<void>(
+              builder: (BuildContext c) => _PhotoViewer(
+                ids: <int>[for (final _Photo e in _items) e.id],
+                index: at < 0 ? 0 : at,
+                titles: <int, String>{for (final _Photo e in _items) e.id: prettyName(e.title)},
+              ),
+            ),
+          )
+          .then((_) {
+        if (mounted) unawaited(_load());
+      }),
     );
   }
 
@@ -325,10 +339,13 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
 
 /// 全螢幕看照片：左右滑換下一張，兩指放大，右上角可以用別的 App 開。
 class _PhotoViewer extends StatefulWidget {
-  const _PhotoViewer({required this.ids, required this.index});
+  const _PhotoViewer({required this.ids, required this.index, this.titles = const <int, String>{}});
 
   final List<int> ids;
   final int index;
+
+  /// 相片編號 → 名字（刪除時記在「最近刪除」用）。
+  final Map<int, String> titles;
 
   @override
   State<_PhotoViewer> createState() => _PhotoViewerState();
@@ -336,6 +353,7 @@ class _PhotoViewer extends StatefulWidget {
 
 class _PhotoViewerState extends State<_PhotoViewer> {
   static const MethodChannel _ch = MethodChannel('soundlight/media');
+  late final List<int> _ids = List<int>.of(widget.ids);
   late final PageController _pc = PageController(initialPage: widget.index);
   late int _at = widget.index;
   final Map<int, Future<Uint8List?>> _full = <int, Future<Uint8List?>>{};
@@ -356,10 +374,41 @@ class _PhotoViewerState extends State<_PhotoViewer> {
     });
   }
 
+  Future<void> _delete() async {
+    if (_ids.isEmpty) return;
+    final int id = _ids[_at];
+    final String name = widget.titles[id] ?? context.tr('trash_kind_photo');
+    final bool yes = await askConfirm(
+      context,
+      title: context.tr('photo_delete_title'),
+      message: '$name\n${context.tr('photo_delete_msg')}',
+      okLabel: context.tr('delete'),
+    );
+    if (!yes || !mounted) return;
+    final MediaOutcome r = await nativeTools.trashImages(<int>[id]);
+    if (!mounted) return;
+    if (r == MediaOutcome.ok) {
+      await fileTrash.addMedia('photo', id, name);
+      if (!mounted) return;
+      if (_ids.length <= 1) {
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() {
+        _ids.removeAt(_at);
+        if (_at >= _ids.length) _at = _ids.length - 1;
+      });
+    } else if (r == MediaOutcome.unsupported) {
+      noteFail(context.tr('video_del_unsupported'));
+    } else if (r == MediaOutcome.error) {
+      noteFail(context.tr('del_failed'));
+    }
+  }
+
   Future<void> _external() async {
     bool ok = false;
     try {
-      ok = (await _ch.invokeMethod<bool>('viewPhoto', <String, dynamic>{'id': widget.ids[_at]})) ?? false;
+      ok = (await _ch.invokeMethod<bool>('viewPhoto', <String, dynamic>{'id': _ids[_at]})) ?? false;
     } catch (_) {
       ok = false;
     }
@@ -373,8 +422,13 @@ class _PhotoViewerState extends State<_PhotoViewer> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text('${_at + 1} / ${widget.ids.length}', style: const TextStyle(fontSize: 16)),
+        title: Text('${_at + 1} / ${_ids.length}', style: const TextStyle(fontSize: 16)),
         actions: <Widget>[
+          IconButton(
+            tooltip: context.tr('delete'),
+            icon: const Icon(Icons.delete_outline_rounded),
+            onPressed: () => unawaited(_delete()),
+          ),
           IconButton(
             tooltip: context.tr('photo_open_other'),
             icon: const Icon(Icons.open_in_new_rounded),
@@ -384,11 +438,11 @@ class _PhotoViewerState extends State<_PhotoViewer> {
       ),
       body: PageView.builder(
         controller: _pc,
-        itemCount: widget.ids.length,
+        itemCount: _ids.length,
         onPageChanged: (int i) => setState(() => _at = i),
         itemBuilder: (BuildContext c, int i) {
           return FutureBuilder<Uint8List?>(
-            future: _bytes(widget.ids[i]),
+            future: _bytes(_ids[i]),
             builder: (BuildContext c2, AsyncSnapshot<Uint8List?> snap) {
               final Uint8List? b = snap.data;
               if (snap.connectionState != ConnectionState.done) {

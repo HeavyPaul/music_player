@@ -1,6 +1,8 @@
 // 這個檔案管「最近刪除」頁面：看刪掉的歌、還原、或永久刪除。
 // 刪掉的歌會放在手機的系統垃圾桶，大約 30 天後手機會自己清掉。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
@@ -8,6 +10,7 @@ import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'trash_files.dart';
 import 'widgets.dart';
 import 'bg_job.dart' show noteFail;
 
@@ -17,8 +20,69 @@ void openTrash(BuildContext context) {
   );
 }
 
-class TrashPage extends StatelessWidget {
+class TrashPage extends StatefulWidget {
   const TrashPage({super.key});
+
+  @override
+  State<TrashPage> createState() => _TrashPageState();
+}
+
+class _TrashPageState extends State<TrashPage> {
+  @override
+  void initState() {
+    super.initState();
+    fileTrash.load();
+  }
+
+  Future<void> _restoreFile(BuildContext context, TrashedFile t) async {
+    final bool ok = await fileTrash.restore(t);
+    if (!ok && context.mounted) noteFail(context.tr('del_failed'));
+  }
+
+  Future<void> _foreverFile(BuildContext context, TrashedFile t) async {
+    final bool yes = await askConfirm(
+      context,
+      title: context.tr('trash_forever_title'),
+      message: context.tr('trash_forever_msg_1'),
+      okLabel: context.tr('trash_forever'),
+    );
+    if (!yes || !context.mounted) return;
+    final bool ok = await fileTrash.deleteForever(t);
+    if (!ok && context.mounted) noteFail(context.tr('del_failed'));
+  }
+
+  Widget _fileRow(BuildContext context, TrashedFile t, int now) {
+    final int days = t.daysLeft(now) < 1 ? 1 : t.daysLeft(now);
+    final String kind = context.tr('trash_kind_${t.kind}');
+    return PlaylistRow(
+      cover: IconCover(
+        size: 52,
+        icon: t.kind == 'video'
+            ? Icons.videocam_rounded
+            : (t.kind == 'photo' ? Icons.photo_rounded : Icons.mic_rounded),
+        colors: const <Color>[AppColors.violet, AppColors.blue],
+        radius: 14,
+      ),
+      title: t.title,
+      subtitle: '$kind · ${context.trn('trash_left', days)}',
+      onTap: () {},
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          IconButton(
+            tooltip: context.tr('trash_restore'),
+            icon: const Icon(Icons.restore_rounded, color: AppColors.cyan),
+            onPressed: () => unawaited(_restoreFile(context, t)),
+          ),
+          IconButton(
+            tooltip: context.tr('trash_forever'),
+            icon: const Icon(Icons.delete_forever_rounded, color: AppColors.rose),
+            onPressed: () => unawaited(_foreverFile(context, t)),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _restore(BuildContext context, List<TrashedSong> list) async {
     final MediaOutcome r = await app.restoreTrashed(list);
@@ -66,7 +130,7 @@ class TrashPage extends StatelessWidget {
         child: SafeArea(
           bottom: false,
           child: ListenableBuilder(
-            listenable: app,
+            listenable: Listenable.merge(<Listenable>[app, fileTrash]),
             builder: (BuildContext context, Widget? child) {
               final List<TrashedSong> list =
                   List<TrashedSong>.of(app.trashed);
@@ -74,7 +138,7 @@ class TrashPage extends StatelessWidget {
                 children: <Widget>[
                   _bar(context, list),
                   Expanded(
-                    child: list.isEmpty
+                    child: list.isEmpty && fileTrash.items.isEmpty
                         ? EmptyState(
                             icon: Icons.delete_outline_rounded,
                             title: context.tr('trash_title'),
@@ -149,6 +213,16 @@ class TrashPage extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8, bottom: 24),
       children: <Widget>[
         for (final TrashedSong t in list) _row(context, t, now),
+        if (fileTrash.items.isNotEmpty) ...<Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+            child: Text(
+              context.tr('trash_files_head'),
+              style: const TextStyle(color: AppColors.textMid, fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+          for (final TrashedFile t in fileTrash.items) _fileRow(context, t, now),
+        ],
       ],
     );
   }

@@ -51,7 +51,6 @@ class _EditSongSheetState extends State<_EditSongSheet> {
 
   Future<void> _pick() async {
     if (_busy) return;
-    if (!requireVip(context, Feature.cover)) return;
     _busy = true;
     try {
       final String path = await nativeTools.pickImage();
@@ -63,7 +62,6 @@ class _EditSongSheetState extends State<_EditSongSheet> {
 
   Future<void> _guess() async {
     if (_guessing) return;
-    if (!requireVip(context, Feature.guess)) return;
     setState(() => _guessing = true);
     List<String> names = <String>[];
     bool net = false;

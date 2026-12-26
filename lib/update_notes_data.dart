@@ -10,6 +10,39 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.6', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: photos can be deleted.',
+      'New: deleted videos, recordings and photos stay in Recently deleted for 30 days.',
+      'New: changing the ringtone, language or picture is noted; tap it to change back.',
+      'New: tap a played song in History to see when and how long.',
+      'Changed: a missing file now shows a box and asks to put it back.',
+      'Changed: covers, find artist and profile picture are free.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 相片可以刪除',
+      '新增 - 刪掉的影片、錄音、相片放進最近刪除，30 天內可回復',
+      '新增 - 換鈴聲、語言、頭像會留通知，點開可換回來',
+      '新增 - 點歷史裡聽過的歌，看什麼時候、聽多久',
+      '修改 - 檔案不見時跳出對話框，問要不要回復',
+      '修改 - 封面、找歌手、頭像改成免費',
+    ],
+    'zh_CN': <String>[
+      '新增 - 照片可以删除',
+      '新增 - 删掉的视频、录音、照片放进最近删除，30 天内可恢复',
+      '新增 - 换铃声、语言、头像会留通知，点开可换回来',
+      '新增 - 点历史里听过的歌，看什么时候、听多久',
+      '修改 - 文件不见时跳出对话框，问要不要恢复',
+      '修改 - 封面、找歌手、头像改成免费',
+    ],
+  }, <String>[
+    '垃圾桶：trash_files.dart（FileTrash）。影片／相片走系統垃圾桶（原生 trashVideo／trashImage／restore*／deleteImage，沿用 createTrashRequest），清單存在 prefs trash_files；錄音走 App 自己的隱藏資料夾 recordings/.trash（原生 recTrash／recTrashList／recRestore／recPurge，超過 30 天列表時順便清）。最近刪除頁多一段「影片、錄音和相片」。',
+    '相片檢視頁加刪除；影片、錄音刪除改成進垃圾桶（刪除會記一則通知）。',
+    '點新影片／錄音／相片通知，檔案不在時改跳對話框（在垃圾桶就問要不要回復），不再記失敗通知。',
+    'chg_detail_ui.dart：換鈴聲、語言、頭像記一則通知（go=chg，steps 存換之前和現在的值），點開看時間與「從…換成…」，可換回來（鈴聲只能換回上一次從 SoundLife 設的）。',
+    'Feature.cover／guess／avatar 不再鎖 VIP；VIP 介紹剩 6 行。歷史裡聽過的歌可點開看開始、結束、聽多久（不含倍速）。',
+    '全部都還沒在實機測；垃圾桶動到原生程式，請特別測影片、相片、錄音的刪除與回復。',
+  ]),
   UpdateNote('2.9.5', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'Changed: notification card shows the song cover and next alarm.',

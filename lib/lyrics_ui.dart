@@ -240,7 +240,6 @@ bool _toolGuessBusy = false;
 /// 用歌名去查歌手，找到後讓你挑一位再套用（會員功能；沒網路或找不到會告訴你）。
 Future<void> _toolGuess(BuildContext context, SongModel song) async {
   if (_toolGuessBusy) return;
-  if (!requireVip(context, Feature.guess)) return;
   _toolGuessBusy = true;
   showToast(context, context.tr('tool_guess_working'));
   List<String> names = <String>[];

@@ -15,6 +15,8 @@ import 'package:on_audio_query/on_audio_query.dart';
 
 import 'util.dart' show prettyName;
 import 'act_detail_ui.dart' show reminderSnapshot, showAlarmJobDetail;
+import 'chg_detail_ui.dart' show kChgGo, showChangeDetail;
+import 'trash_files.dart';
 import 'activity.dart';
 import 'alarm.dart';
 import 'alarm_ui.dart' show openAlarmEditor;
@@ -1024,6 +1026,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool sleepInfo = tappable && e.kind == ActKind.sleep && e.steps.length >= 2;
     final bool toUpdates = tappable && e.kind == ActKind.job && e.go == 'updates';
     final bool jobInfo = tappable && e.kind == ActKind.job && e.go == 'alarm';
+    final bool chgInfo = tappable && e.kind == ActKind.job && e.go == kChgGo && e.steps.length >= 3;
     // 失敗的通知：列表只留標題，點進去才看原因。
     final bool failInfo = tappable && e.kind == ActKind.job && e.go == null && e.names.isNotEmpty;
     // 加進歌單／最愛：點開看加了哪些歌
@@ -1054,7 +1057,7 @@ class _ActivityPageState extends State<ActivityPage> {
           (clockOnly ? fmtClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
       lines: newFile ? 1 : 2,
-      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || failInfo)
+      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || chgInfo || failInfo)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -1068,6 +1071,8 @@ class _ActivityPageState extends State<ActivityPage> {
       tap = _openVideos;
     } else if (jobInfo) {
       tap = () => unawaited(showAlarmJobDetail(context, e));
+    } else if (chgInfo) {
+      tap = () => unawaited(showChangeDetail(context, e));
     } else if (failInfo) {
       tap = () => unawaited(_showFail(e));
     } else if (ring) {
@@ -1223,13 +1228,46 @@ class _ActivityPageState extends State<ActivityPage> {
     return dot > 0 ? n.substring(0, dot) : n;
   }
 
+  /// 點開的影片、錄音、相片已經不在了：跳對話框說明；如果在「最近刪除」裡，問要不要回復。不再新增通知。
+  Future<void> _showGone(String kind, String name, {int id = 0, String recName = ''}) async {
+    await fileTrash.load();
+    if (!mounted) return;
+    final TrashedFile? t = fileTrash.find(kind, id: id, name: recName);
+    final String msg = context.tr('gone_msg', <String, String>{'n': name});
+    if (t == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext dc) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: Text(dc.tr('gone_title'), style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w800)),
+          content: Text(msg, style: const TextStyle(color: AppColors.textMid, height: 1.4)),
+          actions: <Widget>[TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(dc.tr('gone_ok')))],
+        ),
+      );
+      return;
+    }
+    final bool yes = await askConfirm(
+      context,
+      title: context.tr('gone_title'),
+      message: '$msg\n${context.tr('gone_in_trash')}',
+      okLabel: context.tr('gone_restore'),
+    );
+    if (!yes || !mounted) return;
+    final bool ok = await fileTrash.restore(t);
+    if (!ok && mounted) noteFail(context.tr('del_failed'));
+  }
+
   /// 新影片、新錄音、新相片被點了。
   Future<void> _tapNewFile(ActEvent e) async {
     if (e.videoIds.isNotEmpty) {
       final List<VideoItem> list = await _videosOf(e);
       if (!mounted) return;
       if (list.isEmpty) {
-        noteFail(context.tr('act_video_gone'));
+        await _showGone(
+          'video',
+          prettyName(e.names.isNotEmpty ? e.names.first : e.text, e.at),
+          id: e.videoIds.first,
+        );
         return;
       }
       final VideoItem? v = list.length == 1 ? list.first : await _pickVideo(list);
@@ -1255,10 +1293,7 @@ class _ActivityPageState extends State<ActivityPage> {
       }
       if (!mounted) return;
       if (f == null) {
-        noteFail(
-          context.tr('rec_gone_t', <String, String>{'n': prettyName(_baseName(rp), e.at)}),
-          why: context.tr('rec_gone_why'),
-        );
+        await _showGone('rec', prettyName(_baseName(rp), e.at), recName: _baseName(rp));
         return;
       }
       final RecordingFile file = f;
@@ -1285,11 +1320,18 @@ class _ActivityPageState extends State<ActivityPage> {
     }
     final String photoName = e.names.isEmpty ? '' : e.names.first;
     final int? id = int.tryParse(e.photo ?? '');
+    if (id != null) {
+      await fileTrash.ensureLoaded();
+      if (fileTrash.find('photo', id: id) != null) {
+        await _showGone('photo', prettyName(photoName, e.at), id: id);
+        return;
+      }
+    }
     await _fileInfo(
       e,
       photoName,
       play: () {
-        if (id != null && mounted) openPhotoViewer(context, id);
+        if (id != null && mounted) openPhotoViewer(context, id, title: photoName);
       },
       go: _openPhotos,
       playLabel: context.tr('act_view'),
@@ -1779,6 +1821,56 @@ class _ActivityPageState extends State<ActivityPage> {
     return h > 0 ? '$h:${two(m)}:${two(s % 60)}' : '${two(m)}:${two(s % 60)}';
   }
 
+  /// 點歷史裡聽過的歌：什麼時候開始、什麼時候結束、一共聽了多久。
+  Future<void> _showPlayInfo(PlayRecord r) async {
+    if (!mounted) return;
+    final List<Widget> lines = <Widget>[
+      _infoLine(Icons.play_arrow_rounded, context.tr('play_info_start', <String, String>{'t': fmtStamp(r.at)})),
+      if (r.endAt > r.at)
+        _infoLine(Icons.stop_rounded, context.tr('play_info_end', <String, String>{'t': fmtStamp(r.endAt)})),
+      _infoLine(Icons.timer_outlined, context.tr('play_info_listened', <String, String>{'d': _dur(r.listenedMs)})),
+    ];
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const SheetHandle(),
+            SheetTitle(r.title),
+            if (r.artist.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
+                child: Text(r.artist, style: const TextStyle(color: AppColors.textLow, fontSize: 13)),
+              ),
+            ...lines,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton(onPressed: () => Navigator.of(sc).pop(), child: Text(sc.tr('act_back'))),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _infoLine(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 7),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, color: AppColors.violetSoft, size: 22),
+          const SizedBox(width: 14),
+          Expanded(child: Text(text, style: const TextStyle(color: AppColors.textHi, fontSize: 15.5, height: 1.3))),
+        ],
+      ),
+    );
+  }
+
   Future<void> _playHistory(PlayRecord r) async {
     // 已經是正在播的這一個：再點一次就是暫停／繼續，不重新連線，也不多記一筆歷史。
     final SongModel? now = app.current;
@@ -2156,12 +2248,18 @@ class _ActivityPageState extends State<ActivityPage> {
       {required Widget trailing, required bool canPlay, bool clockOnly = false}) {
     if (r.media == 0) {
       final String when = clockOnly ? fmtClock(r.at) : fmtStamp(r.at);
-      return _row(
+      final Widget songRow = _row(
         Icons.music_note_rounded,
         AppColors.violetSoft,
         r.title,
         sub: r.artist.isEmpty ? when : '${r.artist} · $when',
         trailing: trailing,
+      );
+      if (!canPlay) return songRow;
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => unawaited(_showPlayInfo(r)),
+        child: songRow,
       );
     }
     final String from = clockOnly ? fmtClock(r.at) : fmtStamp(r.at).substring(0, 11);

@@ -14,6 +14,7 @@ import 'native_tools.dart';
 import 'rec_merge.dart';
 import 'ringtone_ui.dart';
 import 'sheets.dart';
+import 'trash_files.dart';
 import 'theme.dart';
 import 'activity.dart' show ActivityLog;
 import 'bg_job.dart' show noteFail;
@@ -87,13 +88,13 @@ class _RecorderPageState extends State<RecorderPage> {
     final bool yes = await askConfirm(
       context,
       title: context.tr('rec_delete_title'),
-      message: context.trn('n_selected', list.length),
+      message: '${context.trn('n_selected', list.length)}\n${context.tr('photo_delete_msg')}',
       okLabel: context.tr('delete'),
     );
     if (!yes) return;
     await _stopPlayback();
     for (final RecordingFile f in list) {
-      await nativeTools.recDelete(f.path);
+      await fileTrash.trashRecording(f.path, f.name);
     }
     if (mounted) _exitSelect();
     await _reload();
@@ -426,12 +427,13 @@ class _RecorderPageState extends State<RecorderPage> {
     final bool yes = await askConfirm(
       context,
       title: context.tr('rec_delete_title'),
-      message: f.name,
+      message: '${f.name}\n${context.tr('photo_delete_msg')}',
       okLabel: context.tr('delete'),
     );
     if (!yes) return;
     if (_playingPath == f.path) await _stopPlayback();
-    await nativeTools.recDelete(f.path);
+    final bool ok = await fileTrash.trashRecording(f.path, f.name);
+    if (!ok && mounted) noteFail(context.tr('del_failed'));
     await _reload();
   }
 

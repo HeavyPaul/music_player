@@ -15,6 +15,7 @@ import 'backup_ui.dart';
 import 'billing.dart';
 import 'config.dart';
 import 'entitlements.dart';
+import 'chg_detail_ui.dart' show noteAvatarChanged;
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'settings.dart';
@@ -245,12 +246,16 @@ class AccountPage extends StatelessWidget {
         ),
       ),
     );
+    final String oldAvatar = settings.avatarPath;
     if (v == 'pick') {
-      if (!requireVip(context, Feature.avatar)) return;
       final String path = await nativeTools.pickImage();
-      if (path.isNotEmpty) await settings.setAvatarPath(path);
+      if (path.isNotEmpty) {
+        await settings.setAvatarPath(path);
+        noteAvatarChanged(oldAvatar, path);
+      }
     } else if (v == 'cat') {
       await settings.setAvatarPath('');
+      noteAvatarChanged(oldAvatar, '');
     }
   }
 

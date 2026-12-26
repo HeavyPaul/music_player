@@ -134,6 +134,15 @@ MediaOutcome _parseOutcome(Object? raw) {
 }
 
 /// 一個錄好的檔案。
+/// 錄音垃圾桶裡的一筆。
+class RecTrashEntry {
+  const RecTrashEntry({required this.name, required this.path, required this.at});
+
+  final String name;
+  final String path;
+  final int at;
+}
+
 class RecordingFile {
   const RecordingFile({
     required this.name,
@@ -635,6 +644,36 @@ class NativeTools {
   Future<bool> recDelete(String path) =>
       _bool('recDelete', <String, Object?>{'path': path});
 
+  /// 錄音移進垃圾桶（約 30 天）。
+  Future<bool> recTrash(String path) => _bool('recTrash', <String, Object?>{'path': path});
+
+  Future<bool> recRestore(String path) => _bool('recRestore', <String, Object?>{'path': path});
+
+  Future<bool> recPurge(String path) => _bool('recPurge', <String, Object?>{'path': path});
+
+  /// 錄音垃圾桶裡有哪些（超過 30 天的原生端會順便清掉）。
+  Future<List<RecTrashEntry>> recTrashList() async {
+    if (!kNativeEnabled) return <RecTrashEntry>[];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('recTrashList');
+      final List<RecTrashEntry> out = <RecTrashEntry>[];
+      if (raw is List) {
+        for (final Object? e in raw) {
+          if (e is Map && e['path'] is String) {
+            out.add(RecTrashEntry(
+              name: '${e['name'] ?? ''}',
+              path: e['path'] as String,
+              at: (e['at'] as num?)?.toInt() ?? 0,
+            ));
+          }
+        }
+      }
+      return out;
+    } catch (_) {
+      return <RecTrashEntry>[];
+    }
+  }
+
   /// 讓使用者挑一張照片，複製到 App 自己的資料夾。回傳檔案路徑；取消或失敗回傳空字串。
   Future<String> pickImage() async {
     if (!kNativeEnabled) return '';
@@ -978,6 +1017,13 @@ class NativeTools {
   Future<bool> previewPlaying() => _bool('previewPlaying');
 
   Future<MediaOutcome> trash(List<int> ids) => _media('trash', ids);
+
+  /// 影片、相片移進系統垃圾桶（系統會跳出確認視窗）。
+  Future<MediaOutcome> trashVideos(List<int> ids) => _media('trashVideo', ids);
+  Future<MediaOutcome> trashImages(List<int> ids) => _media('trashImage', ids);
+  Future<MediaOutcome> restoreVideos(List<int> ids) => _media('restoreVideo', ids);
+  Future<MediaOutcome> restoreImages(List<int> ids) => _media('restoreImage', ids);
+  Future<MediaOutcome> deleteImages(List<int> ids) => _media('deleteImage', ids);
 
   /// 永久刪除影片（系統會跳出確認視窗）。
   Future<MediaOutcome> deleteVideos(List<int> ids) => _media('deleteVideo', ids);

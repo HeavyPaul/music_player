@@ -30,6 +30,7 @@ import 'selection.dart';
 import 'settings_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'trash_files.dart';
 import 'trash_page.dart';
 import 'video_library.dart';
 import 'widgets.dart';
@@ -869,7 +870,9 @@ class PlaylistsTab extends StatelessWidget {
                 onTap: () => openClips(context),
               ),
             if (kNativeEnabled)
-              PlaylistRow(
+              ListenableBuilder(
+                listenable: fileTrash,
+                builder: (BuildContext tc, Widget? tchild) => PlaylistRow(
                 cover: const IconCover(
                   size: 62,
                   icon: Icons.delete_outline_rounded,
@@ -877,8 +880,9 @@ class PlaylistsTab extends StatelessWidget {
                   radius: 18,
                 ),
                 title: context.tr('trash_title'),
-                subtitle: context.trn('n_songs', app.trashed.length),
+                subtitle: context.trn('n_items', app.trashed.length + fileTrash.count),
                 onTap: () => openTrash(context),
+              ),
               ),
             for (final UserPlaylist p in app.playlists) _userRow(context, p),
           ],
