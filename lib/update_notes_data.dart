@@ -10,6 +10,27 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.4', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: widget shows your next alarm.',
+      'New: bell button on the widget opens Activity.',
+      'Fixed: widget previous and next buttons.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 小工具顯示下個鬧鐘',
+      '新增 - 小工具鈴鐺，點了打開通知頁',
+      '修改 - 小工具上一首、下一首更穩',
+    ],
+    'zh_CN': <String>[
+      '新增 - 小工具显示下个闹钟',
+      '新增 - 小工具铃铛，点了打开通知页',
+      '修改 - 小工具上一首、下一首更稳',
+    ],
+  }, <String>[
+    '小工具上一首／下一首改成先交給 App 自己處理（跟隨機、重複一樣），App 沒在跑才退回媒體鍵；以前是對整支手機送媒體鍵，可能被別的播放器（例如車子藍牙）接走。',
+    '小工具加鈴鐺（帶 soundlight_open_activity 打開 App → takeOpenActivity → 通知頁）和「下個鬧鐘」一行（alarms.nextAlarmAt，只算開著的鬧鐘；每分鐘更新；點它打開鬧鐘頁）。',
+    '通知欄播放卡是播放套件做的，不能多放按鈕；沒做。全部沒在實機測。',
+  ]),
   UpdateNote('2.9.3', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'Fixed: the app could not be built.',

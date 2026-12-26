@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'activity.dart';
+import 'activity_page.dart' show openActivity;
 import 'alarm_ui.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -190,6 +191,32 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 首頁在畫面上的時候，會把這個接到「切到鬧鐘那一頁」（下面的五個標籤還在）。
   void Function()? showInShell;
+
+  /// 下一個會響的鬧鐘（只算鬧鐘，不算提醒）；沒有就回 null。
+  DateTime? nextAlarmAt() {
+    final DateTime now = DateTime.now();
+    DateTime? best;
+    for (final AlarmItem a in items) {
+      if (!a.on || a.isReminder) continue;
+      DateTime? t;
+      if (a.days == 0) {
+        if (a.date > 0) {
+          t = DateTime(a.date ~/ 10000, (a.date ~/ 100) % 100, a.date % 100, a.hour, a.minute);
+        } else {
+          t = DateTime(now.year, now.month, now.day, a.hour, a.minute);
+          if (!t.isAfter(now)) t = t.add(const Duration(days: 1));
+        }
+      } else {
+        for (int i = 0; i < 8 && t == null; i++) {
+          final DateTime d = DateTime(now.year, now.month, now.day + i, a.hour, a.minute);
+          if (d.isAfter(now) && (a.days & (1 << (d.weekday - 1))) != 0) t = d;
+        }
+      }
+      if (t == null || !t.isAfter(now)) continue;
+      if (best == null || t.isBefore(best)) best = t;
+    }
+    return best;
+  }
 
   /// 打開鬧鐘頁：首頁在的話就切過去；不在就自己開一整頁。
   void openAlarmPage() {
@@ -479,6 +506,13 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       // 沒有鬧鐘在響：順便把剛響完的鬧鐘的明細（貪睡、停止的時間）補進通知裡（沒有要補的就不會去讀紀錄）
       unawaited(snapshotRingDetails());
       if (await nativeTools.takeOpenAlarms()) openAlarmPage();
+      if (await nativeTools.takeOpenActivity()) {
+        final BuildContext? c = rootNavKey.currentContext;
+        if (c != null && c.mounted) {
+          rootNavKey.currentState?.popUntil((Route<dynamic> r) => r.isFirst);
+          openActivity(c);
+        }
+      }
       return;
     }
     unawaited(nativeTools.alarmLogAdd('opened while ringing id=$id, alarms in list=${items.length}'));

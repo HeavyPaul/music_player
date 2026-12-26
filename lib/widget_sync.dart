@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:just_audio/just_audio.dart';
 
+import 'alarm.dart';
 import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -18,6 +19,8 @@ class WidgetSync {
     _started = true;
     app.addListener(_soon);
     nativeTools.listenWidgetCommands(_command);
+    alarms.addListener(_soon);
+    Timer.periodic(const Duration(seconds: 60), (Timer t) => _push());
     app.player.playingStream.listen((_) => _soon());
     _soon();
   }
@@ -25,7 +28,11 @@ class WidgetSync {
   /// 小工具上按了隨機、重複或愛心。
   void _command(String name) {
     final song = app.current;
-    if (name == 'shuffle') {
+    if (name == 'prev') {
+      app.previous();
+    } else if (name == 'next') {
+      app.next();
+    } else if (name == 'shuffle') {
       app.toggleShuffle();
     } else if (name == 'repeat') {
       unawaited(app.cycleRepeat());
@@ -33,6 +40,16 @@ class WidgetSync {
       app.toggleFav(song);
     }
     _soon();
+  }
+
+  /// 「下個鬧鐘」那行字：今天就只寫時間，明天寫「明天」，更晚就寫星期。
+  String _nextText(DateTime t) {
+    final DateTime now = DateTime.now();
+    final int daysAhead = DateTime(t.year, t.month, t.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+    final String clock = clockText(t.millisecondsSinceEpoch);
+    if (daysAhead <= 0) return trNow('widget_next_alarm', <String, String>{'t': clock});
+    if (daysAhead == 1) return trNow('widget_next_alarm_tmr', <String, String>{'t': clock});
+    return trNow('widget_next_alarm_d', <String, String>{'d': '${t.month}/${t.day}', 't': clock});
   }
 
   void _soon() {
@@ -51,7 +68,9 @@ class WidgetSync {
     final bool fav = song != null && app.isFav(song.id);
     final int songId = song == null ? 0 : song.id;
     final String cover = song == null ? '' : (app.coverPathOf(song.id) ?? '');
-    final String key = '$title|$artist|$playing|$shuffle|$repeat|$fav|$songId|$cover|${AppStrings.currentCode}';
+    final DateTime? na = alarms.nextAlarmAt();
+    final String nextAlarm = na == null ? '' : _nextText(na);
+    final String key = '$title|$artist|$playing|$shuffle|$repeat|$fav|$songId|$cover|$nextAlarm|${AppStrings.currentCode}';
     if (key == _last) return;
     _last = key;
     unawaited(
@@ -66,6 +85,7 @@ class WidgetSync {
         fav: fav,
         songId: songId,
         coverPath: cover,
+        nextAlarm: nextAlarm,
       ),
     );
   }

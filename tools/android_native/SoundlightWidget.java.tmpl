@@ -66,11 +66,20 @@ public class SoundlightWidget extends AppWidgetProvider {
         }
         int key = 0;
         if (ACT_PREV.equals(a)) {
-            key = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+            // First ask the app itself (always the right player); only if it is not running, fall back to the media key.
+            if (!ToolsChannel.widgetCommand("prev")) {
+                key = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+            } else {
+                return;
+            }
         } else if (ACT_PLAY.equals(a)) {
             key = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
         } else if (ACT_NEXT.equals(a)) {
-            key = KeyEvent.KEYCODE_MEDIA_NEXT;
+            if (!ToolsChannel.widgetCommand("next")) {
+                key = KeyEvent.KEYCODE_MEDIA_NEXT;
+            } else {
+                return;
+            }
         }
         if (key != 0) {
             sendKey(ctx, key);
@@ -151,6 +160,15 @@ public class SoundlightWidget extends AppWidgetProvider {
         return out;
     }
 
+    private static Intent alarmsIntent(Context ctx) {
+        Intent i = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (i == null) {
+            i = new Intent(ctx, SoundlightWidget.class);
+        }
+        i.putExtra("soundlight_open_alarms", true);
+        return i;
+    }
+
     private static void tint(RemoteViews v, int viewId, int color) {
         v.setInt(viewId, "setColorFilter", color);
     }
@@ -168,6 +186,9 @@ public class SoundlightWidget extends AppWidgetProvider {
         boolean shuffle = sp.getBoolean("shuffle", false);
         int repeat = sp.getInt("repeat", 0);
         boolean fav = sp.getBoolean("fav", false);
+        String nextAlarm = sp.getString("next_alarm", "");
+        v.setTextViewText(idOf(ctx, "widget_next_alarm", "id"), nextAlarm);
+        v.setViewVisibility(idOf(ctx, "widget_next_alarm", "id"), nextAlarm.length() > 0 ? 0 : 8);
         long songId = title.length() > 0 ? sp.getLong("song_id", 0L) : 0L;
         Bitmap cv = title.length() > 0 ? cover(ctx, songId, sp.getString("cover_path", "")) : null;
         if (cv != null) {
@@ -193,6 +214,14 @@ public class SoundlightWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(idOf(ctx, "widget_prev", "id"), button(ctx, 1, ACT_PREV));
         v.setOnClickPendingIntent(idOf(ctx, "widget_play", "id"), button(ctx, 2, ACT_PLAY));
         v.setOnClickPendingIntent(idOf(ctx, "widget_next", "id"), button(ctx, 3, ACT_NEXT));
+        Intent bell = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (bell != null) {
+            bell.putExtra("soundlight_open_activity", true);
+            v.setOnClickPendingIntent(idOf(ctx, "widget_bell", "id"), PendingIntent.getActivity(ctx, 8, bell,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            v.setOnClickPendingIntent(idOf(ctx, "widget_next_alarm", "id"), PendingIntent.getActivity(ctx, 9,
+                    alarmsIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
         Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
         if (launch != null) {
             PendingIntent open = PendingIntent.getActivity(ctx, 4, launch,

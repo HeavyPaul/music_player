@@ -466,6 +466,16 @@ class NativeTools {
     }
   }
 
+  /// 使用者是不是剛剛點了桌面小工具的鈴鐺，想直接打開通知頁。
+  Future<bool> takeOpenActivity() async {
+    if (!kNativeEnabled) return false;
+    try {
+      return await _channel.invokeMethod<Object?>('takeOpenActivity') == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 鬧鐘紀錄（原生端寫的，給使用者截圖或複製）。
   Future<String> alarmLog() async {
     if (!kNativeEnabled) return '';
@@ -862,10 +872,12 @@ class NativeTools {
     bool fav = false,
     int songId = 0,
     String coverPath = '',
+    String nextAlarm = '',
   }) async {
     if (!kNativeEnabled) return;
     try {
       await _channel.invokeMethod<Object?>('widgetUpdate', <String, Object?>{
+        'nextAlarm': nextAlarm,
         'title': title,
         'artist': artist,
         'playing': playing,

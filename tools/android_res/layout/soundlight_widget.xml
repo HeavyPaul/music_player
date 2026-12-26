@@ -60,7 +60,27 @@
                     android:textSize="12sp"
                     android:maxLines="1"
                     android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/widget_next_alarm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:textColor="#FFF9A8D4"
+                    android:textSize="12sp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:visibility="gone" />
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/widget_bell"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@null"
+                android:padding="10dp"
+                android:contentDescription="Notifications"
+                android:src="@drawable/sl_w_bell" />
         </LinearLayout>
 
         <LinearLayout

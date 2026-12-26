@@ -172,10 +172,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** A widget button the media session cannot do (shuffle, repeat, favourite): tell the app, if it is running. */
-    static void widgetCommand(final String name) {
+    static boolean widgetCommand(final String name) {
         final MethodChannel ch = liveChannel;
         if (ch == null) {
-            return;
+            return false;
         }
         new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
             @Override
@@ -187,14 +187,20 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 }
             }
         });
+        return true;
     }
 
     private static volatile boolean openAlarmsWanted = false;
+    private static volatile boolean openActivityWanted = false;
 
     private static void noteIntent(Intent it) {
         if (it != null && it.getBooleanExtra("soundlight_open_alarms", false)) {
             openAlarmsWanted = true;
             it.removeExtra("soundlight_open_alarms");
+        }
+        if (it != null && it.getBooleanExtra("soundlight_open_activity", false)) {
+            openActivityWanted = true;
+            it.removeExtra("soundlight_open_activity");
         }
     }
 
@@ -322,6 +328,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 boolean want = openAlarmsWanted;
                 openAlarmsWanted = false;
                 result.success(Boolean.valueOf(want));
+            } else if ("takeOpenActivity".equals(method)) {
+                boolean wantAct = openActivityWanted;
+                openActivityWanted = false;
+                result.success(Boolean.valueOf(wantAct));
             } else if ("alarmFired".equals(method)) {
                 result.success(Integer.valueOf(alarmFired()));
             } else if ("snoozePending".equals(method)) {
@@ -431,6 +441,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     Boolean wfv = call.argument("fav");
                     Number wid = call.argument("songId");
                     String wcp = call.argument("coverPath");
+                    String wna = call.argument("nextAlarm");
                     appContext.getSharedPreferences(SoundlightWidget.PREFS, Context.MODE_PRIVATE).edit()
                             .putString("title", wt == null ? "" : wt)
                             .putString("artist", wa == null ? "" : wa)
@@ -442,6 +453,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                             .putBoolean("fav", wfv != null && wfv.booleanValue())
                             .putLong("song_id", wid == null ? 0L : wid.longValue())
                             .putString("cover_path", wcp == null ? "" : wcp)
+                            .putString("next_alarm", wna == null ? "" : wna)
                             .apply();
                     SoundlightWidget.refresh(appContext);
                 }
