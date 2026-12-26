@@ -22,7 +22,7 @@ Greeting? todaysGreeting(DateTime d, String country) {
   final int m = d.month;
   final int day = d.day;
   final bool us = country.toUpperCase() == 'US';
-  if ((m == 12 && day >= 24 && day <= 26)) {
+  if ((m == 12 && day >= 24 && day <= 25)) {
     return const Greeting('gr_xmas', '🎄', Color(0xFFE5484D));
   }
   if ((m == 12 && day == 31) || (m == 1 && day == 1)) {

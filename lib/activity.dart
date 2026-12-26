@@ -331,6 +331,9 @@ String fmtStamp(int ms) {
   return '${two(d.month)}/${two(d.day)} ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
 }
 
+/// 「月/日 時:分」（每一列都標日期，不只是時間）。
+String fmtDayClock(int ms) => fmtStamp(ms).substring(0, 11);
+
 /// 「時:分」（通知頁已經用「今天／昨天」分組了，每一列只要顯示幾點）。
 String fmtClock(int ms) {
   final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);

@@ -180,6 +180,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 「歷史記錄」和「已刪除」各自選的標籤（見 [HistoryFilter]）。
   int _hFilter = HistoryFilter.all;
+  int? _hDay; // 歷史記錄選了哪一天（null＝全部）
 
   /// 歷史記錄：「隱藏相同頻道」開著時，同一個電台／節目只顯示最後一次。
   bool _hideSame = false;
@@ -1063,7 +1064,7 @@ class _ActivityPageState extends State<ActivityPage> {
       look.color,
       title,
       sub: (e.kind == ActKind.job && e.go == 'alarm' && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
-          (clockOnly ? fmtClock(e.at) : fmtStamp(e.at)),
+          (clockOnly ? fmtDayClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
       lines: newFile ? 1 : 2,
       trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || chgInfo || failInfo || trashInfo)
@@ -2218,7 +2219,16 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   Widget _history(BuildContext context) {
-    final List<Object> list = _bucketed(context, _historyItems(_hFilter));
+    final List<Object> all = _historyItems(_hFilter);
+    final List<int> days = <int>[];
+    for (final Object o in all) {
+      final int k = dayKeyOf(o is PlayRecord ? o.at : (o as ActEvent).at);
+      if (!days.contains(k)) days.add(k);
+    }
+    if (_hDay != null && !days.contains(_hDay)) _hDay = null;
+    final List<Object> list = _hDay == null
+        ? _bucketed(context, all)
+        : all.where((Object o) => dayKeyOf(o is PlayRecord ? o.at : (o as ActEvent).at) == _hDay).toList();
     final String empty = _hFilter == HistoryFilter.unread
         ? context.tr('act_empty_unread')
         : _hFilter == HistoryFilter.newMusic
@@ -2240,6 +2250,7 @@ class _ActivityPageState extends State<ActivityPage> {
           fresh: ActivityLog.instance.freshCount,
           unread: ActivityLog.instance.events.where((ActEvent e) => e.fresh && e.inHistoryView).length,
         ),
+        if (days.length > 1) _dayBar(context, days),
         if (_hFilter == HistoryFilter.lists) _statBar(context),
         if (canHide)
           Padding(
@@ -2278,6 +2289,48 @@ class _ActivityPageState extends State<ActivityPage> {
                 ),
         ),
       ],
+    );
+  }
+
+  /// 歷史記錄的「哪一天」：一排可以往右滑的小格子（全部、今天、昨天、12/24…），一直往右排就不會滿。
+  Widget _dayBar(BuildContext context, List<int> days) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final int todayKey = dayKeyOf(now);
+    final int yesterdayKey = dayKeyOf(now - 86400000);
+    String label(int k) {
+      if (k == todayKey) return context.tr('act_today');
+      if (k == yesterdayKey) return context.tr('act_yesterday');
+      return '${(k ~/ 100) % 100}/${k % 100}';
+    }
+
+    Widget chip(String text, int? v) {
+      final bool on = _hDay == v;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(text, maxLines: 1),
+          selected: on,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          onSelected: (bool x) => setState(() => _hDay = v),
+          selectedColor: AppColors.violet,
+          backgroundColor: AppColors.glass,
+          labelStyle: TextStyle(color: on ? Colors.white : AppColors.textMid, fontWeight: FontWeight.w700, fontSize: 13),
+          side: const BorderSide(color: AppColors.line),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+        children: <Widget>[
+          chip(context.tr('act_f_all'), null),
+          for (final int k in days) chip(label(k), k),
+        ],
+      ),
     );
   }
 
@@ -2329,7 +2382,7 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _playRow(BuildContext context, PlayRecord r,
       {required Widget trailing, required bool canPlay, bool clockOnly = false}) {
     if (r.media == 0) {
-      final String when = clockOnly ? fmtClock(r.at) : fmtStamp(r.at);
+      final String when = clockOnly ? fmtDayClock(r.at) : fmtStamp(r.at);
       final Widget songRow = _row(
         Icons.music_note_rounded,
         AppColors.violetSoft,
@@ -2344,14 +2397,14 @@ class _ActivityPageState extends State<ActivityPage> {
         child: _flashWrap(r, songRow),
       );
     }
-    final String from = clockOnly ? fmtClock(r.at) : fmtStamp(r.at).substring(0, 11);
+    final String from = fmtDayClock(r.at);
     final String span = '$from–${fmtStamp(r.endAt > 0 ? r.endAt : r.at).substring(6, 11)}'
         ' · ${_dur(r.listenedMs)}${r.media == 1 && r.startMs > 1000 ? ' · ▶ ${_dur(r.startMs)}' : ''}';
     final Widget row = _row(
       r.media == 1 ? Icons.podcasts_rounded : Icons.radio_rounded,
       AppColors.cyan,
       r.title,
-      sub: r.artist.isEmpty ? span : '${r.artist}\n$span',
+      sub: r.artist.isEmpty ? span : '${r.artist.replaceAll('The United States Of America', 'USA')}\n$span',
       trailing: trailing,
     );
     if (!canPlay) return row;

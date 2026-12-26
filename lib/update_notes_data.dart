@@ -10,6 +10,41 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.11', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: every notice and history row now shows the date and the time.',
+      'Changed: radio rows are shorter (United States shows as USA).',
+    ],
+    'zh_TW': <String>[
+      '新增 - 通知和歷史的每一列都標日期和時間',
+      '修改 - 電台那一列變短（美國顯示 USA）',
+    ],
+    'zh_CN': <String>[
+      '新增 - 通知和历史的每一列都标日期和时间',
+      '修改 - 电台那一列变短（美国显示 USA）',
+    ],
+  }, <String>[
+    '新函式 fmtDayClock（月/日 時:分）取代各列的 fmtClock；電台列「The United States Of America」顯示成 USA。',
+    '沒在手機測過。',
+  ]),
+  UpdateNote('2.9.10', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: History has a row of days you can swipe sideways (All, Today, Yesterday, 12/24...). Tap a day to see only that day.',
+      'Fixed: the Merry Christmas card now shows only on Dec 24 and 25.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 歷史多了一排日期格子，可以往右滑（全部、今天、昨天、12/24…），點一天就只看那天',
+      '修改 - 聖誕快樂的祝福卡只在 12/24、12/25 出現',
+    ],
+    'zh_CN': <String>[
+      '新增 - 历史多了一排日期格子，可以往右滑（全部、今天、昨天、12/24…），点一天就只看那天',
+      '修改 - 圣诞快乐的祝福卡只在 12/24、12/25 出现',
+    ],
+  }, <String>[
+    'activity_page：_history 多一排 _dayBar（橫向 ListView，dayKeyOf 分天，_hDay 選的那天；null＝照原本的今天／7天分組）。選的那天不在目前分類裡就自動回到全部。',
+    'greeting.dart：聖誕祝福改成 12/24～12/25（原本到 12/26）。',
+    '沒在手機測過。',
+  ]),
   UpdateNote('2.9.9', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'New: sign-in and sign-out are listed under System.',
