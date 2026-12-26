@@ -1,14 +1,12 @@
-// 手機儲存空間：讀剩多少、快滿的時候提醒，還有「沙漏」圖案（沙在上面＝還有很多空間，漏到下面＝用掉了）。
+// 手機儲存空間：讀剩多少、快滿的時候提醒。
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'activity.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
-import 'theme.dart';
 
 class StorageInfo {
   const StorageInfo(this.free, this.total);
@@ -53,77 +51,4 @@ Future<void> checkLowSpace() async {
   } catch (_) {
     // 讀不到就不提醒。
   }
-}
-
-/// 沙漏：上面的沙＝剩下的空間，下面的沙＝用掉的。
-class HourglassGlass extends StatelessWidget {
-  const HourglassGlass({super.key, required this.freeFrac, this.size = 54});
-
-  final double freeFrac;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color sand = freeFrac < 0.10 ? AppColors.rose : (freeFrac < 0.20 ? AppColors.amber : AppColors.cyan);
-    return SizedBox(
-      width: size * 0.72,
-      height: size,
-      child: CustomPaint(painter: _GlassPainter(freeFrac, sand)),
-    );
-  }
-}
-
-class _GlassPainter extends CustomPainter {
-  _GlassPainter(this.frac, this.sand);
-
-  final double frac;
-  final Color sand;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-    final double mid = h / 2;
-    final Path top = Path()
-      ..moveTo(3, 3)
-      ..lineTo(w - 3, 3)
-      ..lineTo(w / 2 + 2, mid)
-      ..lineTo(w / 2 - 2, mid)
-      ..close();
-    final Path bottom = Path()
-      ..moveTo(w / 2 - 2, mid)
-      ..lineTo(w / 2 + 2, mid)
-      ..lineTo(w - 3, h - 3)
-      ..lineTo(3, h - 3)
-      ..close();
-    final Paint fill = Paint()..color = sand.withAlpha(220);
-    // 上面的沙：從下面（漏口）往上堆，高度＝剩下的比例。
-    final double topH = (mid - 3) * frac;
-    canvas.save();
-    canvas.clipPath(top);
-    canvas.drawRect(Rect.fromLTWH(0, mid - topH, w, topH), fill);
-    canvas.restore();
-    // 下面的沙：用掉的比例，從底部往上堆。
-    final double botH = (mid - 3) * (1 - frac);
-    canvas.save();
-    canvas.clipPath(bottom);
-    canvas.drawRect(Rect.fromLTWH(0, h - 3 - botH, w, botH), fill);
-    canvas.restore();
-    // 漏下來的一條細線
-    if (frac > 0.02 && frac < 0.98) {
-      canvas.drawLine(Offset(w / 2, mid), Offset(w / 2, h - 3 - botH), Paint()..color = sand..strokeWidth = 1.4);
-    }
-    final Paint line = Paint()
-      ..color = AppColors.textMid
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(top, line);
-    canvas.drawPath(bottom, line);
-    canvas.drawLine(const Offset(0, 1.5), Offset(w, 1.5), line);
-    canvas.drawLine(Offset(0, h - 1.5), Offset(w, h - 1.5), line);
-  }
-
-  @override
-  bool shouldRepaint(covariant _GlassPainter old) => old.frac != frac || old.sand != sand;
 }

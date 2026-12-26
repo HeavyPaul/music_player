@@ -58,7 +58,7 @@ class AcctStats extends ChangeNotifier {
     _on = true;
     notifyListeners();
     await _save();
-    ActivityLog.instance.add(ActKind.job, trNow('acct_in'), go: 'acct');
+    ActivityLog.instance.add(ActKind.job, trNow('acct_in'), go: 'acct', steps: const <String>['in']);
   }
 
   Future<void> onSignOut() async {
@@ -68,7 +68,7 @@ class AcctStats extends ChangeNotifier {
     logoutAt = now;
     notifyListeners();
     await _save();
-    ActivityLog.instance.add(ActKind.job, trNow('acct_out'), go: 'acct');
+    ActivityLog.instance.add(ActKind.job, trNow('acct_out'), go: 'acct', steps: const <String>['out']);
   }
 }
 

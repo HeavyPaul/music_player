@@ -440,8 +440,53 @@ class ActivityLog extends ChangeNotifier {
     } catch (_) {
       // 讀不到就當作是空的。
     }
+    _tidy();
     _loaded = true;
     notifyListeners();
+  }
+
+  /// 兩則通知的鑰匙一樣就算「同一件事」。null＝永遠不合併。
+  String? _mergeKey(ActEvent e) {
+    if (e.kind == ActKind.added) {
+      if (e.videoIds.isNotEmpty) return 'v|${e.videoIds.join(',')}';
+      if (e.rec != null) return 'r|${e.rec}';
+      if (e.photo != null) return 'p|${e.photo}';
+      return null;
+    }
+    if (e.kind != ActKind.job || e.go == 'alarm' || e.go == 'updates') return null;
+    if (e.go == 'chg') {
+      if (e.steps.length < 3 || e.steps[0] == 'item') return null; // 改名是各自不同的事，不合併
+      return 'c|${dayKeyOf(e.at)}|${e.steps[0]}|${e.steps.length > 5 ? e.steps[5] : ''}';
+    }
+    if (e.songIds.isNotEmpty || e.videoIds.isNotEmpty || e.rec != null) return null;
+    return 'j|${dayKeyOf(e.at)}|${e.go}|${e.text}|${e.names.join(',')}';
+  }
+
+  /// 把舊的那一則併進新的：次數相加；設定更改保留「最早改之前」的值，才能換得回去。
+  void _absorb(ActEvent keep, ActEvent old) {
+    keep.count += old.count;
+    if (keep.go == 'chg' && keep.steps.length >= 4 && old.steps.length >= 4) {
+      final List<String> st = List<String>.of(keep.steps);
+      st[1] = old.steps[1];
+      st[3] = old.steps[3];
+      keep.steps = st;
+    }
+  }
+
+  /// 開 App 時整理一次：以前已經洗版的重複通知也合起來。
+  void _tidy() {
+    final Map<String, ActEvent> seen = <String, ActEvent>{};
+    events.removeWhere((ActEvent e) {
+      final String? key = _mergeKey(e);
+      if (key == null) return false;
+      final ActEvent? newer = seen[key];
+      if (newer == null) {
+        seen[key] = e;
+        return false;
+      }
+      if (e.kind != ActKind.added) _absorb(newer, e);
+      return true;
+    });
   }
 
   void add(
@@ -458,38 +503,32 @@ class ActivityLog extends ChangeNotifier {
     String? pl,
     String? photo,
   }) {
-    // 同樣的訊息短時間內連續發生（例如連按幾次都失敗）：不再多記一則，改成在原來那一則後面寫「×3」。
-    if (kind == ActKind.job && go != 'chg' && go != 'alarm' && songIds.isEmpty && videoIds.isEmpty && rec == null && events.isNotEmpty) {
-      final ActEvent f = events.first;
-      final int nowMs = DateTime.now().millisecondsSinceEpoch;
-      if (f.kind == kind && f.text == text && f.go == go && nowMs - f.at < 10 * 60 * 1000) {
-        f.at = nowMs;
-        f.count += 1;
-        if (names.isNotEmpty) f.names = names;
-        notifyListeners();
-        unawaited(_saveEvents());
-        return;
-      }
-    }
-    events.insert(
-      0,
-      ActEvent(
-        DateTime.now().millisecondsSinceEpoch,
-        kind,
-        text,
-        songIds: songIds,
-        fresh: kind == ActKind.added,
-        ref: ref,
-        rec: rec,
-        videoIds: videoIds,
-        steps: steps,
-        remind: remind,
-        go: go,
-        names: names,
-        pl: pl,
-        photo: photo,
-      ),
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final ActEvent made = ActEvent(
+      nowMs,
+      kind,
+      text,
+      songIds: songIds,
+      fresh: kind == ActKind.added,
+      ref: ref,
+      rec: rec,
+      videoIds: videoIds,
+      steps: steps,
+      remind: remind,
+      go: go,
+      names: names,
+      pl: pl,
+      photo: photo,
     );
+    // 規則一：同一個新影片、聲音筆記、相片只通知一次。
+    // 規則二：同一天裡一樣的系統訊息、同一種設定更改，只留最新一則，圖示上顯示次數。
+    final String? key = _mergeKey(made);
+    final int at = key == null ? -1 : events.indexWhere((ActEvent f) => _mergeKey(f) == key);
+    if (at >= 0) {
+      if (kind == ActKind.added) return;
+      _absorb(made, events.removeAt(at));
+    }
+    events.insert(0, made);
     if (events.length > _maxEvents) events.removeRange(_maxEvents, events.length);
     if (_ageEvents()) unawaited(_saveTrash());
     notifyListeners();
@@ -977,7 +1016,16 @@ class ActivityLog extends ChangeNotifier {
   Future<List<int>> noteVideos(List<int> ids) => _noteIds('act_vids', ids, keepOld: true);
 
   /// [keepOld]＝以前看過的編號一直記著（影片被移到最近刪除又復原回來，不能當成新影片）。
-  Future<List<int>> _noteIds(String key, List<int> ids, {bool keepOld = false}) async {
+  Future<List<int>> _noteIds(String key, List<int> ids, {bool keepOld = false}) {
+    // 一次只做一個：兩次同時比對會把同一個新檔案通知兩次。
+    final Future<List<int>> next = _noteLock.then((_) => _noteIdsNow(key, ids, keepOld: keepOld));
+    _noteLock = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  Future<void> _noteLock = Future<void>.value();
+
+  Future<List<int>> _noteIdsNow(String key, List<int> ids, {bool keepOld = false}) async {
     if (!_loaded) return <int>[];
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();

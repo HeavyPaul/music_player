@@ -154,6 +154,16 @@ class _Photo {
   final int size;
 }
 
+/// 這張相片還在不在手機裡。
+Future<bool> photoExists(int id) async {
+  try {
+    final List<dynamic>? raw = await const MethodChannel('soundlight/media').invokeMethod<List<dynamic>>('listPhotos');
+    return (raw ?? <dynamic>[]).any((dynamic e) => e is Map && (e['id'] as num?)?.toInt() == id);
+  } catch (_) {
+    return false;
+  }
+}
+
 /// 照片：App 自己拍的照片（Pictures/Soundlight），點一下用手機的相簿打開。
 class PhotosSection extends StatefulWidget {
   const PhotosSection({super.key});

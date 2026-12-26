@@ -13,7 +13,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
-import 'util.dart' show prettyName;
+import 'util.dart' show cleanText, prettyName;
 import 'act_detail_ui.dart' show reminderSnapshot, showAlarmJobDetail;
 import 'chg_detail_ui.dart' show kChgGo, showChangeDetail;
 import 'trash_files.dart';
@@ -25,7 +25,7 @@ import 'bg_job.dart';
 import 'controller.dart';
 import 'list_pages.dart' show SongListPage;
 import 'native_tools.dart' show RecordingFile, clockText, nativeTools;
-import 'media_ui.dart' show PhotosPage, openPhotoViewer;
+import 'media_ui.dart' show PhotosPage, openPhotoViewer, photoExists;
 import 'holidays.dart';
 import 'storage_info.dart';
 import 'online.dart';
@@ -277,6 +277,7 @@ class _ActivityPageState extends State<ActivityPage> {
     ActivityLog.instance.addListener(_seenWhileOpen);
     ActivityLog.instance.purgeTrash();
     unawaited(notes.load());
+    unawaited(holidays.load().then((_) => holidays.refresh()));
   }
 
   /// 這一頁開著的時候新來的通知，眼前就看到了，算已讀（鈴鐺的紅點不會在離開後又亮起來）。
@@ -809,8 +810,17 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 節慶日：通知頁最上面一張祝福卡，加一個會「啵」一聲跳出來的勳章。
   Widget _greeting(BuildContext context) {
-    final Greeting? g = todaysGreeting(DateTime.now(), holidays.country);
-    if (g == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: holidays,
+      builder: (BuildContext c, Widget? w) {
+        final Greeting? g = todaysGreeting(holidays.namesOn(DateTime.now()), holidays.country);
+        if (g == null) return const SizedBox.shrink();
+        return _greetingCard(c, g);
+      },
+    );
+  }
+
+  Widget _greetingCard(BuildContext context, Greeting g) {
     return Padding(
       padding: const EdgeInsets.only(top: 6, bottom: 10),
       child: Container(
@@ -848,7 +858,9 @@ class _ActivityPageState extends State<ActivityPage> {
             const SizedBox(width: 14),
             Expanded(
               child: Text(
-                context.tr(g.key),
+                g.key.isEmpty ? g.name : context.tr(g.key),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: AppColors.textHi, fontSize: 21, fontWeight: FontWeight.w800, height: 1.2),
               ),
             ),
@@ -991,6 +1003,11 @@ class _ActivityPageState extends State<ActivityPage> {
           if (mark == 'off') return (icon: Icons.alarm_off_rounded, color: AppColors.pink);
           return (icon: Icons.hourglass_disabled_rounded, color: AppColors.amber);
         }
+        if (e.go == 'acct') {
+          return (icon: mark == 'out' ? Icons.logout_rounded : Icons.login_rounded, color: AppColors.cyan);
+        }
+        if (e.go == 'updates') return (icon: Icons.system_update_alt_rounded, color: AppColors.cyan);
+        if (e.go == kChgGo) return (icon: Icons.tune_rounded, color: AppColors.violetSoft);
         return (icon: _icon(e.kind), color: AppColors.pink);
       case ActKind.sleep:
         return (icon: Icons.bedtime_rounded, color: AppColors.violetSoft);
@@ -1051,7 +1068,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool newFile = tappable && (e.rec != null || e.videoIds.isNotEmpty || e.photo != null);
     final bool dot = tappable && _isNewSince(e.at) && !_dotGone.contains(e.at);
     // 新歌那一列的名字，改名之後跟著換
-    String title = e.count > 1 ? '${e.text} ×${e.count}' : e.text;
+    String title = cleanText(e.text);
     if (e.kind == ActKind.added && e.songIds.length == 1) {
       final int c = title.indexOf(': ');
       if (c > 0) {
@@ -1071,6 +1088,7 @@ class _ActivityPageState extends State<ActivityPage> {
       sub: (e.kind == ActKind.job && e.go == 'alarm' && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
           (clockOnly ? fmtDayClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
+      badge: e.count,
       lines: (newFile || ring || watch || countdown || sleepInfo || listInfo || jobInfo || chgInfo || failInfo || trashInfo) ? 1 : 2,
       trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || chgInfo || failInfo || trashInfo)
           ? Row(
@@ -1130,7 +1148,7 @@ class _ActivityPageState extends State<ActivityPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             const SheetHandle(),
-            SheetTitle(e.text),
+            SheetTitle(cleanText(e.text)),
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
               child: Text(fmtStamp(e.at), style: const TextStyle(color: AppColors.textLow, fontSize: 13)),
@@ -1183,7 +1201,7 @@ class _ActivityPageState extends State<ActivityPage> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             const SheetHandle(),
-            SheetTitle(e.text),
+            SheetTitle(cleanText(e.text)),
             Flexible(
               child: ListView(
                 shrinkWrap: true,
@@ -1252,21 +1270,33 @@ class _ActivityPageState extends State<ActivityPage> {
     final TrashedFile? t = fileTrash.find(kind, id: id, name: recName);
     final String msg = context.tr('gone_msg', <String, String>{'n': name});
     if (t == null) {
-      bool back = false;
+      // 不在「最近刪除」：可能已經復原回來了。先重新讀一次清單，找得到就直接打開。
       if (kind == 'video') {
-        back = videos.items.any((VideoItem v) => v.id == id);
+        await videos.load(silent: true);
+        for (final VideoItem v in videos.items) {
+          if (v.id == id || v.title == name || prettyName(v.title) == name) {
+            if (mounted) _playVideo(v);
+            return;
+          }
+        }
       } else if (kind == 'rec' && recName.isNotEmpty) {
         for (final RecordingFile x in await nativeTools.recList()) {
-          if (_baseName(x.path) == recName || _baseName(x.path) == _baseName(recName)) back = true;
+          if (_baseName(x.path) == recName || _baseName(x.path) == _baseName(recName)) {
+            unawaited(_playRecording(x.path));
+            return;
+          }
         }
+      } else if (kind == 'photo' && await photoExists(id)) {
+        if (mounted) openPhotoViewer(context, id, title: name);
+        return;
       }
       if (!mounted) return;
       await showDialog<void>(
         context: context,
         builder: (BuildContext dc) => AlertDialog(
           backgroundColor: AppColors.surface,
-          title: Text(dc.tr(back ? 'gone_back_t' : 'gone_title'), style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w800)),
-          content: Text(back ? dc.tr('gone_back_msg', <String, String>{'n': name}) : msg, style: const TextStyle(color: AppColors.textMid, height: 1.4)),
+          title: Text(dc.tr('gone_title'), style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w800)),
+          content: Text(msg, style: const TextStyle(color: AppColors.textMid, height: 1.4)),
           actions: <Widget>[TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(dc.tr('gone_ok')))],
         ),
       );
@@ -1485,7 +1515,10 @@ class _ActivityPageState extends State<ActivityPage> {
   Future<List<VideoItem>> _videosOf(ActEvent e) async {
     if (!videos.loaded) await videos.load(silent: true);
     final Set<int> want = e.videoIds.toSet();
-    return <VideoItem>[for (final VideoItem v in videos.items) if (want.contains(v.id)) v];
+    List<VideoItem> pick() => <VideoItem>[for (final VideoItem v in videos.items) if (want.contains(v.id)) v];
+    // 找不到就重新讀一次（剛復原、剛做好的影片，清單可能還沒更新）。
+    if (pick().isEmpty) await videos.load(silent: true);
+    return pick();
   }
 
   /// 影片清單（單獨一頁，有返回鍵）。
@@ -1937,13 +1970,12 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 「歷史記錄」和「已刪除」上面的三個小標籤：全部、新音樂、Podcast 與電台。[fresh] > 0 時在「新音樂」後面標出還沒改名字的有幾首。
   Widget _filterBar(int current, ValueChanged<int> onPick, {int fresh = 0, int? unread}) {
-    Widget chip(String label, int v) {
+    Widget chip(String label, int v, {int n = 0}) {
       final bool on = current == v;
-      return Flexible(
-        child: Padding(
+      return Padding(
         padding: const EdgeInsets.only(right: 8),
         child: ChoiceChip(
-          label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+          label: Text(n > 0 ? '$label · $n' : label, maxLines: 1),
           selected: on,
           showCheckmark: false,
           visualDensity: VisualDensity.compact,
@@ -1955,30 +1987,25 @@ class _ActivityPageState extends State<ActivityPage> {
             fontWeight: FontWeight.w700,
             fontSize: 13,
           ),
-          side: const BorderSide(color: AppColors.line),
-        ),
+          side: BorderSide(color: on ? AppColors.violet : AppColors.line),
         ),
       );
     }
 
-    final String newLabel = fresh > 0 ? '${context.tr('act_f_new')} · $fresh' : context.tr('act_f_new');
-    Widget line(List<Widget> kids) => Row(children: kids);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
-      child: Column(
+    // 一排可以往右滑的小格子（跟下面的日期格子一樣），字不會被擠小。
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
         children: <Widget>[
-          line(<Widget>[
-            chip(context.tr('act_f_all'), HistoryFilter.all),
-            chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
-            chip(context.tr('act_f_songs'), HistoryFilter.songs),
-            chip(context.tr('act_f_lists'), HistoryFilter.lists),
-          ]),
-          line(<Widget>[
-            chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
-            chip(newLabel, HistoryFilter.newMusic),
-            if (unread != null)
-              chip(unread > 0 ? '${context.tr('act_f_unread')} · $unread' : context.tr('act_f_unread'), HistoryFilter.unread),
-          ]),
+          chip(context.tr('act_f_all'), HistoryFilter.all),
+          if (unread != null) chip(context.tr('act_f_unread'), HistoryFilter.unread, n: unread),
+          chip(context.tr('act_f_new'), HistoryFilter.newMusic, n: fresh),
+          chip(context.tr('act_f_songs'), HistoryFilter.songs),
+          chip(context.tr('act_f_online'), HistoryFilter.podcastRadio),
+          chip(context.tr('act_f_alarms'), HistoryFilter.alarmLog),
+          chip(context.tr('act_f_lists'), HistoryFilter.lists),
         ],
       ),
     );
@@ -2321,7 +2348,7 @@ class _ActivityPageState extends State<ActivityPage> {
           selectedColor: AppColors.violet,
           backgroundColor: AppColors.glass,
           labelStyle: TextStyle(color: on ? Colors.white : AppColors.textMid, fontWeight: FontWeight.w700, fontSize: 13),
-          side: const BorderSide(color: AppColors.line),
+          side: BorderSide(color: on ? AppColors.violet : AppColors.line),
         ),
       );
     }
@@ -2345,66 +2372,98 @@ class _ActivityPageState extends State<ActivityPage> {
     return m >= 60 ? '${m ~/ 60}h ${m % 60}m' : '${m}m';
   }
 
-  /// 「系統」上面的資訊欄：什麼時候登入、登出、總共登入多久，還有總共聽了幾首、聽了多久。
+  /// 「系統」上面的資訊欄：四個小格子（登入多久、聽了幾首、聽了多久、手機剩多少空間），下面一行小字寫登入、登出時間。
   Widget _statBar(BuildContext context) {
-    final List<String> lines = <String>[];
-    if (acctStats.loginAt > 0) lines.add(context.tr('stat_in', <String, String>{'t': fmtStamp(acctStats.loginAt)}));
-    if (acctStats.logoutAt > 0) lines.add(context.tr('stat_out', <String, String>{'t': fmtStamp(acctStats.logoutAt)}));
-    if (acctStats.hasData) lines.add(context.tr('stat_total', <String, String>{'d': _hm(acctStats.totalLoginMs)}));
     int songs = 0;
     int ms = 0;
     for (final PlayRecord p in ActivityLog.instance.plays) {
       if (p.media == 0) songs++;
       ms += p.listenedMs;
     }
-    lines.add(context.tr('stat_songs', <String, String>{'n': '$songs'}));
-    lines.add(context.tr('stat_time', <String, String>{'d': _hm(ms)}));
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: BoxDecoration(
-        color: AppColors.glass,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    Widget tile(IconData icon, Color color, String value, String label) {
+      return Expanded(
+        child: Container(
+          margin: const EdgeInsets.all(4),
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+          decoration: BoxDecoration(
+            color: AppColors.glass,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Row(
             children: <Widget>[
-              const Icon(Icons.insights_rounded, color: AppColors.violetSoft, size: 20),
-              const SizedBox(width: 12),
+              Icon(icon, color: color, size: 22),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  lines.join('\n'),
-                  style: const TextStyle(color: AppColors.textMid, fontSize: 13.5, height: 1.45),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: const TextStyle(color: AppColors.textHi, fontSize: 17, fontWeight: FontWeight.w800, height: 1.15),
+                      ),
+                    ),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppColors.textLow, fontSize: 12, height: 1.25),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          FutureBuilder<StorageInfo?>(
-            future: _storage ??= readStorage(),
-            builder: (BuildContext c, AsyncSnapshot<StorageInfo?> snap) {
-              final StorageInfo? s = snap.data;
-              if (s == null) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  children: <Widget>[
-                    HourglassGlass(freeFrac: s.freeFrac, size: 52),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        c.tr('stat_space', <String, String>{'f': fmtSpace(s.free), 't': fmtSpace(s.total)}),
-                        style: TextStyle(color: s.low ? AppColors.amber : AppColors.textMid, fontSize: 13.5, height: 1.45),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
+        ),
+      );
+    }
+
+    final List<String> small = <String>[];
+    if (acctStats.loginAt > 0) small.add(context.tr('stat_in', <String, String>{'t': fmtDayClock(acctStats.loginAt)}));
+    if (acctStats.logoutAt > 0) small.add(context.tr('stat_out', <String, String>{'t': fmtDayClock(acctStats.logoutAt)}));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              tile(Icons.music_note_rounded, AppColors.violetSoft, '$songs', context.tr('stat_l_songs')),
+              tile(Icons.headphones_rounded, AppColors.pink, _hm(ms), context.tr('stat_l_time')),
+            ],
           ),
+          Row(
+            children: <Widget>[
+              tile(Icons.person_outline_rounded, AppColors.cyan, acctStats.hasData ? _hm(acctStats.totalLoginMs) : '–',
+                  context.tr('stat_l_login')),
+              FutureBuilder<StorageInfo?>(
+                future: _storage ??= readStorage(),
+                builder: (BuildContext c, AsyncSnapshot<StorageInfo?> snap) {
+                  final StorageInfo? st = snap.data;
+                  return tile(
+                    Icons.sd_storage_rounded,
+                    st != null && st.low ? AppColors.amber : AppColors.textMid,
+                    st == null ? '–' : fmtSpace(st.free),
+                    c.tr('stat_l_space'),
+                  );
+                },
+              ),
+            ],
+          ),
+          if (small.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+              child: Text(
+                small.join('   ·   '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: AppColors.textLow, fontSize: 12),
+              ),
+            ),
         ],
       ),
     );
@@ -2418,7 +2477,7 @@ class _ActivityPageState extends State<ActivityPage> {
       final Widget songRow = _row(
         Icons.music_note_rounded,
         AppColors.violetSoft,
-        r.title,
+        cleanText(r.title),
         sub: r.artist.isEmpty ? when : '${r.artist} · $when',
         trailing: trailing,
       );

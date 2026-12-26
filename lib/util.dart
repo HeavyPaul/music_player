@@ -1,5 +1,7 @@
 // 小工具：時間文字的轉換。不依賴 Flutter，可以單獨測試。
 
+import 'i18n.dart' show trNow;
+
 /// 毫秒 → 「1:05」或「1:02:03」。
 String fmtMs(int ms) {
   final int total = ms < 0 ? 0 : ms ~/ 1000;
@@ -93,7 +95,9 @@ String prettyName(String raw, [int? atMs]) {
   // 「Recording 2026-12-25 14.54.47」：留「Recording」加上日期時間（不要秒）。
   final RegExpMatch? rc = RegExp(r'^(\D+?)\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2})[.:](\d{2})').firstMatch(name);
   if (rc != null) {
-    return '${rc.group(1)} · ${int.parse(rc.group(3)!)}/${int.parse(rc.group(4)!)} ${rc.group(5)}:${rc.group(6)}';
+    // 舊的檔名是「Recording 日期」：顯示成「聲音筆記」（檔案本身不改名）。
+    final String kind = rc.group(1) == 'Recording' ? trNow('voice_note') : rc.group(1)!;
+    return '$kind · ${int.parse(rc.group(3)!)}/${int.parse(rc.group(4)!)} ${rc.group(5)}:${rc.group(6)}';
   }
   // 「歌名 0 00-0 30 20261225_201701…」：把時間範圍和後面那串切掉。
   final RegExp tail = RegExp(r'\s+(\d+)[ .](\d{2})-(\d+)[ .](\d{2})\b.*$');
@@ -110,4 +114,19 @@ String prettyName(String raw, [int? atMs]) {
     return '${name.substring(0, dtm.start).trim()} · ${stamp(when ?? fallback)}';
   }
   return raw;
+}
+
+/// 通知、歷史記錄顯示用：把名字裡的一長串機器數字清掉（只改顯示，檔案不改名）。
+String cleanText(String s) {
+  String out = s.replaceAllMapped(
+    RegExp(r'\s+(\d+)[ .](\d{2})-(\d+)[ .](\d{2})(?!\d)'),
+    (Match m) => ' ${m[1]}.${m[2]}-${m[3]}.${m[4]}',
+  );
+  out = out.replaceAllMapped(
+    RegExp(r'Recording (\d{4})-(\d{2})-(\d{2}) (\d{2})[.:](\d{2})([.:]\d{2})?'),
+    (Match m) => '${trNow('voice_note')} · ${int.parse(m[2]!)}/${int.parse(m[3]!)} ${m[4]}:${m[5]}',
+  );
+  out = out.replaceAll(RegExp(r'(?<![:：,、，])\s+\d{8}_\d{4,6}(?=$|[\s,、，])'), '');
+  out = out.replaceAllMapped(RegExp(r'( \d+\.\d{2}-\d+\.\d{2})\1+'), (Match m) => m[1]!);
+  return out;
 }

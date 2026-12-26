@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'activity.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'video_library.dart';
 
 const int kFileTrashKeepMs = 30 * 24 * 60 * 60 * 1000;
 
@@ -160,6 +161,7 @@ class FileTrash extends ChangeNotifier {
       notifyListeners();
       await _saveMedia();
       if (t.kind == 'rec') await load();
+      if (t.kind == 'video') await videos.load(silent: true);
     }
     return ok;
   }

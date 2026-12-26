@@ -10,6 +10,38 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.14', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Changed: repeated notices are merged into one.',
+      'Changed: cleaner names, filter buttons and info tiles.',
+      'Changed: Recordings are now called Voice notes.',
+      'Changed: holiday card shows only on detected national holidays.',
+      'Changed: restored videos open instead of saying not on this phone.',
+      'Removed: the hourglass.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 重複的通知合成一則',
+      '修改 - 名字、分類按鈕、資訊欄變整齊',
+      '修改 - 錄音改叫聲音筆記',
+      '修改 - 節日卡只在偵測到國定假日出現',
+      '修改 - 復原後的影片可以直接打開',
+      '移除 - 沙漏',
+    ],
+    'zh_CN': <String>[
+      '修改 - 重复的通知合成一则',
+      '修改 - 名字、分类按钮、信息栏变整齐',
+      '修改 - 录音改叫声音笔记',
+      '修改 - 节日卡只在侦测到国定假日出现',
+      '修改 - 复原后的视频可以直接打开',
+      '移除 - 沙漏',
+    ],
+  }, <String>[
+    'ActivityLog：_mergeKey/_absorb/_tidy，同天同訊息與同類設定更改合併；added 依影片/錄音/相片去重；_noteIds 加鎖。',
+    'cleanText 只改顯示；舊 Recording 檔名顯示成聲音筆記。',
+    '_showGone 找不到先重讀清單；fileTrash.restore 影片後 videos.load。',
+    'greeting 改用 holidays.namesOn；分類晶片改橫向捲動；資訊欄 2×2。',
+    '沒在手機測過。',
+  ]),
   UpdateNote('2.9.13', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'Changed: the same notice that repeats is now one line with ×3.',
