@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -28,6 +29,7 @@ import 'start_guard.dart';
 import 'wave_art.dart';
 import 'settings.dart';
 import 'util.dart' show prettyName;
+import 'widget_sync.dart' show nextAlarmLabel;
 
 enum SongSort { title, artist, added }
 
@@ -1753,12 +1755,28 @@ class AppController extends ChangeNotifier {
   AudioSource _buildSource(QEntry e) {
     final SongModel s = _known[e.songId]!;
     final bool clip = e.isClip;
+    final String? rawArtist = s.artist;
+    final bool noArtist = rawArtist == null || rawArtist.isEmpty || rawArtist == '<unknown>';
+    String shownArtist = artistOf(s);
+    if (noArtist) {
+      final String na = nextAlarmLabel();
+      shownArtist = na.isEmpty ? 'SoundLife' : 'SoundLife · $na';
+    }
+    Uri? art = WaveArt.forSong(s.id);
+    final String? myCover = _covers[s.id];
+    if (myCover != null && myCover.isNotEmpty) {
+      try {
+        if (File(myCover).existsSync()) art = Uri.file(myCover);
+      } catch (_) {
+        // 讀不到自己選的封面就用預設的圖。
+      }
+    }
     final MediaItem tag = MediaItem(
       id: s.id.toString(),
       title: (clip && e.label.isNotEmpty) ? e.label : s.title,
-      artist: artistOf(s),
+      artist: shownArtist,
       album: clip ? s.title : s.album,
-      artUri: WaveArt.forSong(s.id),
+      artUri: art,
       extras: <String, dynamic>{'uid': e.uid},
     );
     final UriAudioSource base = AudioSource.uri(Uri.parse(s.uri!), tag: tag);

@@ -10,6 +10,23 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.5', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Changed: notification card shows the song cover and next alarm.',
+      'Changed: new small icon in the status bar.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 通知欄播放卡顯示歌曲封面和下個鬧鐘',
+      '修改 - 通知欄換新的小圖示',
+    ],
+    'zh_CN': <String>[
+      '修改 - 通知栏播放卡显示歌曲封面和下个闹钟',
+      '修改 - 通知栏换新的小图标',
+    ],
+  }, <String>[
+    '播放通知卡：封面優先用使用者選的封面（檔案在才用），否則用 WaveArt；沒有歌手時，歌手那行改成「SoundLife · 下個鬧鐘 07:30」（nextAlarmLabel，換歌時才更新）。',
+    '通知小圖示改 sl_notif_icon（白色音符向量，androidNotificationIcon）。按鈕仍是播放套件固定的三顆，不能多放。沒在實機測。',
+  ]),
   UpdateNote('2.9.4', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'New: widget shows your next alarm.',

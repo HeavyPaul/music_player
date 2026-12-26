@@ -37,6 +37,7 @@ Future<void> main() async {
       androidNotificationChannelName: 'Music playback',
       androidNotificationOngoing: true,
       notificationColor: const Color(0xFF8B5CF6),
+      androidNotificationIcon: 'drawable/sl_notif_icon',
       artDownscaleWidth: 512,
       artDownscaleHeight: 512,
     );

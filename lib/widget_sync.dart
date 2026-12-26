@@ -9,6 +9,18 @@ import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 
+/// 「下個鬧鐘 07:30」這行字；沒有開著的鬧鐘就回空字串。
+String nextAlarmLabel() {
+  final DateTime? t = alarms.nextAlarmAt();
+  if (t == null) return '';
+  final DateTime now = DateTime.now();
+  final int daysAhead = DateTime(t.year, t.month, t.day).difference(DateTime(now.year, now.month, now.day)).inDays;
+  final String clock = clockText(t.millisecondsSinceEpoch);
+  if (daysAhead <= 0) return trNow('widget_next_alarm', <String, String>{'t': clock});
+  if (daysAhead == 1) return trNow('widget_next_alarm_tmr', <String, String>{'t': clock});
+  return trNow('widget_next_alarm_d', <String, String>{'d': '${t.month}/${t.day}', 't': clock});
+}
+
 class WidgetSync {
   Timer? _timer;
   String _last = '';
@@ -42,16 +54,6 @@ class WidgetSync {
     _soon();
   }
 
-  /// 「下個鬧鐘」那行字：今天就只寫時間，明天寫「明天」，更晚就寫星期。
-  String _nextText(DateTime t) {
-    final DateTime now = DateTime.now();
-    final int daysAhead = DateTime(t.year, t.month, t.day).difference(DateTime(now.year, now.month, now.day)).inDays;
-    final String clock = clockText(t.millisecondsSinceEpoch);
-    if (daysAhead <= 0) return trNow('widget_next_alarm', <String, String>{'t': clock});
-    if (daysAhead == 1) return trNow('widget_next_alarm_tmr', <String, String>{'t': clock});
-    return trNow('widget_next_alarm_d', <String, String>{'d': '${t.month}/${t.day}', 't': clock});
-  }
-
   void _soon() {
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 500), _push);
@@ -69,7 +71,7 @@ class WidgetSync {
     final int songId = song == null ? 0 : song.id;
     final String cover = song == null ? '' : (app.coverPathOf(song.id) ?? '');
     final DateTime? na = alarms.nextAlarmAt();
-    final String nextAlarm = na == null ? '' : _nextText(na);
+    final String nextAlarm = na == null ? '' : nextAlarmLabel();
     final String key = '$title|$artist|$playing|$shuffle|$repeat|$fav|$songId|$cover|$nextAlarm|${AppStrings.currentCode}';
     if (key == _last) return;
     _last = key;
