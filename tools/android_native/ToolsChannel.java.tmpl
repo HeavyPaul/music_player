@@ -27,7 +27,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Environment;
 import android.os.PowerManager;
+import android.os.StatFs;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
@@ -290,6 +292,10 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     AlarmReceiver.alog(appContext, "APP: " + lm);
                 }
                 result.success(Boolean.TRUE);
+            } else if ("missedTake".equals(method)) {
+                result.success(missedTake());
+            } else if ("storageInfo".equals(method)) {
+                result.success(storageInfo());
             } else if ("alarmLogClear".equals(method)) {
                 if (appContext != null) {
                     alarmPrefs().edit().remove(AlarmReceiver.KEY_LOG).apply();
@@ -1312,6 +1318,47 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** The id of an alarm that rang and was not handled yet, or -1. It stays until alarmClear. */
+    /** Alarms that could not ring (phone off...) and were remembered by the receiver: returns their planned times once. */
+    private List<Object> missedTake() {
+        List<Object> out = new ArrayList<Object>();
+        if (appContext == null) {
+            return out;
+        }
+        try {
+            SharedPreferences sp = alarmPrefs();
+            String q = sp.getString("missed_q", "");
+            if (q.length() > 0) {
+                sp.edit().remove("missed_q").apply();
+                for (String part : q.split(",")) {
+                    if (part.length() > 0) {
+                        try {
+                            out.add(Long.valueOf(Long.parseLong(part)));
+                        } catch (Throwable ignore) {
+                            // skip a broken piece
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "missedTake failed", t);
+        }
+        return out;
+    }
+
+    /** Free and total space of the phone's storage, in bytes: [free, total]. */
+    private List<Object> storageInfo() {
+        List<Object> out = new ArrayList<Object>();
+        try {
+            StatFs fs = new StatFs(Environment.getDataDirectory().getPath());
+            long block = fs.getBlockSizeLong();
+            out.add(Long.valueOf(fs.getAvailableBlocksLong() * block));
+            out.add(Long.valueOf(fs.getBlockCountLong() * block));
+        } catch (Throwable t) {
+            Log.w(TAG, "storageInfo failed", t);
+        }
+        return out;
+    }
+
     private int alarmFired() {
         if (appContext == null) {
             return -1;

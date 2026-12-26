@@ -16,6 +16,7 @@ import 'controller.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'ring_log.dart';
+import 'storage_info.dart';
 import 'timer_tools.dart';
 
 /// 內建的早晨音樂（自己合成的原創音樂，檔案在 tools/alarm_tunes）。
@@ -498,7 +499,22 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
   // 響了
   // ---------------------------------------------------------------
 
+  /// 沒響成的鬧鐘（手機關機、重開機…）：在「通知」記一則（原生端本來就會發系統通知，這裡讓 App 裡也看得到）。
+  Future<void> _noteMissed() async {
+    for (final int ms in await nativeTools.missedTake()) {
+      final DateTime d = DateTime.fromMillisecondsSinceEpoch(ms);
+      String two(int v) => v.toString().padLeft(2, '0');
+      ActivityLog.instance.add(
+        ActKind.job,
+        trNow('act_missed', <String, String>{'t': '${two(d.hour)}:${two(d.minute)}'}),
+        go: 'missed',
+      );
+    }
+    unawaited(checkLowSpace());
+  }
+
   Future<void> checkFired() async {
+    unawaited(_noteMissed());
     if (_ringing) return;
     final int id = await nativeTools.alarmFired();
     if (await _absorbOnceOff(id)) await save();

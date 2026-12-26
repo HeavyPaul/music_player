@@ -1007,6 +1007,19 @@ public final class AlarmReceiver extends BroadcastReceiver {
     /** "Missed alarm 7:00": nobody turned the alarm off, or it could not ring any more (phone off, restart). */
     static void showMissed(Context ctx, SharedPreferences sp, long whenMs) {
         try {
+            // also remember it for the app's own list ("Recent"), the app takes it the next time it opens
+            String q = sp.getString("missed_q", "");
+            String tag = whenMs + ",";
+            if (!(("," + q).contains("," + tag))) {
+                if (q.length() > 400) {
+                    q = "";
+                }
+                sp.edit().putString("missed_q", q + tag).apply();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "missed queue failed", t);
+        }
+        try {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) {
                 return;

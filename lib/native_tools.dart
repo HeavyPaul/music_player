@@ -652,6 +652,35 @@ class NativeTools {
   Future<bool> recPurge(String path) => _bool('recPurge', <String, Object?>{'path': path});
 
   /// 錄音垃圾桶裡有哪些（超過 30 天的原生端會順便清掉）。
+  /// 沒響成的鬧鐘（手機關機、重開機…）：原生端記下，這裡一次拿走。回傳它們原本該響的時間（毫秒）。
+  Future<List<int>> missedTake() async {
+    if (!kNativeEnabled) return <int>[];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('missedTake');
+      return <int>[
+        if (raw is List)
+          for (final Object? e in raw)
+            if (e is num) e.toInt(),
+      ];
+    } catch (_) {
+      return <int>[];
+    }
+  }
+
+  /// 手機儲存空間：[剩下, 全部]（位元組）。讀不到回傳空清單。
+  Future<List<int>> storageInfo() async {
+    if (!kNativeEnabled) return <int>[];
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('storageInfo');
+      if (raw is List && raw.length >= 2 && raw[0] is num && raw[1] is num) {
+        return <int>[(raw[0] as num).toInt(), (raw[1] as num).toInt()];
+      }
+    } catch (_) {
+      // 讀不到就不顯示。
+    }
+    return <int>[];
+  }
+
   Future<List<RecTrashEntry>> recTrashList() async {
     if (!kNativeEnabled) return <RecTrashEntry>[];
     try {

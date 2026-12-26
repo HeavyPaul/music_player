@@ -10,6 +10,29 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.12', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: failed actions now show a yellow warning and are listed under System.',
+      'New: a missed alarm leaves a notice in Notifications.',
+      'New: phone storage shown as an hourglass under System; a warning appears when space is almost full.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 失敗的通知改成黃色驚嘆號，放進「系統」',
+      '新增 - 錯過的鬧鐘會在「通知」留一則',
+      '新增 - 「系統」有手機空間沙漏，空間快滿會提醒',
+    ],
+    'zh_CN': <String>[
+      '新增 - 失败的通知改成黄色感叹号，放进“系统”',
+      '新增 - 错过的闹钟会在“通知”留一则',
+      '新增 - “系统”有手机空间沙漏，空间快满会提醒',
+    ],
+  }, <String>[
+    'ActEvent.isFail（go==fail，或有原因文字且 go 為空／videos）：eventIn 放全部＋系統，圖示 warning_amber；noteFail 一律 go=fail。',
+    '錯過的鬧鐘：AlarmReceiver.showMissed 另外把時間記進 missed_q，ToolsChannel.missedTake 一次拿走清空；alarm.checkFired 呼叫 _noteMissed，記 go==missed（shared，進「通知」）。',
+    '手機空間：ToolsChannel.storageInfo（StatFs）→ storage_info.dart；HourglassGlass 畫在系統資訊欄；快滿一天一次記 go==space（shared）。',
+    'javatest 加 Environment、StatFs 替身。',
+    '沒在手機測過。',
+  ]),
   UpdateNote('2.9.11', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'New: every notice and history row now shows the date and the time.',

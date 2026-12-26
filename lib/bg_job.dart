@@ -45,7 +45,7 @@ void noteFail(String message, {String? why}) {
       DateTime.now().millisecondsSinceEpoch - log.events.first.at < 5000) {
     return; // 幾秒內一模一樣的不重複記
   }
-  log.add(ActKind.job, message, names: why == null ? const <String>[] : <String>[why]);
+  log.add(ActKind.job, message, go: 'fail', names: why == null ? const <String>[] : <String>[why]);
 }
 
 /// 只跳一則提示，不記進「活動」的通知（例如「這首歌一開始就播完」這種不是背景工作的訊息）。

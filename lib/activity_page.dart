@@ -27,6 +27,7 @@ import 'list_pages.dart' show SongListPage;
 import 'native_tools.dart' show RecordingFile, clockText, nativeTools;
 import 'media_ui.dart' show PhotosPage, openPhotoViewer;
 import 'holidays.dart';
+import 'storage_info.dart';
 import 'online.dart';
 import 'player_page.dart' show openPlayer;
 import 'playback_fx.dart' show fx, sleepSongs;
@@ -180,6 +181,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 「歷史記錄」和「已刪除」各自選的標籤（見 [HistoryFilter]）。
   int _hFilter = HistoryFilter.all;
+  Future<StorageInfo?>? _storage;
   int? _hDay; // 歷史記錄選了哪一天（null＝全部）
 
   /// 歷史記錄：「隱藏相同頻道」開著時，同一個電台／節目只顯示最後一次。
@@ -980,6 +982,9 @@ class _ActivityPageState extends State<ActivityPage> {
         if (e.ref == null) return (icon: Icons.hourglass_bottom_rounded, color: AppColors.amber);
         return (icon: Icons.alarm_on_rounded, color: AppColors.pink);
       case ActKind.job:
+        if (e.isFail) return (icon: Icons.warning_amber_rounded, color: AppColors.amber);
+        if (e.go == 'missed') return (icon: Icons.alarm_off_rounded, color: AppColors.amber);
+        if (e.go == 'space') return (icon: Icons.sd_storage_rounded, color: AppColors.amber);
         if (e.go == 'alarm') {
           if (e.remind) return (icon: Icons.event_busy_rounded, color: AppColors.orange);
           if (mark == 'on') return (icon: Icons.alarm_on_rounded, color: AppColors.pink);
@@ -1038,7 +1043,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool chgInfo = tappable && e.kind == ActKind.job && e.go == kChgGo && e.steps.length >= 3;
     final bool trashInfo = tappable && e.kind == ActKind.deleted && e.go == 'trash' && e.steps.length >= 3;
     // 失敗的通知：列表只留標題，點進去才看原因。
-    final bool failInfo = tappable && e.kind == ActKind.job && e.go == null && e.names.isNotEmpty;
+    final bool failInfo = tappable && e.isFail && e.go != 'videos' && e.names.isNotEmpty;
     // 加進歌單／最愛：點開看加了哪些歌
     final bool listInfo = tappable &&
         (e.kind == ActKind.plist || e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.backup) &&
@@ -2362,16 +2367,43 @@ class _ActivityPageState extends State<ActivityPage> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.line),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Icon(Icons.insights_rounded, color: AppColors.violetSoft, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              lines.join('\n'),
-              style: const TextStyle(color: AppColors.textMid, fontSize: 13.5, height: 1.45),
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Icon(Icons.insights_rounded, color: AppColors.violetSoft, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  lines.join('\n'),
+                  style: const TextStyle(color: AppColors.textMid, fontSize: 13.5, height: 1.45),
+                ),
+              ),
+            ],
+          ),
+          FutureBuilder<StorageInfo?>(
+            future: _storage ??= readStorage(),
+            builder: (BuildContext c, AsyncSnapshot<StorageInfo?> snap) {
+              final StorageInfo? s = snap.data;
+              if (s == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  children: <Widget>[
+                    HourglassGlass(freeFrac: s.freeFrac, size: 52),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        c.tr('stat_space', <String, String>{'f': fmtSpace(s.free), 't': fmtSpace(s.total)}),
+                        style: TextStyle(color: s.low ? AppColors.amber : AppColors.textMid, fontSize: 13.5, height: 1.45),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),

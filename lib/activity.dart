@@ -94,7 +94,10 @@ class ActEvent {
       kind == ActKind.rang ||
       kind == ActKind.watch ||
       kind == ActKind.sleep ||
-      (kind == ActKind.job && go == 'alarm');
+      (kind == ActKind.job && (go == 'alarm' || go == 'missed' || go == 'space'));
+
+  /// 失敗的通知（沒做成、做不到）：放「系統」，用黃色驚嘆號。
+  bool get isFail => kind == ActKind.job && (go == 'fail' || (names.isNotEmpty && (go == null || go == 'videos')));
 
   /// 發生不到 24 小時。
   bool get isToday => DateTime.now().millisecondsSinceEpoch - at < 24 * 3600 * 1000;
@@ -307,6 +310,9 @@ class HistoryFilter {
     if (e.kind == ActKind.job && e.go == 'updates') return f == all || f == lists;
     if (e.kind == ActKind.job && e.go == 'alarm') return f == all || f == alarmLog;
     if (e.kind == ActKind.backup) return f == all || f == lists;
+    if (e.kind == ActKind.job && e.go == 'missed') return f == all || f == alarmLog;
+    if (e.kind == ActKind.job && e.go == 'space') return f == all || f == lists;
+    if (e.isFail) return f == all || f == lists;
     // 換設定、改名字（go=='chg'）和移到最近刪除，都放在「系統」。
     if (e.kind == ActKind.job && e.go == 'chg') return f == all || f == lists;
     if (e.kind == ActKind.added || e.kind == ActKind.job) return f == all || f == newMusic;
