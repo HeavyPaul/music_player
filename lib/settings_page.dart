@@ -253,6 +253,7 @@ class SettingsPage extends StatelessWidget {
                           subtitle: context.tr('settings_updates_sub'),
                           onTap: () => openUpdateNotes(context),
                         ),
+                        if (kShowTestPanel)
                         _tile(
                           icon: Icons.bug_report_outlined,
                           title: context.tr('playlog_title'),

@@ -10,6 +10,24 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.5', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'New: turn a recording into text.',
+      'Changed: Playback log is hidden in the Play Store version.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 錄音轉成文字',
+      '修改 - 上架版隱藏播放記錄',
+    ],
+    'zh_CN': <String>[
+      '新增 - 录音转成文字',
+      '修改 - 上架版隐藏播放记录',
+    ],
+  }, <String>[
+    '錄音 ⋮ > 轉成文字（rec_text.dart）：用手機內建 SpeechRecognizer（Android 13+，優先 on-device），原生 sttPrepare 解碼成 16kHz 單聲道 PCM 暫存檔，Dart 每 20 秒一段呼叫 sttChunk，最後接起來；結果存在 SharedPreferences（rec_texts，最多 60 筆），可複製、存檔、重做。',
+    'patch_android.py 加 RecognitionService 的 queries。播放記錄只在非上架版顯示（kShowTestPanel）。',
+    '還沒在手機上測過：不同手機的辨識器對 AUDIO_SOURCE 支援不一，可能會失敗。',
+  ]),
   UpdateNote('2.8.4', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'Changed: ready for the Google Play friends test version.',

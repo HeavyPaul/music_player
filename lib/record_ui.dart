@@ -12,6 +12,7 @@ import 'config.dart';
 import 'inline_rec.dart';
 import 'native_tools.dart';
 import 'rec_merge.dart';
+import 'rec_text.dart';
 import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
@@ -125,6 +126,15 @@ class _RecorderPageState extends State<RecorderPage> {
               ringtoneFlow(context, path: f.path, title: base);
             },
           ),
+          if (kNativeEnabled)
+            MenuRow(
+              icon: Icons.subtitles_outlined,
+              label: c.tr('stt_menu'),
+              onTap: () {
+                Navigator.of(c).pop();
+                unawaited(transcribeRecordingFlow(context, f, base));
+              },
+            ),
           MenuRow(
             icon: Icons.edit_outlined,
             label: c.tr('rename'),

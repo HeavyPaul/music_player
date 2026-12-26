@@ -57,6 +57,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('more', 'More', <String>[
       'radio|Radio and Podcasts = top of the Music tab. Tap News, Sports, Sleep, Christmas… or a language to find stations.',
       'video|Videos, photos and recordings = Videos tab.',
+      'stt|Recordings > ⋮ > Turn into text = writes what was said (needs Android 13+; accuracy depends on your phone).',
       'backup|Settings → Backup = save everything, restore on a new phone.',
       'vip|VIP = no limits plus extra tools. Account → Restore purchase if it is missing.',
     ]),
@@ -108,6 +109,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('more', '其他', <String>[
       'radio|電台和 Podcast = 「音樂」頁最上面。點新聞、體育、助眠、聖誕…或語言就能找電台。',
       'video|影片、照片、錄音 = 「影片」分頁。',
+      'stt|錄音 ⋮ > 轉成文字 = 把說的話變成文字（要 Android 13 以上，準不準看手機）。',
       'backup|設定 → 備份 = 全部存起來，換新手機時還原。',
       'vip|VIP = 沒有限制，還有更多工具。沒顯示時：帳號 → 還原購買。',
     ]),
@@ -159,6 +161,7 @@ const Map<String, List<GuideSection>> kGuide = <String, List<GuideSection>>{
     GuideSection('more', '其他', <String>[
       'radio|电台和播客 = “音乐”页最上面。点新闻、体育、助眠、圣诞…或语言就能找电台。',
       'video|视频、照片、录音 = “视频”分页。',
+      'stt|录音 ⋮ > 转成文字 = 把说的话变成文字（要 Android 13 以上，准不准看手机）。',
       'backup|设置 → 备份 = 全部保存起来，换新手机时恢复。',
       'vip|VIP = 没有限制，还有更多工具。没显示时：账号 → 恢复购买。',
     ]),

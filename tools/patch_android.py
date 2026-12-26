@@ -83,6 +83,13 @@ app_children = """
 
 if permissions:
     text = text.replace("<application", permissions + "    <application", 1)
+# Lets the app find the phone's speech recognizer (recording to text).
+if "android.speech.RecognitionService" not in text:
+    q = '<intent><action android:name="android.speech.RecognitionService"/></intent>'
+    if "</queries>" in text:
+        text = text.replace("</queries>", "    " + q + "\n    </queries>", 1)
+    else:
+        text = text.replace("<application", "<queries>\n        " + q + "\n    </queries>\n    <application", 1)
 if "com.ryanheise.audioservice.AudioService" not in text:
     text = re.sub(r"(<application[^>]*>)", lambda m: m.group(1) + app_children, text, count=1)
 

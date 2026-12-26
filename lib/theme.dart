@@ -9,7 +9,7 @@ const String kAppName = 'SoundLife';
 
 /// 完整名稱（桌面圖示下面、工作切換畫面顯示的名字）。
 const String kAppFullName = 'Music Player - SoundLife';
-const String kAppVersion = '2.8.4';
+const String kAppVersion = '2.8.5';
 
 class AppColors {
   AppColors._();

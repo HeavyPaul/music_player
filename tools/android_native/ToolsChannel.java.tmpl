@@ -54,6 +54,9 @@ import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.PluginRegistry;
 import android.provider.MediaStore;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.content.ContentValues;
 import android.database.Cursor;
 
@@ -394,6 +397,16 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 List<Object> rpaths = call.argument("paths");
                 String rtitle = call.argument("title");
                 mergeRecs(rpaths, rtitle, jobArgs(call), result);
+            } else if ("sttPrepare".equals(method)) {
+                sttPrepare((String) call.argument("path"), result);
+            } else if ("sttChunk".equals(method)) {
+                Number sst = call.argument("startMs");
+                Number sln = call.argument("lenMs");
+                sttChunk((String) call.argument("pcm"), sst == null ? 0L : sst.longValue(),
+                        sln == null ? 0L : sln.longValue(), (String) call.argument("lang"), result);
+            } else if ("sttDone".equals(method)) {
+                sttDone((String) call.argument("pcm"));
+                result.success(Boolean.TRUE);
             } else if ("mergeVideos".equals(method)) {
                 List<Object> vids = call.argument("videoIds");
                 String vmtitle = call.argument("title");
@@ -2809,6 +2822,420 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** Joins voice recordings (files in the recordings folder) into one new recording. Replies the new path, or false. */
+    // ---------------------------------------------------------------------------------------------
+    // Recording to text: the phone's own speech recognizer (Android 13+) reads the recording in short pieces.
+    // ---------------------------------------------------------------------------------------------
+
+    private static final int STT_RATE = 16000;
+
+    private File sttDir() throws IOException {
+        File dir = new File(appContext.getCacheDir(), "clips");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("no cache folder");
+        }
+        return dir;
+    }
+
+    /** Only our own temporary sound files may be read or deleted by the text helpers. */
+    private File sttFile(String pcmPath) {
+        if (appContext == null || pcmPath == null) {
+            return null;
+        }
+        try {
+            File f = new File(pcmPath);
+            File dir = sttDir();
+            if (f.getName().startsWith("stt_") && f.getParentFile() != null
+                    && f.getParentFile().getCanonicalPath().equals(dir.getCanonicalPath()) && f.isFile()) {
+                return f;
+            }
+        } catch (Throwable ignore) {
+            // not ours
+        }
+        return null;
+    }
+
+    private void sttDone(String pcmPath) {
+        File f = sttFile(pcmPath);
+        if (f != null) {
+            f.delete();
+        }
+    }
+
+    /** Turns a recording into plain 16 kHz mono sound in a temporary file. Replies {pcm, ms}, or null. */
+    private void sttPrepare(final String path, final MethodChannel.Result result) {
+        if (appContext == null || path == null || !insideRecDir(path) || !new File(path).isFile()) {
+            result.success(null);
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Map<String, Object> reply = null;
+                File out = null;
+                try {
+                    File dir = sttDir();
+                    File[] old = dir.listFiles();
+                    if (old != null) {
+                        for (File o : old) {
+                            if (o.getName().startsWith("stt_")
+                                    && System.currentTimeMillis() - o.lastModified() > 3600L * 1000L) {
+                                o.delete();
+                            }
+                        }
+                    }
+                    out = new File(dir, "stt_" + System.currentTimeMillis() + ".pcm");
+                    long bytes = decodeToPcm16k(path, out);
+                    if (bytes > 0) {
+                        Map<String, Object> m = new HashMap<String, Object>();
+                        m.put("pcm", out.getAbsolutePath());
+                        m.put("ms", Long.valueOf(bytes * 1000L / (STT_RATE * 2L)));
+                        reply = m;
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "sttPrepare failed", t);
+                }
+                if (reply == null && out != null) {
+                    out.delete();
+                }
+                final Map<String, Object> fin = reply;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            result.success(fin);
+                        } catch (Throwable t) {
+                            Log.w(TAG, "sttPrepare reply failed", t);
+                        }
+                    }
+                });
+            }
+        }, "stt-prepare").start();
+    }
+
+    /** Decodes any sound file to 16-bit mono 16 kHz and writes it to [out]. Returns the number of bytes. */
+    private long decodeToPcm16k(String path, File out) throws IOException {
+        MediaExtractor ex = new MediaExtractor();
+        MediaCodec dec = null;
+        FileOutputStream os = null;
+        long written = 0L;
+        try {
+            ex.setDataSource(path);
+            int track = -1;
+            MediaFormat inFmt = null;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat f = ex.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    track = i;
+                    inFmt = f;
+                    break;
+                }
+            }
+            if (track < 0 || inFmt == null) {
+                throw new IOException("no audio track");
+            }
+            ex.selectTrack(track);
+            int curRate = inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            int curCh = inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            dec = MediaCodec.createDecoderByType(inFmt.getString(MediaFormat.KEY_MIME));
+            dec.configure(inFmt, null, null, 0);
+            dec.start();
+            os = new FileOutputStream(out);
+            PcmConverter conv = null;
+            MediaCodec.BufferInfo di = new MediaCodec.BufferInfo();
+            boolean inDone = false;
+            boolean outDone = false;
+            final long deadline = System.currentTimeMillis() + 10L * 60L * 1000L;
+            long lastProgress = System.currentTimeMillis();
+            while (!outDone) {
+                final long now = System.currentTimeMillis();
+                if (now > deadline) {
+                    throw new IOException("decoding took too long");
+                }
+                if (now - lastProgress > 20000L) {
+                    throw new IOException("the decoder stopped answering");
+                }
+                if (!inDone) {
+                    int ii = dec.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        ByteBuffer ib = dec.getInputBuffer(ii);
+                        int n = ex.readSampleData(ib, 0);
+                        if (n < 0) {
+                            dec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inDone = true;
+                        } else {
+                            dec.queueInputBuffer(ii, 0, n, ex.getSampleTime(), 0);
+                            ex.advance();
+                        }
+                        lastProgress = now;
+                    }
+                }
+                int oi = dec.dequeueOutputBuffer(di, 5000);
+                if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat of = dec.getOutputFormat();
+                    if (of != null && of.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                            && of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        curRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        curCh = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        conv = null;
+                    }
+                    if (of != null && of.containsKey("pcm-encoding") && of.getInteger("pcm-encoding") != 2) {
+                        throw new IOException("unsupported sound encoding");
+                    }
+                } else if (oi >= 0) {
+                    lastProgress = now;
+                    ByteBuffer ob = dec.getOutputBuffer(oi);
+                    if (di.size > 0 && ob != null) {
+                        if (curRate <= 0 || curCh <= 0 || curCh > 2) {
+                            throw new IOException("unsupported audio format");
+                        }
+                        if (conv == null) {
+                            conv = new PcmConverter(curRate, curCh, STT_RATE, 1);
+                        }
+                        byte[] raw = new byte[di.size];
+                        ob.limit(di.offset + di.size);
+                        ob.position(di.offset);
+                        ob.get(raw);
+                        byte[] pcm = conv.convert(raw, raw.length);
+                        os.write(pcm, 0, pcm.length);
+                        written += pcm.length;
+                    }
+                    boolean eos = (di.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                    dec.releaseOutputBuffer(oi, false);
+                    if (eos) {
+                        outDone = true;
+                    }
+                }
+            }
+        } finally {
+            closeQuietly(os);
+            try {
+                if (dec != null) {
+                    dec.stop();
+                    dec.release();
+                }
+            } catch (Throwable ignore) {
+                // ignore
+            }
+            ex.release();
+        }
+        return written;
+    }
+
+    /**
+     * Reads one short piece of the prepared sound with the phone's speech recognizer.
+     * Replies the text ("" when nobody speaks), or "err:..." when it cannot be done.
+     */
+    private void sttChunk(final String pcmPath, final long startMs, final long lenMs, final String lang,
+            final MethodChannel.Result result) {
+        final File pcm = sttFile(pcmPath);
+        if (pcm == null) {
+            result.success("err:file");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            result.success("err:api");
+            return;
+        }
+        if (appContext.checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
+            result.success("err:perm");
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File chunk = null;
+                try {
+                    long off = (Math.max(0L, startMs) * STT_RATE / 1000L) * 2L;
+                    long len = (Math.max(0L, Math.min(lenMs, 60000L)) * STT_RATE / 1000L) * 2L;
+                    byte[] buf = new byte[(int) len];
+                    int got = 0;
+                    FileInputStream in = new FileInputStream(pcm);
+                    try {
+                        long skipped = 0;
+                        while (skipped < off) {
+                            long n = in.skip(off - skipped);
+                            if (n <= 0) {
+                                break;
+                            }
+                            skipped += n;
+                        }
+                        if (skipped == off) {
+                            while (got < buf.length) {
+                                int n = in.read(buf, got, buf.length - got);
+                                if (n < 0) {
+                                    break;
+                                }
+                                got += n;
+                            }
+                        }
+                    } finally {
+                        closeQuietly(in);
+                    }
+                    if (got < STT_RATE / 5) { // less than 0.2 s left
+                        postText(main, result, "");
+                        return;
+                    }
+                    chunk = new File(sttDir(), "stt_chunk_" + System.currentTimeMillis() + ".pcm");
+                    FileOutputStream fo = new FileOutputStream(chunk);
+                    try {
+                        fo.write(buf, 0, got);
+                    } finally {
+                        closeQuietly(fo);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "sttChunk slice failed", t);
+                    if (chunk != null) {
+                        chunk.delete();
+                    }
+                    postText(main, result, "err:file");
+                    return;
+                }
+                final File piece = chunk;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        recognizePiece(piece, lang, main, result);
+                    }
+                });
+            }
+        }, "stt-chunk").start();
+    }
+
+    private void postText(Handler main, final MethodChannel.Result result, final String text) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    result.success(text);
+                } catch (Throwable t) {
+                    Log.w(TAG, "stt reply failed", t);
+                }
+            }
+        });
+    }
+
+    /** Runs the recognizer on one small sound file (main thread). */
+    private void recognizePiece(final File piece, String lang, final Handler main, final MethodChannel.Result result) {
+        final boolean[] done = new boolean[1];
+        final SpeechRecognizer[] srHolder = new SpeechRecognizer[1];
+        final android.os.ParcelFileDescriptor[] pfdHolder = new android.os.ParcelFileDescriptor[1];
+        final Runnable[] timeoutHolder = new Runnable[1];
+        final Runnable[] finisher = new Runnable[1];
+        final String[] answer = new String[] {""};
+        finisher[0] = new Runnable() {
+            @Override
+            public void run() {
+                if (done[0]) {
+                    return;
+                }
+                done[0] = true;
+                if (timeoutHolder[0] != null) {
+                    main.removeCallbacks(timeoutHolder[0]);
+                }
+                try {
+                    if (srHolder[0] != null) {
+                        srHolder[0].destroy();
+                    }
+                } catch (Throwable ignore) {
+                    // ignore
+                }
+                closeQuietly(pfdHolder[0]);
+                piece.delete();
+                try {
+                    result.success(answer[0]);
+                } catch (Throwable t) {
+                    Log.w(TAG, "stt reply failed", t);
+                }
+            }
+        };
+        try {
+            SpeechRecognizer sr = null;
+            if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+                sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext);
+            } else if (SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                sr = SpeechRecognizer.createSpeechRecognizer(appContext);
+            }
+            if (sr == null) {
+                answer[0] = "err:none";
+                finisher[0].run();
+                return;
+            }
+            srHolder[0] = sr;
+            pfdHolder[0] = android.os.ParcelFileDescriptor.open(piece, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+            Intent it = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            it.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            if (lang != null && lang.length() > 0) {
+                it.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+            }
+            it.putExtra("android.speech.extra.AUDIO_SOURCE", pfdHolder[0]);
+            it.putExtra("android.speech.extra.AUDIO_SOURCE_CHANNEL_COUNT", 1);
+            it.putExtra("android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE", STT_RATE);
+            it.putExtra("android.speech.extra.AUDIO_SOURCE_ENCODING", 2); // 16-bit PCM
+            it.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            it.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            sr.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(android.os.Bundle params) {
+                }
+
+                @Override
+                public void onBeginningOfSpeech() {
+                }
+
+                @Override
+                public void onRmsChanged(float rmsdB) {
+                }
+
+                @Override
+                public void onBufferReceived(byte[] buffer) {
+                }
+
+                @Override
+                public void onEndOfSpeech() {
+                }
+
+                @Override
+                public void onError(int error) {
+                    // 7 = nothing recognised, 6 = nobody spoke: that is just an empty piece
+                    answer[0] = (error == 7 || error == 6) ? "" : "err:" + error;
+                    finisher[0].run();
+                }
+
+                @Override
+                public void onResults(android.os.Bundle results) {
+                    java.util.ArrayList<String> list = results == null ? null
+                            : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    answer[0] = (list != null && !list.isEmpty() && list.get(0) != null) ? list.get(0) : "";
+                    finisher[0].run();
+                }
+
+                @Override
+                public void onPartialResults(android.os.Bundle partialResults) {
+                }
+
+                @Override
+                public void onEvent(int eventType, android.os.Bundle params) {
+                }
+            });
+            timeoutHolder[0] = new Runnable() {
+                @Override
+                public void run() {
+                    answer[0] = "err:timeout";
+                    finisher[0].run();
+                }
+            };
+            main.postDelayed(timeoutHolder[0], 70000L);
+            sr.startListening(it);
+        } catch (Throwable t) {
+            Log.w(TAG, "recognizePiece failed", t);
+            answer[0] = "err:start";
+            finisher[0].run();
+        }
+    }
+
     private void mergeRecs(final List<Object> rawPaths, final String title, final String[] jb,
             final MethodChannel.Result result) {
         if (appContext == null || rawPaths == null || rawPaths.size() < 2 || rawPaths.size() > 30) {

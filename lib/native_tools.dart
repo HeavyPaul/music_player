@@ -134,6 +134,14 @@ MediaOutcome _parseOutcome(Object? raw) {
 }
 
 /// 一個錄好的檔案。
+/// 錄音轉文字：先把錄音轉成暫存的純聲音檔，[pcm] 是它的位置，[ms] 是長度（毫秒）。
+class SttPrepared {
+  const SttPrepared(this.pcm, this.ms);
+
+  final String pcm;
+  final int ms;
+}
+
 class RecordingFile {
   const RecordingFile({
     required this.name,
@@ -721,6 +729,48 @@ class NativeTools {
       return raw is String && raw.isNotEmpty ? raw : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// 錄音轉文字（用手機內建的語音辨識）第 1 步：把錄音轉成暫存的純聲音檔。失敗回傳 null。
+  Future<SttPrepared?> sttPrepare(String path) async {
+    if (!kNativeEnabled) return null;
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('sttPrepare', <String, Object?>{'path': path});
+      if (raw is Map) {
+        final Object? p = raw['pcm'];
+        final Object? ms = raw['ms'];
+        if (p is String && p.isNotEmpty && ms is num) return SttPrepared(p, ms.toInt());
+      }
+    } catch (_) {
+      // 失敗就回傳 null
+    }
+    return null;
+  }
+
+  /// 第 2 步：辨識其中一小段。回傳文字（沒人說話是空字串），或「err:」開頭的錯誤代碼。
+  Future<String> sttChunk(String pcm, int startMs, int lenMs, String lang) async {
+    if (!kNativeEnabled) return 'err:none';
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('sttChunk', <String, Object?>{
+        'pcm': pcm,
+        'startMs': startMs,
+        'lenMs': lenMs,
+        'lang': lang,
+      });
+      return raw is String ? raw : 'err:start';
+    } catch (_) {
+      return 'err:start';
+    }
+  }
+
+  /// 第 3 步：刪掉暫存的聲音檔。
+  Future<void> sttDone(String pcm) async {
+    if (!kNativeEnabled) return;
+    try {
+      await _channel.invokeMethod<Object?>('sttDone', <String, Object?>{'pcm': pcm});
+    } catch (_) {
+      // 刪不掉就算了
     }
   }
 
