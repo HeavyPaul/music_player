@@ -10,6 +10,19 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.3', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Fixed: the app could not be built.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 修好無法安裝的問題',
+    ],
+    'zh_CN': <String>[
+      '修改 - 修好无法安装的问题',
+    ],
+  }, <String>[
+    'backup_extra.dart 的還原設定那段有 Python 式的 if…else 一行寫法，Dart 編譯失敗（2.9.1、2.9.2 都有）。改成大括號，並新增 test_syntax.py 擋這類寫法。',
+  ]),
   UpdateNote('2.9.2', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'Changed: failed items now say what and why.',

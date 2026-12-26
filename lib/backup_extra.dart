@@ -123,13 +123,29 @@ Future<int> restorePrefs(Object? raw, Map<int, int> songMap) async {
             await p.setString(k, v);
           }
         case 'i':
-          if (v is num) await p.setInt(k, v.toInt()) else continue;
+          if (v is num) {
+            await p.setInt(k, v.toInt());
+          } else {
+            continue;
+          }
         case 'd':
-          if (v is num) await p.setDouble(k, v.toDouble()) else continue;
+          if (v is num) {
+            await p.setDouble(k, v.toDouble());
+          } else {
+            continue;
+          }
         case 'b':
-          if (v is bool) await p.setBool(k, v) else continue;
+          if (v is bool) {
+            await p.setBool(k, v);
+          } else {
+            continue;
+          }
         case 'l':
-          if (v is List) await p.setStringList(k, <String>[for (final Object? x in v) '$x']) else continue;
+          if (v is List) {
+            await p.setStringList(k, <String>[for (final Object? x in v) '$x']);
+          } else {
+            continue;
+          }
         default:
           continue;
       }

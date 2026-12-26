@@ -1,7 +1,7 @@
 name: music_player
 description: SoundLife - an offline music and video player.
 publish_to: "none"
-version: 2.9.2+255
+version: 2.9.3+257
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
