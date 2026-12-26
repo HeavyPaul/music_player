@@ -605,6 +605,21 @@ class AccountPage extends StatelessWidget {
                       subtitle: context.tr('backup_restore_sub'),
                       onTap: () => unawaited(backupRestore(context)),
                     ),
+                    if (kNativeEnabled && account.supported && account.signedIn) ...<Widget>[
+                      _section(context.tr('cloud_section')),
+                      _tile(
+                        icon: Icons.cloud_upload_rounded,
+                        title: context.tr('cloud_save'),
+                        subtitle: context.tr('cloud_save_sub'),
+                        onTap: () => unawaited(cloudBackupSave(context)),
+                      ),
+                      _tile(
+                        icon: Icons.cloud_download_rounded,
+                        title: context.tr('cloud_restore'),
+                        subtitle: context.tr('cloud_restore_sub'),
+                        onTap: () => unawaited(cloudBackupRestore(context)),
+                      ),
+                    ],
                     if (kBillingEnabled)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),

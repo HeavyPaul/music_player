@@ -117,6 +117,22 @@ class AccountController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 取得「讀寫 App 自己的雲端備份資料夾」的通行證（只能碰這個 App 自己的資料夾，碰不到你其他的雲端硬碟檔案）。
+  /// 沒登入、沒網路或使用者不同意就回 null，不會丟出錯誤。
+  Future<String?> driveToken() async {
+    if (!configured || !signedIn) return null;
+    const List<String> scopes = <String>['https://www.googleapis.com/auth/drive.appdata'];
+    try {
+      await _ensureInit();
+      final GoogleSignInAuthorizationClient c = GoogleSignIn.instance.authorizationClient;
+      GoogleSignInClientAuthorization? a = await c.authorizationForScopes(scopes);
+      a ??= await c.authorizeScopes(scopes);
+      return a.accessToken;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 登出：先清掉畫面上的資料，再通知 Google（通知失敗也沒關係）。
   Future<void> signOut() async {
     name = '';

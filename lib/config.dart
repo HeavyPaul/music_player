@@ -32,7 +32,7 @@ const bool kShowTestPanel = !kStoreBuild;
 /// Google 登入用的「Web 用戶端 ID」（在 Google Cloud 主控台建立，格式像 123-abc.apps.googleusercontent.com）。
 /// 這個 ID 是公開資訊（不是密碼），可以放在程式裡。
 /// 留空的話，「帳號」頁的登入按鈕會顯示「尚未設定」，其他功能完全不受影響。
-const String kGoogleWebClientId = '';
+const String kGoogleWebClientId = '113950948686-0hhu7329du6qifum0qvjai9igf8duuuu.apps.googleusercontent.com';
 
 /// 使用者意見回饋寄到這個信箱（公開資訊，可以放在程式裡）。
 const String kFeedbackEmail = 'ailumeapp@gmail.com';

@@ -9,7 +9,9 @@ import 'package:flutter/services.dart';
 import 'activity.dart';
 import 'alarm.dart';
 import 'backup_extra.dart';
+import 'account.dart';
 import 'backup.dart';
+import 'cloud_backup.dart';
 import 'config.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -19,7 +21,7 @@ import 'theme.dart';
 import 'bg_job.dart' show noteFail;
 
 /// 把資料存成備份檔。Android 會跳出「儲存檔案」視窗，可以選手機或 Google 雲端硬碟。
-Future<void> backupSave(BuildContext context) async {
+Future<({String text, List<String> lines})> _makeBackup() async {
   final String base = await app.buildBackup(
     kAppVersion,
     alarmList: <Map<String, dynamic>>[
@@ -42,6 +44,13 @@ Future<void> backupSave(BuildContext context) async {
   } catch (_) {
     text = base;
   }
+  return (text: text, lines: lines);
+}
+
+Future<void> backupSave(BuildContext context) async {
+  final ({String text, List<String> lines}) made = await _makeBackup();
+  final String text = made.text;
+  final List<String> lines = made.lines;
   if (!context.mounted) return;
   if (kNativeEnabled) {
     final FileReply r = await nativeTools.saveTextFile(
@@ -90,6 +99,12 @@ Future<void> backupRestore(BuildContext context) async {
       text = '';
     }
   }
+  if (!context.mounted) return;
+  await _applyRestore(context, text);
+}
+
+/// 把備份文字還原回 App，最後跳出報告。
+Future<void> _applyRestore(BuildContext context, String text) async {
   RestoreReport rep = await app.restoreBackup(text);
   List<String> extra = <String>[];
   if (rep.status == RestoreStatus.ok) {
@@ -217,4 +232,36 @@ Future<void> _showReport(BuildContext context, RestoreReport r) {
       );
     },
   );
+}
+
+/// 把備份放到 Google 雲端（覆蓋雲端上舊的那一份）。
+Future<void> cloudBackupSave(BuildContext context) async {
+  if (!account.signedIn) return;
+  showToast(context, context.tr('cloud_working'), keep: true);
+  final ({String text, List<String> lines}) made = await _makeBackup();
+  final CloudResult r = await cloudUpload(made.text);
+  if (!context.mounted) return;
+  if (r.status == CloudStatus.ok) {
+    ActivityLog.instance.add(ActKind.backup, trNow('cloud_saved'), names: made.lines);
+    showToast(context, context.tr('cloud_saved'), keep: true);
+  } else {
+    noteFail(context.tr(r.status == CloudStatus.noAuth ? 'cloud_noauth' : 'cloud_failed'));
+  }
+}
+
+/// 從 Google 雲端拿回備份，還原回 App（只會加上這支手機上還沒有的東西）。
+Future<void> cloudBackupRestore(BuildContext context) async {
+  if (!account.signedIn) return;
+  showToast(context, context.tr('cloud_working'), keep: true);
+  final CloudResult r = await cloudDownload();
+  if (!context.mounted) return;
+  if (r.status == CloudStatus.empty) {
+    showToast(context, context.tr('cloud_empty'), keep: true);
+    return;
+  }
+  if (r.status != CloudStatus.ok) {
+    noteFail(context.tr(r.status == CloudStatus.noAuth ? 'cloud_noauth' : 'cloud_failed'));
+    return;
+  }
+  await _applyRestore(context, r.text);
 }

@@ -10,6 +10,26 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.0', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'New: sign in with Google.',
+      'New: back up to Google and restore from Google.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 谷歌登入',
+      '新增 - 備份到谷歌、從谷歌還原',
+    ],
+    'zh_CN': <String>[
+      '新增 - 谷歌登录',
+      '新增 - 备份到谷歌、从谷歌还原',
+    ],
+  }, <String>[
+    '谷歌登入接上 Web 用戶端 ID（config.dart）；帳號頁登入後多一區「Google 雲端備份」。',
+    '新增 cloud_backup.dart：用 Drive appDataFolder（只有本 App 看得到）上傳／下載 soundlife_backup.json，沒有新增套件。',
+    'backup_ui 拆出 _makeBackup／_applyRestore，檔案備份和雲端備份共用。',
+    '精簡版沒有登入，所以看不到這區。',
+    '還沒在實機測：請用 ailumeapp 或 paul860928 這兩個測試帳號登入。上架後要再加 Play 的簽章 SHA-1 到 Android 用戶端。',
+  ]),
   UpdateNote('2.8.9', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'Changed: Settings are tidier.',
