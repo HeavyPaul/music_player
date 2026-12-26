@@ -813,7 +813,7 @@ class ActivityLog extends ChangeNotifier {
   }
 
   /// 影片、錄音、相片改了名字：記一則通知。
-  void noteItemRename(String oldName, String newName) {
+  void noteItemRename(String oldName, String newName, {String key = ''}) {
     if (oldName == newName) return;
     final String a = prettyName(oldName);
     final String b = prettyName(newName);
@@ -821,7 +821,7 @@ class ActivityLog extends ChangeNotifier {
       ActKind.job,
       trNow('chg_item', <String, String>{'b': b}),
       go: 'chg',
-      steps: <String>['item', oldName, newName, a, b, ''],
+      steps: <String>['item', oldName, newName, a, b, key],
     );
   }
 
@@ -940,18 +940,26 @@ class ActivityLog extends ChangeNotifier {
 
   /// 每次讀完影片清單都呼叫：跟上次記下的影片比，找出新放進來的影片（拍的、剪的、合併的、複製進來的）。
   /// 第一次執行只記下現況，不產生通知。
-  Future<List<int>> noteVideos(List<int> ids) => _noteIds('act_vids', ids);
+  Future<List<int>> noteVideos(List<int> ids) => _noteIds('act_vids', ids, keepOld: true);
 
-  Future<List<int>> _noteIds(String key, List<int> ids) async {
+  /// [keepOld]＝以前看過的編號一直記著（影片被移到最近刪除又復原回來，不能當成新影片）。
+  Future<List<int>> _noteIds(String key, List<int> ids, {bool keepOld = false}) async {
     if (!_loaded) return <int>[];
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
       final String? old = p.getString(key);
-      await p.setString(key, ids.join(','));
-      if (old == null) return <int>[];
       final Set<int> before = <int>{
-        for (final String s in old.split(',')) if (int.tryParse(s) != null) int.parse(s),
+        if (old != null)
+          for (final String s in old.split(',')) if (int.tryParse(s) != null) int.parse(s),
       };
+      if (keepOld) {
+        final List<int> all = <int>[...before.where((int i) => !ids.contains(i)), ...ids];
+        final List<int> cut = all.length > 5000 ? all.sublist(all.length - 5000) : all;
+        await p.setString(key, cut.join(','));
+      } else {
+        await p.setString(key, ids.join(','));
+      }
+      if (old == null) return <int>[];
       return <int>[for (final int i in ids) if (!before.contains(i)) i];
     } catch (_) {
       return <int>[];

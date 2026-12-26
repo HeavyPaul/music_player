@@ -120,7 +120,8 @@ class FileTrash extends ChangeNotifier {
     if (!ok) return false;
     await load();
     final int slash = path.lastIndexOf('/');
-    _logDeleted('rec', 0, name, slash >= 0 ? path.substring(slash + 1) : path);
+    final String fileName = slash >= 0 ? path.substring(slash + 1) : path;
+    _logDeleted('rec', 0, name, fileName.endsWith('.m4a') ? fileName.substring(0, fileName.length - 4) : fileName);
     return true;
   }
 
@@ -138,7 +139,7 @@ class FileTrash extends ChangeNotifier {
   TrashedFile? find(String kind, {int id = 0, String name = ''}) {
     for (final TrashedFile t in items) {
       if (t.kind != kind) continue;
-      if (kind == 'rec' ? t.title == name : t.id == id) return t;
+      if (kind == 'rec' ? (t.title == name || '${t.title}.m4a' == name || t.title == '$name.m4a') : t.id == id) return t;
     }
     return null;
   }

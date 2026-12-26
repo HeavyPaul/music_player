@@ -372,7 +372,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
       songId: cur.id,
       startMs: _start,
       endMs: _end,
-      title: '${cur.title} ${fmtMs(_start)}-${fmtMs(_end)}',
+      title: '${cur.title} ${fmtMs(_start).replaceAll(':', '.')}-${fmtMs(_end).replaceAll(':', '.')}',
       asSong: true,
     );
     if (started && mounted) Navigator.of(context).pop();
@@ -662,7 +662,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
                   songId: cur.id,
                   startMs: _start,
                   endMs: _end,
-                  title: '${cur.title} ${fmtMs(_start)}-${fmtMs(_end)}',
+                  title: '${cur.title} ${fmtMs(_start).replaceAll(':', '.')}-${fmtMs(_end).replaceAll(':', '.')}',
                 );
               },
             ),

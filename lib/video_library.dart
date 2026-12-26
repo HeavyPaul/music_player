@@ -137,7 +137,7 @@ class VideoLibrary extends ChangeNotifier {
   /// 改影片名。空白代表還原成原本的名字。
   Future<void> renameVideo(VideoItem v, String title) async {
     final String t = title.trim();
-    if (t.isNotEmpty) ActivityLog.instance.noteItemRename(v.title, t);
+    if (t.isNotEmpty) ActivityLog.instance.noteItemRename(v.title, t, key: 'v:${v.id}');
     if (t.isEmpty) {
       _titles.remove(v.id);
     } else {

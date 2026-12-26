@@ -10,6 +10,41 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.8', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Fixed: restoring a deleted video or voice note now works, and no fake "new" notice appears.',
+      'Changed: renaming a video or voice note can be changed back.',
+      'Changed: lyrics page button now opens Edit song info.',
+      'Changed: recordings are now called Voice note.',
+      'Fixed: clip names show the time range, like 0.07-0.29.',
+      'Fixed: listening time is counted more exactly.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 影片、聲音筆記復原後，不再出現假的新通知',
+      '修改 - 影片、聲音筆記改名後可以換回來',
+      '修改 - 歌詞頁的按鈕改成打開「編輯歌曲資訊」',
+      '修改 - 錄音改叫「聲音筆記」',
+      '修改 - 剪輯名字顯示時間，例如 0.07-0.29',
+      '修改 - 聽了多久算得更準',
+    ],
+    'zh_CN': <String>[
+      '修改 - 视频、声音笔记恢复后，不再出现假的新通知',
+      '修改 - 视频、声音笔记改名后可以换回来',
+      '修改 - 歌词页的按钮改成打开“编辑歌曲信息”',
+      '修改 - 录音改叫“声音笔记”',
+      '修改 - 剪辑名字显示时间，例如 0.07-0.29',
+      '修改 - 听了多久算得更准',
+    ],
+  }, <String>[
+    '垃圾桶：錄音通知記的檔名去掉 .m4a（和原生清單一致），find 兩種都比；復原後舊通知顯示 gone_back_t／gone_back_msg。',
+    'ActivityLog._noteIds 加 keepOld（影片編號一直記著），復原的影片不再被當成新影片。',
+    'noteItemRename 多一個 key（v:影片編號／r:錄音檔名），chg_detail_ui 的 item 類型可換回（renameVideo／recRename）。',
+    '聽了多久：controller._listenSync，播放狀態一變就算一次＋每 5 秒算一次；換歌前先結算；電台後回到同一首歌也會記。',
+    'prettyName：片段名保留 0.00-0.30，不加日期；「名稱 日期」的錄音名不限 Recording。匯出片段名的冒號換成點。',
+    'lyrics_ui：tool_split 按鈕改開 showEditSong，移除 _toolSplit。',
+    '還沒做：通知卡上一首／下一首連跳（log 顯示按一次連發多次 by=cmd），要查原生通知命令。',
+    '全都沒在手機測過。',
+  ]),
   UpdateNote('2.9.7', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'Changed: new names - Voice note, Media, Chime and Clock.',

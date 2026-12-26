@@ -17,6 +17,7 @@ import 'native_tools.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'video_library.dart';
 
 const String kChgGo = 'chg';
 
@@ -141,6 +142,16 @@ class _ChgDetailState extends State<_ChgDetail> {
         final String cur = type == 'songTitle' ? sm.title : (sm.artist ?? '');
         ok = cur == to;
       }
+    } else if (type == 'item') {
+      final String k = _at(5);
+      if (k.startsWith('v:')) {
+        final int vid = int.tryParse(k.substring(2)) ?? -1;
+        for (final VideoItem v in videos.items) {
+          if (v.id == vid && v.title == to) ok = true;
+        }
+      } else if (k.startsWith('r:')) {
+        ok = (await _recFile(k.substring(2))) != null;
+      }
     } else if (type == 'ring') {
       if (from.isNotEmpty) {
         try {
@@ -152,6 +163,16 @@ class _ChgDetailState extends State<_ChgDetail> {
       }
     }
     if (mounted) setState(() => _canBack = ok);
+  }
+
+  /// 找名字（不含副檔名）一樣的錄音。
+  Future<RecordingFile?> _recFile(String base) async {
+    for (final RecordingFile x in await nativeTools.recList()) {
+      final String n = x.path.split('/').last;
+      final int dot = n.lastIndexOf('.');
+      if ((dot > 0 ? n.substring(0, dot) : n) == base) return x;
+    }
+    return null;
   }
 
   Future<void> _back() async {
@@ -174,6 +195,27 @@ class _ChgDetailState extends State<_ChgDetail> {
           await app.editSong(sm, title: from);
         } else {
           await app.editSong(sm, artist: from);
+        }
+      }
+    } else if (type == 'item') {
+      final String k = _at(5);
+      if (k.startsWith('v:')) {
+        final int vid = int.tryParse(k.substring(2)) ?? -1;
+        for (final VideoItem v in videos.items) {
+          if (v.id == vid) {
+            await videos.renameVideo(v, from);
+            break;
+          }
+        }
+      } else if (k.startsWith('r:')) {
+        final RecordingFile? f = await _recFile(k.substring(2));
+        if (f != null) {
+          final bool ok = await nativeTools.recRename(f.path, from);
+          if (ok) {
+            ActivityLog.instance.noteItemRename(to, from, key: 'r:$from');
+          } else {
+            noteFail(trNow('rename_failed'));
+          }
         }
       }
     } else if (type == 'ring') {
@@ -207,7 +249,7 @@ class _ChgDetailState extends State<_ChgDetail> {
     final bool can = _canBack == true;
     final String type = _at(0);
     final bool noFrom = _at(1).isEmpty && type != 'avatar';
-    final String note = (_canBack == null || type == 'item')
+    final String note = (_canBack == null || (type == 'item' && _at(5).isEmpty))
         ? ''
         : can
             ? context.tr('chg_back_ask')

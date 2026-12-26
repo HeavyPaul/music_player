@@ -17,6 +17,7 @@ import 'lyrics_logic.dart';
 import 'lyrics_service.dart';
 import 'settings.dart';
 import 'sheets.dart';
+import 'song_edit_ui.dart' show showEditSong;
 import 'theme.dart';
 import 'util.dart';
 import 'widgets.dart';
@@ -205,9 +206,9 @@ class _ActionsRow extends StatelessWidget {
             ),
           if (song.id >= 0)
             _SmallAction(
-              icon: Icons.call_split_rounded,
+              icon: Icons.edit_rounded,
               label: context.tr('tool_split'),
-              onTap: () => unawaited(_toolSplit(context, song)),
+              onTap: () => unawaited(showEditSong(context, song)),
             ),
           if (song.id >= 0)
             _SmallAction(
@@ -219,20 +220,6 @@ class _ActionsRow extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 把「歌手 - 歌名」拆開，直接套用在這首歌（跟編輯畫面裡的按鈕一樣的規則，但不用打開編輯畫面）。
-Future<void> _toolSplit(BuildContext context, SongModel song) async {
-  final SplitParts? r = splitArtistTitle(song.title);
-  if (r == null) {
-    noteFail(
-      context.tr('split_fail_t', <String, String>{'t': song.title}),
-      why: context.tr('split_none_t', <String, String>{'t': song.title}),
-    );
-    return;
-  }
-  await app.editSong(song, title: r.title, artist: r.artist);
-  if (context.mounted) showToast(context, context.tr('tool_saved'));
 }
 
 bool _toolGuessBusy = false;

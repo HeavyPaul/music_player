@@ -1245,12 +1245,21 @@ class _ActivityPageState extends State<ActivityPage> {
     final TrashedFile? t = fileTrash.find(kind, id: id, name: recName);
     final String msg = context.tr('gone_msg', <String, String>{'n': name});
     if (t == null) {
+      bool back = false;
+      if (kind == 'video') {
+        back = videos.items.any((VideoItem v) => v.id == id);
+      } else if (kind == 'rec' && recName.isNotEmpty) {
+        for (final RecordingFile x in await nativeTools.recList()) {
+          if (_baseName(x.path) == recName || _baseName(x.path) == _baseName(recName)) back = true;
+        }
+      }
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         builder: (BuildContext dc) => AlertDialog(
           backgroundColor: AppColors.surface,
-          title: Text(dc.tr('gone_title'), style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w800)),
-          content: Text(msg, style: const TextStyle(color: AppColors.textMid, height: 1.4)),
+          title: Text(dc.tr(back ? 'gone_back_t' : 'gone_title'), style: const TextStyle(color: AppColors.textHi, fontWeight: FontWeight.w800)),
+          content: Text(back ? dc.tr('gone_back_msg', <String, String>{'n': name}) : msg, style: const TextStyle(color: AppColors.textMid, height: 1.4)),
           actions: <Widget>[TextButton(onPressed: () => Navigator.of(dc).pop(), child: Text(dc.tr('gone_ok')))],
         ),
       );
@@ -1372,7 +1381,7 @@ class _ActivityPageState extends State<ActivityPage> {
         return;
       }
       ActivityLog.instance.noteRenamed(e, current);
-      if (e.rec != null || e.photo != null) ActivityLog.instance.noteItemRename(current, n);
+      if (e.rec != null || e.photo != null) ActivityLog.instance.noteItemRename(current, n, key: e.rec != null ? 'r:$n' : '');
       final String key = e.photo != null ? 'act_new_photo' : (e.rec != null ? 'act_new_rec' : 'act_new_video');
       ActivityLog.instance.renamedTo(e, context.tr(key, <String, String>{'name': n}));
     }

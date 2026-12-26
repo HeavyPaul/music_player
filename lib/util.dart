@@ -91,17 +91,17 @@ String prettyName(String raw, [int? atMs]) {
     return stamp(when ?? fallback);
   }
   // 「Recording 2026-12-25 14.54.47」：留「Recording」加上日期時間（不要秒）。
-  final RegExpMatch? rc = RegExp(r'^(Recording)\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2})[.:](\d{2})').firstMatch(name);
+  final RegExpMatch? rc = RegExp(r'^(\D+?)\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2})[.:](\d{2})').firstMatch(name);
   if (rc != null) {
     return '${rc.group(1)} · ${int.parse(rc.group(3)!)}/${int.parse(rc.group(4)!)} ${rc.group(5)}:${rc.group(6)}';
   }
   // 「歌名 0 00-0 30 20261225_201701…」：把時間範圍和後面那串切掉。
-  final RegExp tail = RegExp(r'\s+\d+[ .]\d{2}-\d+[ .]\d{2}\b.*$');
+  final RegExp tail = RegExp(r'\s+(\d+)[ .](\d{2})-(\d+)[ .](\d{2})\b.*$');
   final RegExpMatch? t = tail.firstMatch(name);
   if (t != null) {
     String head = name.substring(0, t.start).trim();
     if (head.isEmpty) head = name;
-    return '$head · ${stamp(when ?? fallback)}';
+    return '$head ${t.group(1)}.${t.group(2)}-${t.group(3)}.${t.group(4)}';
   }
   // 只有尾巴是日期時間（沒有時間範圍）：「歌名 20261225_201701」。
   final RegExp dateTail = RegExp(r'[\s_]+\d{8}_\d{4,6}$');

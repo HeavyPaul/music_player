@@ -419,7 +419,7 @@ class _RecorderPageState extends State<RecorderPage> {
     if (!ok) {
       noteFail(context.tr('rename_failed'));
     } else {
-      ActivityLog.instance.noteItemRename(base, name.trim());
+      ActivityLog.instance.noteItemRename(base, name.trim(), key: 'r:${name.trim()}');
     }
     await _reload();
   }

@@ -369,6 +369,7 @@ class AppController extends ChangeNotifier {
         lastPs = st.processingState;
         lastPlaying = st.playing;
         playLog.add('player: playing=${st.playing} ${st.processingState.name} pos=${player.position.inMilliseconds}ms song=${current?.id}');
+        _listenSync(st.playing);
         _stallWatch(st);
       },
       onError: (Object e, StackTrace st) => playLog.add('player state error: $e'),
@@ -1290,6 +1291,8 @@ class AppController extends ChangeNotifier {
   void _recordOnline(SongModel s) {
     final PlayRecord? cur = _onlineRec;
     if (cur != null && cur.songId == s.id) return;
+    _listenSync(player.playing);
+    _lastRecordedId = null;
     final String who = s.artist ?? '';
     _onlineRec = ActivityLog.instance.addOnlinePlay(
       s.id,
@@ -1300,22 +1303,36 @@ class AppController extends ChangeNotifier {
       startMs: player.position.inMilliseconds,
     );
     _onlineTickAt = DateTime.now().millisecondsSinceEpoch;
+    _listenOn = player.playing;
     _onlineTimer ??= Timer.periodic(const Duration(seconds: 5), (Timer t) => _onlineTick());
+  }
+
+  bool _listenOn = false; // 上次對時的時候是不是正在播
+
+  /// 把「聽了多久」算到現在：播放狀態一變就算一次，另外每 5 秒再算一次，所以暫停、換歌前的時間都不會漏掉。
+  void _listenSync(bool nowPlaying) {
+    final PlayRecord? r = _onlineRec;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final int dt = now - _onlineTickAt;
+    final bool was = _listenOn;
+    if (was == nowPlaying && dt < 500) return; // 太快了，先不算，之後一起算
+    _onlineTickAt = now;
+    _listenOn = nowPlaying;
+    if (r == null || !was) return;
+    if (dt > 0 && dt < 3600000) {
+      ActivityLog.instance.touchPlay(r, dt);
+    }
   }
 
   void _onlineTick() {
     final PlayRecord? r = _onlineRec;
-    final int now = DateTime.now().millisecondsSinceEpoch;
-    final int dt = now - _onlineTickAt;
-    _onlineTickAt = now;
     if (r == null) return;
     if (current?.id != r.songId) {
+      _listenSync(player.playing);
       _onlineRec = null; // 換成別的了
       return;
     }
-    if (player.playing && dt > 0 && dt < 20000) {
-      ActivityLog.instance.touchPlay(r, dt);
-    }
+    _listenSync(player.playing);
   }
 
   void _recordPlay(SongModel s) {
@@ -1323,13 +1340,14 @@ class AppController extends ChangeNotifier {
       _recordOnline(s); // radio / podcast (online.dart): not part of the library
       return;
     }
-    _onlineRec = null;
-    if (_lastRecordedId == s.id) return;
+    _listenSync(player.playing);
+    if (_lastRecordedId == s.id && _onlineRec != null && _onlineRec!.songId == s.id) return;
     _lastRecordedId = s.id;
     final String who = s.artist ?? '';
     // 一邊記一邊更新「聽了多久」（和 Podcast、電台同一個計時器）。
     _onlineRec = ActivityLog.instance.addPlay(s.id, s.title, who == '<unknown>' ? '' : who);
     _onlineTickAt = DateTime.now().millisecondsSinceEpoch;
+    _listenOn = player.playing;
     _onlineTimer ??= Timer.periodic(const Duration(seconds: 5), (Timer t) => _onlineTick());
     _counts[s.id] = (_counts[s.id] ?? 0) + 1;
     _recent.remove(s.id);
