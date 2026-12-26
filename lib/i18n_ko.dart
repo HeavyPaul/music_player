@@ -166,7 +166,6 @@ const Map<String, String> kStringsKo = <String, String>{
   'settings_lyrics': '가사',
   'settings_lyrics_auto': '가사 자동 찾기',
   'settings_lyrics_auto_sub': '가사를 열 때 노래 제목, 아티스트, 길이를 lrclib.net으로 보내요. 끄면 직접 추가한 가사만 사용해요.',
-  'settings_library': '라이브러리',
   'settings_rescan': '라이브러리 다시 검색',
   'settings_rescan_sub': '휴대전화에서 새 음악과 동영상을 찾아요',
   'settings_backup': '백업 및 새 휴대폰',

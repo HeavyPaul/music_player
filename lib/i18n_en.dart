@@ -202,7 +202,6 @@ const Map<String, String> kStringsEn = <String, String>{
   'settings_lyrics_auto': 'Find lyrics automatically',
   'settings_lyrics_auto_sub':
       'Sends the song title, artist and length to lrclib.net when you open the lyrics. Turn off to use only lyrics you add yourself.',
-  'settings_library': 'Library',
   'settings_rescan': 'Rescan library',
   'settings_rescan_sub': 'Look for new music and videos on your phone',
   'settings_backup': 'Backup & new phone',

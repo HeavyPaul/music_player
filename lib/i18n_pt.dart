@@ -166,7 +166,6 @@ const Map<String, String> kStringsPt = <String, String>{
   'settings_lyrics': 'Letras',
   'settings_lyrics_auto': 'Buscar letras automaticamente',
   'settings_lyrics_auto_sub': 'Envia o título, o artista e a duração da música para lrclib.net quando você abre a letra. Desative para usar apenas as letras que você mesmo adicionar.',
-  'settings_library': 'Biblioteca',
   'settings_rescan': 'Verificar biblioteca de novo',
   'settings_rescan_sub': 'Procurar músicas e vídeos novos no celular',
   'settings_backup': 'Backup e celular novo',

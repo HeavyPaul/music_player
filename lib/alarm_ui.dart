@@ -374,7 +374,8 @@ class _AlarmPageState extends State<AlarmPage> {
                     ActivityLog.instance.add(
                       ActKind.job,
                       context.tr(v ? 'act_alarm_on' : 'act_alarm_off', <String, String>{'t': hhmm}),
-                      names: <String>[context.tr(v ? 'act_by_you_on' : 'act_by_you_off')],
+                      go: 'alarm',
+      names: <String>[context.tr(v ? 'act_by_you_on' : 'act_by_you_off')],
                     );
                   },
                 ),

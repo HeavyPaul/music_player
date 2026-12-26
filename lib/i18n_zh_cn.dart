@@ -166,7 +166,6 @@ const Map<String, String> kStringsZhCn = <String, String>{
   'settings_lyrics': '歌词',
   'settings_lyrics_auto': '自动查找歌词',
   'settings_lyrics_auto_sub': '打开歌词时，会把歌名、艺人和歌曲时长发送到 lrclib.net 来查找歌词。关闭后只会显示你自己添加的歌词。',
-  'settings_library': '媒体库',
   'settings_rescan': '重新扫描',
   'settings_rescan_sub': '重新查找手机里的音乐和视频',
   'settings_backup': '备份与换新手机',

@@ -29,7 +29,7 @@ Future<void> _turnOn(AlarmItem a) async {
   if (!a.stillAhead) a.date = 0;
   await alarms.save();
   ActivityLog.instance.add(ActKind.job, trNow('act_alarm_on', <String, String>{'t': '${_two(a.hour)}:${_two(a.minute)}'}),
-      names: <String>[trNow('act_by_you_on')]);
+      go: 'alarm', names: <String>[trNow('act_by_you_on')]);
 }
 
 class _RingDetail extends StatelessWidget {

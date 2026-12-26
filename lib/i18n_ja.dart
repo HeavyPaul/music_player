@@ -166,7 +166,6 @@ const Map<String, String> kStringsJa = <String, String>{
   'settings_lyrics': '歌詞',
   'settings_lyrics_auto': '歌詞を自動で探す',
   'settings_lyrics_auto_sub': '歌詞を開くと、曲名・アーティスト・曲の長さを lrclib.net に送信します。オフにすると、自分で追加した歌詞だけを使います。',
-  'settings_library': 'ライブラリ',
   'settings_rescan': 'ライブラリを再スキャン',
   'settings_rescan_sub': 'スマートフォン内の新しい音楽と動画を探します',
   'settings_backup': 'バックアップと機種変更',

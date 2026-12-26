@@ -630,7 +630,7 @@ class _ActivityPageState extends State<ActivityPage> {
             if (v) return;
             a.on = false;
             unawaited(alarms.save());
-            ActivityLog.instance.add(ActKind.job, context.tr('act_alarm_off', <String, String>{'t': time}), names: <String>[context.tr('act_by_you_off')]);
+            ActivityLog.instance.add(ActKind.job, context.tr('act_alarm_off', <String, String>{'t': time}), go: 'alarm', names: <String>[context.tr('act_by_you_off')]);
           },
         ),
       ),
@@ -695,7 +695,7 @@ class _ActivityPageState extends State<ActivityPage> {
                   onPressed: () {
                     Navigator.of(sc).pop();
                     alarms.removeReminder(a);
-                    ActivityLog.instance.add(ActKind.job, trNow('rem_deleted'), names: <String>[trNow('act_by_you_del')]);
+                    ActivityLog.instance.add(ActKind.job, trNow('rem_deleted'), go: 'alarm', names: <String>[trNow('act_by_you_del')]);
                   },
                   child: Text(sc.tr('delete')),
                 ),
@@ -1009,10 +1009,23 @@ class _ActivityPageState extends State<ActivityPage> {
         e.names.isNotEmpty;
     final bool newFile = tappable && (e.rec != null || e.videoIds.isNotEmpty || e.photo != null);
     final bool dot = tappable && _isNewSince(e.at) && !_dotGone.contains(e.at);
+    // 新歌那一列的名字，改名之後跟著換
+    String title = e.text;
+    if (e.kind == ActKind.added && e.songIds.length == 1) {
+      final int c = title.indexOf(': ');
+      if (c > 0) {
+        for (final SongModel s in app.songs) {
+          if (s.id == e.songIds.first) {
+            title = '${title.substring(0, c)}: ${s.title}';
+            break;
+          }
+        }
+      }
+    }
     final Widget row = _row(
       _icon(e.kind),
       e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
-      e.text,
+      title,
       sub: (e.kind == ActKind.job && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
           (clockOnly ? fmtClock(e.at) : fmtStamp(e.at)),
       isNew: dot,

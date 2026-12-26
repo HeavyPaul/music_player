@@ -1561,7 +1561,7 @@ class AppController extends ChangeNotifier {
     ActivityLog.instance.add(
       ActKind.added,
       made != null
-          ? trNow(made)
+          ? '${trNow(made)}: ${names.first}'
           : fresh.length == 1
           ? trNow('act_new_song', <String, String>{'name': names.first})
           : trNow('act_new_songs', <String, String>{'n': '${fresh.length}', 'names': names.join(', ')}),

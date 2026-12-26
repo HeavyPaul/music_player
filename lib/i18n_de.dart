@@ -166,7 +166,6 @@ const Map<String, String> kStringsDe = <String, String>{
   'settings_lyrics': 'Songtexte',
   'settings_lyrics_auto': 'Songtexte automatisch suchen',
   'settings_lyrics_auto_sub': 'Sendet Titel, Künstler und Länge des Songs an lrclib.net, wenn du den Songtext öffnest. Schalte es aus, um nur selbst hinzugefügte Songtexte zu verwenden.',
-  'settings_library': 'Mediathek',
   'settings_rescan': 'Mediathek neu scannen',
   'settings_rescan_sub': 'Nach neuer Musik und neuen Videos auf deinem Telefon suchen',
   'settings_backup': 'Sicherung & neues Handy',

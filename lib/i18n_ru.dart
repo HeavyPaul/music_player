@@ -166,7 +166,6 @@ const Map<String, String> kStringsRu = <String, String>{
   'settings_lyrics': 'Тексты песен',
   'settings_lyrics_auto': 'Искать тексты автоматически',
   'settings_lyrics_auto_sub': 'При открытии текста отправляет название, исполнителя и длительность песни на lrclib.net. Выключите, чтобы использовать только добавленные вами тексты.',
-  'settings_library': 'Медиатека',
   'settings_rescan': 'Пересканировать медиатеку',
   'settings_rescan_sub': 'Найти новую музыку и видео на телефоне',
   'settings_backup': 'Резервная копия и новый телефон',

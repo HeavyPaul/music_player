@@ -166,7 +166,6 @@ const Map<String, String> kStringsId = <String, String>{
   'settings_lyrics': 'Lirik',
   'settings_lyrics_auto': 'Cari lirik otomatis',
   'settings_lyrics_auto_sub': 'Mengirim judul, artis, dan durasi lagu ke lrclib.net saat Anda membuka lirik. Matikan untuk hanya memakai lirik yang Anda tambahkan sendiri.',
-  'settings_library': 'Pustaka',
   'settings_rescan': 'Pindai ulang pustaka',
   'settings_rescan_sub': 'Cari musik dan video baru di ponsel Anda',
   'settings_backup': 'Cadangan & ponsel baru',

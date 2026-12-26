@@ -75,7 +75,7 @@ Future<void> _mergeInBackground(List<String> paths, String name, String running)
   // 新錄音記在歷史記錄（有小紅點，點開可以改名字）
   ActivityLog.instance.add(
     ActKind.added,
-    trNow('act_made_merge_rec'),
+    '${trNow('act_made_merge_rec')}: ${made.split(RegExp(r'[\\/]')).last.replaceFirst(RegExp(r'\.[^.]*$'), '')}',
     rec: made,
   );
 }

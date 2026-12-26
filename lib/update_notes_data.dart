@@ -10,6 +10,31 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.9', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Changed: Settings are tidier.',
+      'Changed: new clips show their name.',
+      'Changed: alarm records only show under Alarms & timers.',
+      'Changed: backup records only show in System history.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 設定頁整理',
+      '修改 - 新剪輯顯示名字',
+      '修改 - 鬧鐘記錄只放在鬧鐘分頁',
+      '修改 - 備份記錄只放在系統歷史',
+    ],
+    'zh_CN': <String>[
+      '修改 - 设置页整理',
+      '修改 - 新剪辑显示名字',
+      '修改 - 闹钟记录只放在闹钟分页',
+      '修改 - 备份记录只放在系统历史',
+    ],
+  }, <String>[
+    '設定頁：拿掉 VIP 區塊（vip_ui 保留給 Tester）；Rescan 移到 General；Change ringtone 放新的 Playback 區塊；Library 區塊移除（settings_library 字串刪掉）。',
+    '通知文字：新剪輯／合併／新錄音／新影片帶名字（「New clip: 名字」），新歌那列用目前歌名（改名跟著換）。',
+    '鬧鐘／倒數／提醒的 job 通知加 go=\'alarm\'，eventIn 歸 alarmLog，不歸 New。ActKind.backup 不再 shared，只進歷史（System）。',
+    '還沒在手機上測過。',
+  ]),
   UpdateNote('2.8.8', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New: failed jobs now say why.',

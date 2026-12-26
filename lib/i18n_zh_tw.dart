@@ -166,7 +166,6 @@ const Map<String, String> kStringsZhTw = <String, String>{
   'settings_lyrics': '歌詞',
   'settings_lyrics_auto': '自動尋找歌詞',
   'settings_lyrics_auto_sub': '打開歌詞時，會把歌名、演出者和歌曲長度傳到 lrclib.net 來尋找歌詞。關閉後只會顯示你自己加入的歌詞。',
-  'settings_library': '音樂庫',
   'settings_rescan': '重新掃描',
   'settings_rescan_sub': '重新尋找手機裡的音樂和影片',
   'settings_backup': '備份與換新手機',

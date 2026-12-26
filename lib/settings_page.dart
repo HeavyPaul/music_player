@@ -181,20 +181,6 @@ class SettingsPage extends StatelessWidget {
                     child: ListView(
                       padding: const EdgeInsets.only(bottom: 24),
                       children: <Widget>[
-                        _section(context.tr('vip_name')),
-                        ListenableBuilder(
-                          listenable: vip,
-                          builder: (BuildContext c, Widget? _) {
-                            return _tile(
-                              icon: Icons.workspace_premium_rounded,
-                              title: c.tr('vip_name'),
-                              subtitle: vip.unlocked
-                                  ? c.tr('vip_active')
-                                  : c.tr('vip_tile_sub'),
-                              onTap: () => showVipSheet(context),
-                            );
-                          },
-                        ),
                         _section(context.tr('settings_general')),
                         _tile(
                           icon: Icons.language_rounded,
@@ -206,7 +192,6 @@ class SettingsPage extends StatelessWidget {
                           ),
                           onTap: () => showLanguageSheet(context),
                         ),
-                        _section(context.tr('settings_library')),
                         _tile(
                           icon: Icons.refresh_rounded,
                           title: context.tr('settings_rescan'),
@@ -217,6 +202,7 @@ class SettingsPage extends StatelessWidget {
                             showToast(context, context.tr('settings_rescanning'));
                           },
                         ),
+                        _section(context.tr('settings_playback')),
                         if (kNativeEnabled)
                           _tile(
                             icon: Icons.ring_volume_rounded,

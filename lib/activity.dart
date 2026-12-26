@@ -88,7 +88,7 @@ class ActEvent {
   final String? photo;
 
   /// 同時出現在「最近」和「歷史記錄」的紀錄（鬧鐘、倒數、提醒響了，碼錶停止）。
-  bool get shared => kind == ActKind.rang || kind == ActKind.watch || kind == ActKind.backup || kind == ActKind.sleep;
+  bool get shared => kind == ActKind.rang || kind == ActKind.watch || kind == ActKind.sleep;
 
   /// 現在「通知」頁的「最近發生的事」看得到這一則嗎。
   bool get inRecent => shared && !hideRecent;
@@ -104,6 +104,7 @@ class ActEvent {
       kind == ActKind.favOff ||
       kind == ActKind.plist ||
       kind == ActKind.job ||
+      kind == ActKind.backup ||
       kind == ActKind.deleted;
 
   Map<String, Object> toJson() {
@@ -285,6 +286,8 @@ class HistoryFilter {
 
   static bool eventIn(int f, ActEvent e) {
     if (e.kind == ActKind.job && e.go == 'updates') return f == all || f == lists;
+    if (e.kind == ActKind.job && e.go == 'alarm') return f == all || f == alarmLog;
+    if (e.kind == ActKind.backup) return f == all || f == lists;
     if (e.kind == ActKind.added || e.kind == ActKind.job) return f == all || f == newMusic;
     if (e.kind == ActKind.deleted) return f == all;
     if (_isList(e)) return f == all || f == lists;
