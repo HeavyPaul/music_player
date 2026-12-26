@@ -401,7 +401,7 @@ AlarmPlan planAlarms({
   if (raw is! List) return const AlarmPlan(<Map<String, dynamic>>[], 0);
   final Set<String> seen = <String>{
     for (final Map<String, dynamic> e in existing)
-      '${e['hour']}:${e['minute']}:${e['days']}:${e['source']}',
+      '${e['hour']}:${e['minute']}:${e['days']}:${e['source']}:${e['date'] ?? 0}:${e['rem'] == true}:${e['note'] ?? ''}:${e['name'] ?? ''}',
   };
   final List<Map<String, dynamic>> add = <Map<String, dynamic>>[];
   int total = 0;
@@ -429,9 +429,18 @@ AlarmPlan planAlarms({
       final String? mapped = clipMap[source.substring(5)];
       source = mapped == null ? 'sys' : 'clip:$mapped';
     }
-    if (!seen.add('$hh:$mm:$days:$source')) continue;
+    final Object? dt = item['date'];
+    final int date = dt is num && dt.toInt() >= 20000101 && dt.toInt() <= 99991231 ? dt.toInt() : 0;
+    final String note = item['note'] is String ? (item['note'] as String).trim() : '';
+    final String name = item['name'] is String ? (item['name'] as String).trim() : '';
+    final bool rem = item['rem'] is bool ? item['rem'] as bool : date > 0;
+    if (!seen.add('$hh:$mm:$days:$source:$date:$rem:$note:$name')) continue;
     final Object? bg = item['bg'];
     add.add(<String, dynamic>{
+      'date': date,
+      'note': note,
+      'name': name,
+      'rem': rem,
       'hour': hh,
       'minute': mm,
       'days': days,

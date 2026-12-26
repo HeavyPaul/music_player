@@ -7,7 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'activity.dart' show ActKind, ActivityLog;
+import 'activity.dart' show ActEvent, ActKind, ActivityLog;
 import 'alarm.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
@@ -58,6 +58,9 @@ class CountdownController extends ChangeNotifier {
 
   /// 倒數時間到時要做的事（讓 App 趕快去看鬧鐘有沒有響）。由鬧鐘控制器接上。
   void Function()? onEnd;
+
+  /// 倒數時間到時馬上留的那則通知（響鈴那邊會補明細，不再多留一則）。
+  ActEvent? endEvent;
 
   bool get running => _endMs > 0;
 
@@ -173,6 +176,9 @@ class CountdownController extends ChangeNotifier {
       snapshotRun();
       _endMs = 0;
       totalSec = 0;
+      // 時間一到就先在通知留一則（不用等響鈴提示處理完）；響鈴那邊之後只補明細，不會多一則。
+      ActivityLog.instance.add(ActKind.rang, trNow('act_rang_timer'), steps: List<String>.of(lastRunSteps));
+      endEvent = ActivityLog.instance.events.isEmpty ? null : ActivityLog.instance.events.first;
       notifyListeners();
       onEnd?.call();
     }

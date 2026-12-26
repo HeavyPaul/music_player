@@ -24,6 +24,9 @@ import 'media_ui.dart' show PhotosPage, openPhotoViewer;
 import 'holidays.dart';
 import 'online.dart';
 import 'player_page.dart' show openPlayer;
+import 'playback_fx.dart' show fx, sleepSongs;
+import 'greeting.dart';
+import 'update_notes_page.dart' show openUpdateNotes;
 import 'record_ui.dart' show RecorderPage;
 import 'reminder_ui.dart' show openReminderEditor;
 import 'ring_detail_ui.dart' show showRingDetail;
@@ -165,6 +168,9 @@ class _ActivityPageState extends State<ActivityPage> {
 
   /// 「歷史記錄」和「已刪除」各自選的標籤（見 [HistoryFilter]）。
   int _hFilter = HistoryFilter.all;
+
+  /// 歷史記錄：是否顯示「之前播過的」（同一個電台／節目比較早的幾筆）。
+  bool _showPrev = false;
   int _dFilter = HistoryFilter.all;
 
   /// 打開這一頁的那一刻，「通知」和「歷史記錄」上次看是幾點：比這個晚的就是這次才新來的（列上有淡淡的顏色）。
@@ -195,8 +201,10 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _undoBar(BuildContext context) {
     final VoidCallback? f = _undoFn;
     if (f == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+    // 浮在上面（Positioned），不佔位置，下面的分頁和按鈕不會被推開。
+    return Positioned(
+      top: 52,
+      right: 12,
       child: Align(
         alignment: Alignment.centerRight,
         child: Container(
@@ -574,8 +582,8 @@ class _ActivityPageState extends State<ActivityPage> {
       child: _row(
         Icons.alarm_rounded,
         AppColors.cyan,
-        time,
-        sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at\n♪ ${alarms.sourceLabel(context, a.source)}',
+        a.name.isEmpty ? time : '$time · ${a.name}',
+        sub: '${context.tr('act_in', <String, String>{'t': _hms(left)})} · $at\n♪ ${alarms.sourceLabel(context, a.source)}${a.note.isEmpty ? '' : '\n${a.note}'}',
         trailing: Switch(
           value: true,
           onChanged: (bool v) {
@@ -753,6 +761,127 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  /// 節慶日：通知頁最上面一張祝福卡，加一個會「啵」一聲跳出來的勳章。
+  Widget _greeting(BuildContext context) {
+    final Greeting? g = todaysGreeting(DateTime.now(), holidays.country);
+    if (g == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            colors: <Color>[g.color.withAlpha(120), AppColors.violet.withAlpha(70)],
+          ),
+          border: Border.all(color: g.color.withAlpha(160)),
+        ),
+        child: Row(
+          children: <Widget>[
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 900),
+              curve: Curves.elasticOut,
+              builder: (BuildContext c, double v, Widget? w) => Transform.scale(
+                scale: v,
+                child: Transform.rotate(angle: (1 - v) * -0.6, child: w),
+              ),
+              child: Container(
+                width: 64,
+                height: 64,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(colors: <Color>[Colors.white.withAlpha(235), g.color]),
+                  boxShadow: <BoxShadow>[BoxShadow(color: g.color.withAlpha(150), blurRadius: 18, spreadRadius: 1)],
+                  border: Border.all(color: Colors.white.withAlpha(220), width: 2.5),
+                ),
+                child: Text(g.emoji, style: const TextStyle(fontSize: 32)),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                context.tr(g.key),
+                style: const TextStyle(color: AppColors.textHi, fontSize: 21, fontWeight: FontWeight.w800, height: 1.2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 睡眠定時開著的時候：什麼時候結束、還剩多久。點一下看開始、結束時間和這段時間聽了什麼歌。
+  Widget _sleepRow(BuildContext context) {
+    final int endMs = fx.sleepEndMs;
+    final int left = ((endMs - DateTime.now().millisecondsSinceEpoch) + 999) ~/ 1000;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => unawaited(_sleepSheet(fx.sleepStartMs, endMs, sleepSongs(fx.sleepStartMs, DateTime.now().millisecondsSinceEpoch), live: true)),
+      child: _row(
+        Icons.bedtime_outlined,
+        AppColors.cyan,
+        context.tr('act_sleep_ends', <String, String>{'t': fmtClock(endMs)}),
+        sub: context.tr('act_in', <String, String>{'t': _hms(left)}),
+        trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textLow),
+      ),
+    );
+  }
+
+  /// 睡眠定時的明細：開始、結束的時間，和這段時間聽過的歌。
+  Future<void> _sleepSheet(int startMs, int endMs, List<String> titles, {bool live = false}) async {
+    if (!mounted) return;
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(sc).size.height * 0.75),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SheetHandle(),
+            SheetTitle(sc.tr('act_sleep')),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${sc.tr('act_sleep_start', <String, String>{'t': fmtStamp(startMs)})}\n'
+                  '${sc.tr(live ? 'act_sleep_plan_end' : 'act_sleep_end', <String, String>{'t': fmtStamp(endMs)})}',
+                  style: const TextStyle(color: AppColors.textHi, fontSize: 15, height: 1.6),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  sc.tr('act_sleep_songs', <String, String>{'n': '${titles.length}'}),
+                  style: const TextStyle(color: AppColors.textMid, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final String n in titles)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.music_note_rounded, color: AppColors.violetSoft, size: 20),
+                      title: Text(n, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.textHi)),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 「倒數」和「鬧鐘」兩區：每秒重畫一次，所以數字會一直跳。
   Widget _liveSection(BuildContext context) {
     final DateTime now = DateTime.now();
@@ -777,6 +906,10 @@ class _ActivityPageState extends State<ActivityPage> {
         if (ring.isNotEmpty) ...<Widget>[
           _head(context.tr('act_alarms'), icon: Icons.alarm_rounded, color: AppColors.cyan, count: ring.length),
           for (final MapEntry<AlarmItem, DateTime> e in ring) _alarmRow(context, e.key, e.value, now),
+        ],
+        if (fx.sleepActive) ...<Widget>[
+          _head(context.tr('act_sleep'), icon: Icons.bedtime_outlined, color: AppColors.cyan),
+          _sleepRow(context),
         ],
         if (rems.isNotEmpty) ...<Widget>[
           _head(context.tr('act_reminders'), icon: Icons.event_rounded, color: AppColors.amber, count: rems.length),
@@ -812,6 +945,10 @@ class _ActivityPageState extends State<ActivityPage> {
         return Icons.playlist_add_rounded;
       case ActKind.watch:
         return Icons.timer_outlined;
+      case ActKind.backup:
+        return Icons.cloud_done_outlined;
+      case ActKind.sleep:
+        return Icons.bedtime_outlined;
     }
   }
 
@@ -824,9 +961,11 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool watch = tappable && e.kind == ActKind.watch && e.steps.isNotEmpty;
     final bool countdown = tappable && e.kind == ActKind.rang && e.ref == null && e.steps.isNotEmpty;
     final bool toVideos = tappable && e.kind == ActKind.job && e.go == 'videos';
+    final bool sleepInfo = tappable && e.kind == ActKind.sleep && e.steps.length >= 2;
+    final bool toUpdates = tappable && e.kind == ActKind.job && e.go == 'updates';
     // 加進歌單／最愛：點開看加了哪些歌
     final bool listInfo = tappable &&
-        (e.kind == ActKind.plist || e.kind == ActKind.favOn || e.kind == ActKind.favOff) &&
+        (e.kind == ActKind.plist || e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.backup) &&
         e.names.isNotEmpty;
     final bool newFile = tappable && (e.rec != null || e.videoIds.isNotEmpty || e.photo != null);
     final bool dot = tappable && _isNewSince(e.at) && !_dotGone.contains(e.at);
@@ -837,7 +976,7 @@ class _ActivityPageState extends State<ActivityPage> {
       sub: clockOnly ? fmtClock(e.at) : fmtStamp(e.at),
       isNew: dot,
       lines: newFile ? 1 : 2,
-      trailing: (ring || watch || countdown || toVideos || listInfo)
+      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -855,6 +994,10 @@ class _ActivityPageState extends State<ActivityPage> {
       tap = () => unawaited(showCountdownDetail(context, e));
     } else if (watch) {
       tap = () => unawaited(showWatchDetail(context, e));
+    } else if (e.kind == ActKind.sleep && e.steps.length >= 2) {
+      tap = () => unawaited(_sleepSheet(int.tryParse(e.steps[0]) ?? e.at, int.tryParse(e.steps[1]) ?? e.at, e.names));
+    } else if (e.kind == ActKind.job && e.go == 'updates') {
+      tap = () => openUpdateNotes(context);
     } else if (listInfo) {
       tap = () => unawaited(_showAdded(e));
     } else if (newFile) {
@@ -899,7 +1042,11 @@ class _ActivityPageState extends State<ActivityPage> {
                   for (final String n in e.names)
                     ListTile(
                       dense: true,
-                      leading: const Icon(Icons.music_note_rounded, color: AppColors.violetSoft, size: 20),
+                      leading: Icon(
+                        e.kind == ActKind.backup ? Icons.check_rounded : Icons.music_note_rounded,
+                        color: AppColors.violetSoft,
+                        size: 20,
+                      ),
                       title: Text(n, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.textHi)),
                     ),
                 ],
@@ -1231,13 +1378,9 @@ class _ActivityPageState extends State<ActivityPage> {
     }
     final SongModel? song = songs.length == 1 ? songs.first : await _pickSong(songs);
     if (song == null || !mounted) return;
-    if (menu) {
-      await _songSheet(song, e);
-    } else if (e.fresh) {
-      await _renameNew(song, e, thenFolder: true);
-    } else {
-      await _playNew(song);
-    }
+    // 點哪一首都一樣：跳出「播放／改名字／去資料夾」（跟新錄音一樣）。
+    ActivityLog.instance.markRead(e);
+    await _songSheet(song, e);
   }
 
   /// 改名字：真的按了「儲存」才算讀過，紅框才會拿掉；[thenFolder] 時存好就跳到那首歌的資料夾。
@@ -1441,7 +1584,7 @@ class _ActivityPageState extends State<ActivityPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: <Widget>[
-        _nowPlaying(context),
+        _greeting(context),
         if (jobs.isNotEmpty) ...<Widget>[
           _head(context.tr('act_in_progress'), icon: Icons.hourglass_top_rounded, color: AppColors.amber, count: jobs.length),
           for (final BgJob j in jobs)
@@ -1460,6 +1603,7 @@ class _ActivityPageState extends State<ActivityPage> {
               ),
             ),
         ],
+        _nowPlaying(context),
         _EverySecond(
           onTick: countdownCtl.checkEnd,
           builder: _liveSection,
@@ -1595,18 +1739,118 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  /// 同一個電台、節目的識別（統計和「之前播的」都用它分組）。
+  String _playKey(PlayRecord p) => p.uri.isNotEmpty ? 'u${p.uri}' : 'i${p.songId}';
+
+  /// 目前這個標籤下，被收起來的「之前播的」有幾筆。
+  int _prevCount = 0;
+
   /// 歷史記錄的內容：聽歌紀錄和新歌通知混在一起，照時間新到舊排。
+  /// 電台、Podcast：同一個只顯示最新的一筆，比較早的收在「顯示之前播的」裡。
   List<Object> _historyItems(int filter) {
     final ActivityLog log = ActivityLog.instance;
-    final List<Object> out = <Object>[
-      for (final PlayRecord p in log.plays)
-        if (HistoryFilter.playIn(filter, p)) p,
-      for (final ActEvent e in log.events)
-        if (e.inHistoryView && HistoryFilter.eventIn(filter, e)) e,
-    ];
+    final Set<String> seen = <String>{};
+    final Set<PlayRecord> older = <PlayRecord>{};
+    for (final PlayRecord p in log.plays) {
+      if (p.media == 0) continue;
+      if (!seen.add(_playKey(p))) older.add(p);
+    }
+    int hidden = 0;
+    final List<Object> out = <Object>[];
+    for (final PlayRecord p in log.plays) {
+      if (!HistoryFilter.playIn(filter, p)) continue;
+      if (older.contains(p)) {
+        if (!_showPrev) {
+          hidden++;
+          continue;
+        }
+      }
+      out.add(p);
+    }
+    _prevCount = _showPrev ? older.where((PlayRecord p) => HistoryFilter.playIn(filter, p)).length : hidden;
+    for (final ActEvent e in log.events) {
+      if (e.inHistoryView && HistoryFilter.eventIn(filter, e)) out.add(e);
+    }
     int at(Object o) => o is PlayRecord ? o.at : (o as ActEvent).at;
     out.sort((Object x, Object y) => at(y).compareTo(at(x)));
     return out;
+  }
+
+  /// 這個電台／節目的統計：播過幾次、總共幾分鐘、有播的天數；列出每一次，[current] 那一次特別醒目。
+  Future<void> _playInfo(PlayRecord current) async {
+    if (!mounted) return;
+    final String key = _playKey(current);
+    final List<PlayRecord> all =
+        ActivityLog.instance.plays.where((PlayRecord p) => p.media == current.media && _playKey(p) == key).toList();
+    int ms = 0;
+    final Set<int> days = <int>{};
+    for (final PlayRecord p in all) {
+      ms += p.listenedMs;
+      days.add(dayKeyOf(p.at));
+    }
+    final int minutes = (ms / 60000).round();
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(sc).size.height * 0.8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SheetHandle(),
+            SheetTitle(current.title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${sc.tr('act_play_times', <String, String>{'n': '${all.length}'})}\n'
+                  '${sc.tr('act_play_minutes', <String, String>{'n': '$minutes'})}\n'
+                  '${sc.tr('act_play_days', <String, String>{'n': '${days.length}'})}',
+                  style: const TextStyle(color: AppColors.textHi, fontSize: 15, height: 1.6),
+                ),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: <Widget>[
+                  for (final PlayRecord p in all)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: identical(p, current) ? AppColors.violet.withAlpha(60) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: identical(p, current) ? AppColors.violetSoft : AppColors.line),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              '${fmtStamp(p.at)} · ${_dur(p.listenedMs)}',
+                              style: TextStyle(
+                                color: identical(p, current) ? Colors.white : AppColors.textMid,
+                                fontWeight: identical(p, current) ? FontWeight.w800 : FontWeight.w500,
+                                fontSize: identical(p, current) ? 15 : 14,
+                              ),
+                            ),
+                          ),
+                          if (identical(p, current))
+                            Text(
+                              sc.tr('act_play_this'),
+                              style: const TextStyle(color: AppColors.violetSoft, fontWeight: FontWeight.w800, fontSize: 12.5),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   IconData _emptyIcon(int filter) {
@@ -1633,12 +1877,25 @@ class _ActivityPageState extends State<ActivityPage> {
       children: <Widget>[
         _filterBar(_hFilter, (int v) => setState(() => _hFilter = v), fresh: ActivityLog.instance.freshCount),
         Expanded(
-          child: list.isEmpty
+          child: (list.isEmpty && _prevCount == 0 && !_showPrev)
               ? _emptyNote(empty, icon: _emptyIcon(_hFilter))
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  itemCount: list.length,
+                  itemCount: list.length + (_prevCount > 0 || _showPrev ? 1 : 0),
                   itemBuilder: (BuildContext c, int i) {
+                    if (i == list.length) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: TextButton.icon(
+                          onPressed: () => setState(() => _showPrev = !_showPrev),
+                          icon: Icon(_showPrev ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: AppColors.cyan),
+                          label: Text(
+                            c.tr(_showPrev ? 'act_hide_prev' : 'act_show_prev'),
+                            style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      );
+                    }
                     final Object o = list[i];
                     if (o is String) return _dayHead(o);
                     if (o is ActEvent) {
@@ -1658,9 +1915,20 @@ class _ActivityPageState extends State<ActivityPage> {
                       r,
                       canPlay: true,
                       clockOnly: true,
-                      trailing: IconButton(
-                        icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
-                        onPressed: () => ActivityLog.instance.removePlay(r),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (r.media != 0)
+                            IconButton(
+                              tooltip: c.tr('act_play_info'),
+                              icon: const Icon(Icons.info_outline_rounded, color: AppColors.textMid),
+                              onPressed: () => unawaited(_playInfo(r)),
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, color: AppColors.textMid),
+                            onPressed: () => ActivityLog.instance.removePlay(r),
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -1768,7 +2036,9 @@ class _ActivityPageState extends State<ActivityPage> {
           child: ListenableBuilder(
             listenable: Listenable.merge(<Listenable>[ActivityLog.instance, BgJobs.instance, alarms, countdownCtl, stopwatchCtl]),
             builder: (BuildContext context, Widget? child) {
-              return Column(
+              return Stack(
+                children: <Widget>[
+                  Column(
                 children: <Widget>[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
@@ -1811,17 +2081,6 @@ class _ActivityPageState extends State<ActivityPage> {
                             icon: const Icon(Icons.delete_outline_rounded, color: AppColors.textMid),
                             onPressed: () => setState(() => _tab = 4),
                           ),
-                        if (_tab == 0 || _tab == 3)
-                          TextButton(
-                            onPressed: () {
-                              final VoidCallback? undo = _tab == 0
-                                  ? ActivityLog.instance.clearEvents()
-                                  : ActivityLog.instance.clearHistory(_hFilter);
-                              if (undo == null) return;
-                              _offerUndo(undo);
-                            },
-                            child: Text(context.tr('act_clear'), style: const TextStyle(color: AppColors.pink)),
-                          ),
                         if (_tab == 4 &&
                             ActivityLog.instance.trash.any((TrashItem t) => HistoryFilter.trashIn(_dFilter, t)))
                           TextButton(
@@ -1834,7 +2093,6 @@ class _ActivityPageState extends State<ActivityPage> {
                       ],
                     ),
                   ),
-                  _undoBar(context),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(13, 8, 13, 0),
                     child: Row(
@@ -1853,6 +2111,9 @@ class _ActivityPageState extends State<ActivityPage> {
                             ? const CalendarTab()
                             : (_tab == 2 ? const NotesTab() : (_tab == 3 ? _history(context) : _deleted(context)))),
                   ),
+                ],
+                  ),
+                  _undoBar(context),
                 ],
               );
             },

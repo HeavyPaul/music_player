@@ -25,6 +25,7 @@ Future<void> main() async {
   await account.load();
   await alarms.load();
   await ActivityLog.instance.load();
+  unawaited(ActivityLog.instance.noteAppUpdated(kAppVersion));
   // 向 Google Play 確認訂閱（不會擋住啟動，出錯也只是不能購買）。
   unawaited(billing.init());
   widgetSync.start();

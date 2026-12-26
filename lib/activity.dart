@@ -11,10 +11,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'i18n.dart';
+
 /// 通知的種類。（新的種類只能加在最後面：存檔裡記的是第幾個。）
 /// favOn／favOff／plist 是自己整理音樂的紀錄（加進或拿出我的最愛、加進歌單），只放在「歷史記錄」。
 /// watch 是碼錶按了「停止」留下的紀錄（放在「最近」，點開看開始、暫停、繼續、停止的時間，見 watch_log.dart）。
-enum ActKind { job, added, deleted, rang, favOn, favOff, plist, watch }
+enum ActKind { job, added, deleted, rang, favOn, favOff, plist, watch, backup, sleep }
 
 class ActEvent {
   ActEvent(
@@ -86,7 +88,7 @@ class ActEvent {
   final String? photo;
 
   /// 同時出現在「最近」和「歷史記錄」的紀錄（鬧鐘、倒數、提醒響了，碼錶停止）。
-  bool get shared => kind == ActKind.rang || kind == ActKind.watch;
+  bool get shared => kind == ActKind.rang || kind == ActKind.watch || kind == ActKind.backup || kind == ActKind.sleep;
 
   /// 現在「通知」頁的「最近發生的事」看得到這一則嗎。
   bool get inRecent => shared && !hideRecent;
@@ -276,11 +278,13 @@ class HistoryFilter {
   /// 聽過的歌放在「歌曲」，Podcast 和電台放在「Podcast 與電台」。
   static bool playIn(int f, PlayRecord p) => f == all || (f == songs && p.media == 0) || (f == podcastRadio && p.media != 0);
 
-  static bool _isAlarm(ActEvent e) => e.kind == ActKind.rang || e.kind == ActKind.watch;
+  static bool _isAlarm(ActEvent e) => e.kind == ActKind.rang || e.kind == ActKind.watch || e.kind == ActKind.sleep;
 
-  static bool _isList(ActEvent e) => e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.plist;
+  static bool _isList(ActEvent e) =>
+      e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.plist || e.kind == ActKind.backup;
 
   static bool eventIn(int f, ActEvent e) {
+    if (e.kind == ActKind.job && e.go == 'updates') return f == all || f == lists;
     if (e.kind == ActKind.added || e.kind == ActKind.job) return f == all || f == newMusic;
     if (e.kind == ActKind.deleted) return f == all;
     if (_isList(e)) return f == all || f == lists;
@@ -331,7 +335,7 @@ class ActivityLog extends ChangeNotifier {
   static final ActivityLog instance = ActivityLog._();
 
   static const int _maxEvents = 400;
-  static const int _maxPlays = 500;
+  static const int _maxPlays = 800;
   static const int _maxTrash = 800;
 
   /// 刪掉的東西在「已刪除」裡留幾天。
@@ -485,7 +489,9 @@ class ActivityLog extends ChangeNotifier {
     final PlayRecord r = PlayRecord(now, songId, title, artist, media: media, uri: uri, startMs: startMs, endAt: now);
     if (media == 2) {
       // 電台：同一個電台只留一筆最新的（舊的拿掉，新的放在最上面）。
-      plays.removeWhere((PlayRecord p) => p.media == 2 && (p.songId == songId || (uri.isNotEmpty && p.uri == uri)));
+      // 同一個電台：之前不到 3 秒的誤點拿掉；比較久的留著（「顯示之前播的」可以看，也用來算統計）。
+      plays.removeWhere((PlayRecord p) =>
+          p.media == 2 && (p.songId == songId || (uri.isNotEmpty && p.uri == uri)) && p.listenedMs < 3000);
     }
     plays.insert(0, r);
     if (plays.length > _maxPlays) plays.removeRange(_maxPlays, plays.length);
@@ -593,6 +599,78 @@ class ActivityLog extends ChangeNotifier {
     }
     _purgeTrash();
     return true;
+  }
+
+  /// 開啟 App 時呼叫：版本跟上次不一樣就留一則「已更新到 x.y.z」（第一次安裝不留）。點它看更新內容。
+  Future<void> noteAppUpdated(String version) async {
+    try {
+      final SharedPreferences p = await SharedPreferences.getInstance();
+      final String? last = p.getString('last_app_ver');
+      if (last == version) return;
+      await p.setString('last_app_ver', version);
+      if (last == null) return;
+      add(ActKind.job, trNow('act_updated', <String, String>{'v': version}), go: 'updates');
+    } catch (_) {
+      // 讀不到就算了。
+    }
+  }
+
+  /// 備份用：通知和聽歌紀錄的內容。
+  Map<String, Object> exportForBackup() => <String, Object>{
+        'events': <Object>[for (final ActEvent e in events) e.toJson()],
+        'plays': <Object>[for (final PlayRecord p in plays) p.toJson()],
+      };
+
+  /// 還原用：把備份裡的通知和聽歌紀錄「加進來」（已經有的不重複）。歌的編號換成這支手機的，對不到的歌就略過。
+  /// 回傳 [通知新增幾筆, 聽歌紀錄新增幾筆]。
+  List<int> importFromBackup(Object? rawEvents, Object? rawPlays, Map<int, int> songMap) {
+    int ne = 0;
+    int np = 0;
+    if (rawEvents is List) {
+      final Set<String> have = <String>{for (final ActEvent e in events) '${e.at}|${e.kind.index}|${e.text}'};
+      for (final Object? x in rawEvents) {
+        if (x is! Map) continue;
+        final Map<String, Object?> j = Map<String, Object?>.from(x);
+        final Object? ids = j['i'];
+        if (ids is List) {
+          j['i'] = <int>[
+            for (final Object? v in ids)
+              if (v is num && songMap[v.toInt()] != null) songMap[v.toInt()]!,
+          ];
+        }
+        j.remove('v'); // 影片編號換了手機就不一樣，略過
+        final ActEvent? e = ActEvent.fromJson(j);
+        if (e == null || !have.add('${e.at}|${e.kind.index}|${e.text}')) continue;
+        events.add(e);
+        ne++;
+      }
+      events.sort((ActEvent a, ActEvent b) => b.at.compareTo(a.at));
+      if (events.length > _maxEvents) events.removeRange(_maxEvents, events.length);
+    }
+    if (rawPlays is List) {
+      final Set<String> have = <String>{for (final PlayRecord p in plays) '${p.at}|${p.songId}'};
+      for (final Object? x in rawPlays) {
+        final PlayRecord? r0 = PlayRecord.fromJson(x);
+        if (r0 == null) continue;
+        PlayRecord r = r0;
+        if (r0.media == 0) {
+          final int? n = songMap[r0.songId];
+          if (n == null) continue;
+          r = PlayRecord(r0.at, n, r0.title, r0.artist, listenedMs: r0.listenedMs, endAt: r0.endAt);
+        }
+        if (!have.add('${r.at}|${r.songId}')) continue;
+        plays.add(r);
+        np++;
+      }
+      plays.sort((PlayRecord a, PlayRecord b) => b.at.compareTo(a.at));
+      if (plays.length > _maxPlays) plays.removeRange(_maxPlays, plays.length);
+    }
+    if (ne + np > 0) {
+      notifyListeners();
+      unawaited(_saveEvents());
+      unawaited(_savePlays());
+    }
+    return <int>[ne, np];
   }
 
   /// 打開「活動」頁或「已刪除」時呼叫：超過 1 天的通知搬去「已刪除」，過了 30 天的永久刪除。

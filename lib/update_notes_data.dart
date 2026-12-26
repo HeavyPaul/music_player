@@ -10,6 +10,39 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.7', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'New: backup done notice (tap to see what was saved).',
+      'New: sleep timer and holiday greetings in Notifications.',
+      'New: alarm name and reason.',
+      'New: radio play info and show earlier plays.',
+      'Changed: backup now includes reminders, notes and history.',
+      'Removed: recording to text.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 備份完成通知（點開看內容）',
+      '新增 - 睡眠定時、節日祝福',
+      '新增 - 鬧鐘可填名稱和原因',
+      '新增 - 電台播放資訊、顯示之前播的',
+      '修改 - 備份補上提醒、筆記、歷史',
+      '移除 - 錄音轉文字',
+    ],
+    'zh_CN': <String>[
+      '新增 - 备份完成通知（点开看内容）',
+      '新增 - 睡眠定时、节日祝福',
+      '新增 - 闹钟可填名称和原因',
+      '新增 - 电台播放资讯、显示之前播的',
+      '修改 - 备份补上提醒、笔记、历史',
+      '移除 - 录音转文字',
+    ],
+  }, <String>[
+    '移除錄音轉文字（rec_text.dart、原生 stt*、RecognitionService queries、stt_ 字串）。',
+    '歷史記錄：System 分頁（原 Favourites & playlists）加備份／還原（ActKind.backup）與更新通知；電台不再只留最新一筆（<3 秒的誤點才拿掉），「顯示之前播的」收合；每筆電台／Podcast 有資訊按鈕（次數、分鐘、天數、各次時間，被點那筆高亮）；「2 new songs」點哪首都跳播放／改名／資料夾。',
+    '備份加 extras（backup_extra.dart）：筆記、筆記分頁、電台、追蹤節目、通知和聽歌紀錄；修正 planAlarms 掉了 date／note／rem 所以提醒沒還原；備份通知可點開看項目。',
+    '通知頁：睡眠定時（PlaybackFx 記開始時間，結束留 ActKind.sleep）、節日卡（greeting.dart，固定日期，美國才有感恩節和 7/4）、進度條移到最上面、App 更新後留一則（last_app_ver）。倒數時間一到 checkEnd 立刻留通知，響鈴那邊只補明細。',
+    '鬧鐘加 name（note 當「原因」）。拿掉右上 Clear；Cleared/Undo 改浮在上面（Stack + Positioned）。上架版隱藏播放日誌。',
+    '還沒在手機上測過。',
+  ]),
   UpdateNote('2.8.6', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'Changed: turn into text works better.',

@@ -334,6 +334,13 @@ class _AlarmPageState extends State<AlarmPage> {
                           fontWeight: FontWeight.w300,
                         ),
                       ),
+                      if (a.name.isNotEmpty)
+                        Text(
+                          a.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppColors.textHi, fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
                       const SizedBox(height: 2),
                       Text(
                         '${alarms.daysText(context, a)} · ${alarms.sourceLabel(context, a.source)}',
@@ -344,6 +351,13 @@ class _AlarmPageState extends State<AlarmPage> {
                           fontSize: 13,
                         ),
                       ),
+                      if (a.note.isNotEmpty)
+                        Text(
+                          a.note,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppColors.textLow, fontSize: 12.5),
+                        ),
                     ],
                   ),
                 ),
@@ -386,6 +400,8 @@ Future<void> openAlarmEditor(BuildContext context, {AlarmItem? existing, DateTim
     gradual: existing?.gradual ?? true,
     bg: existing?.bg ?? 'sunrise',
     date: existing?.date ?? (day == null ? 0 : day.year * 10000 + day.month * 100 + day.day),
+    name: existing?.name ?? '',
+    note: existing?.note ?? '',
   );
   final bool? saved = await showAppSheet<bool>(
     context,
@@ -498,6 +514,16 @@ class _AlarmEditor extends StatefulWidget {
 class _AlarmEditorState extends State<_AlarmEditor> {
   AlarmItem get a => widget.draft;
 
+  late final TextEditingController _nameCtl = TextEditingController(text: widget.draft.name);
+  late final TextEditingController _noteCtl = TextEditingController(text: widget.draft.note);
+
+  @override
+  void dispose() {
+    _nameCtl.dispose();
+    _noteCtl.dispose();
+    super.dispose();
+  }
+
   Future<void> _pickTime() async {
     final TimeOfDay? t = await showTimePicker(
       context: context,
@@ -552,7 +578,23 @@ class _AlarmEditorState extends State<_AlarmEditor> {
               ),
             ),
           ),
-          const SizedBox(height: 6),
+          TextField(
+            controller: _nameCtl,
+            maxLength: 40,
+            style: const TextStyle(color: AppColors.textHi),
+            decoration: InputDecoration(labelText: context.tr('alarm_name_hint'), counterText: ''),
+            onChanged: (String v) => a.name = v.trim(),
+          ),
+          TextField(
+            controller: _noteCtl,
+            maxLength: 120,
+            minLines: 1,
+            maxLines: 3,
+            style: const TextStyle(color: AppColors.textHi),
+            decoration: InputDecoration(labelText: context.tr('alarm_why_hint'), counterText: ''),
+            onChanged: (String v) => a.note = v.trim(),
+          ),
+          const SizedBox(height: 10),
           Text(
             context.tr('alarm_repeat'),
             style: const TextStyle(color: AppColors.textMid, fontSize: 13),

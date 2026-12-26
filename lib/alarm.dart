@@ -49,6 +49,7 @@ class AlarmItem {
     this.date = 0,
     this.note = '',
     this.rem = false,
+    this.name = '',
   });
 
   final int id;
@@ -72,7 +73,10 @@ class AlarmItem {
   /// 鬧鐘和提醒都可以指定日期；有指定日期而且 [days] 是 0，就只響那一天。
   int date;
 
-  /// 提醒的文字（只有行事曆提醒用）。
+  /// 鬧鐘的名稱（可以不填）。
+  String name;
+
+  /// 提醒的文字（行事曆提醒用）；鬧鐘用來寫「為什麼設這個鬧鐘」（可以不填）。
   String note;
 
   /// 行事曆提醒（有文字、可以用自己錄的聲音）。鬧鐘頁只顯示不是提醒的。
@@ -122,6 +126,7 @@ class AlarmItem {
         'date': date,
         'note': note,
         'rem': rem,
+        if (name.isNotEmpty) 'name': name,
       };
 
   Map<String, Object?> toNative() => <String, Object?>{
@@ -164,6 +169,7 @@ class AlarmItem {
       date: day,
       note: raw['note'] is String ? (raw['note'] as String).trim() : '',
       rem: raw['rem'] is bool ? raw['rem'] as bool : day > 0, // 舊版存的提醒沒有這一欄：有日期的就是提醒
+      name: raw['name'] is String ? (raw['name'] as String).trim() : '',
     );
   }
 }
@@ -507,14 +513,23 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
       // 鬧鐘和提醒都記下編號：通知頁點那一則可以看響、貪睡、停止的明細（倒數另外有自己的明細）。
       final bool isTimer = hit.id == kTimerAlarmId;
       if (isTimer && countdownCtl.lastRunSteps.isEmpty) countdownCtl.snapshotRun();
-      ActivityLog.instance.add(
-        ActKind.rang,
-        what,
-        ref: isTimer ? null : hit.id,
-        remind: hit.isReminder,
-        steps: isTimer ? countdownCtl.lastRunSteps : const <String>[],
-      );
-      if (isTimer) countdownCtl.lastRunSteps = const <String>[];
+      final ActEvent? early = isTimer ? countdownCtl.endEvent : null;
+      if (early != null && ActivityLog.instance.events.contains(early)) {
+        // 倒數時間一到就已經留了通知，這裡只補明細。
+        if (countdownCtl.lastRunSteps.isNotEmpty) ActivityLog.instance.setRingSteps(early, List<String>.of(countdownCtl.lastRunSteps));
+      } else {
+        ActivityLog.instance.add(
+          ActKind.rang,
+          what,
+          ref: isTimer ? null : hit.id,
+          remind: hit.isReminder,
+          steps: isTimer ? countdownCtl.lastRunSteps : const <String>[],
+        );
+      }
+      if (isTimer) {
+        countdownCtl.lastRunSteps = const <String>[];
+        countdownCtl.endEvent = null;
+      }
     }
     _ringing = true;
     _ringingId = hit.id;

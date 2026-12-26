@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'activity.dart';
 import 'bg_job.dart';
 import 'entitlements.dart';
 import 'fx_logic.dart';
@@ -47,6 +48,7 @@ class PlaybackFx extends ChangeNotifier {
   bool Function()? _segmentActive;
   Timer? _timer;
   DateTime? _sleepEnd;
+  DateTime? _sleepStart;
   bool _sleepPausing = false;
 
   /// 上一次設給播放器的音量。-1 代表「不確定，下次一定要重設」。
@@ -60,6 +62,10 @@ class PlaybackFx extends ChangeNotifier {
 
   /// 睡眠定時還剩幾秒，0＝沒有在計時。計時中每秒更新一次。
   final ValueNotifier<int> sleepLeftSec = ValueNotifier<int>(0);
+
+  /// 睡眠定時開始和預定結束的時間（毫秒）；沒開著是 0。
+  int get sleepStartMs => _sleepStart?.millisecondsSinceEpoch ?? 0;
+  int get sleepEndMs => _sleepEnd?.millisecondsSinceEpoch ?? 0;
 
   /// 睡眠定時有沒有開著。
   bool get sleepActive => _sleepEnd != null;
@@ -160,7 +166,8 @@ class PlaybackFx extends ChangeNotifier {
       cancelSleep();
       return;
     }
-    _sleepEnd = DateTime.now().add(Duration(minutes: minutes));
+    _sleepStart = DateTime.now();
+    _sleepEnd = _sleepStart!.add(Duration(minutes: minutes));
     sleepLeftSec.value = minutes * 60;
     final int endMs = _sleepEnd!.millisecondsSinceEpoch;
     unawaited(nativeTools.liveNote(0, trNow('fx_sleep'), trNow('live_pause_at', <String, String>{'time': clockText(endMs)}), endMs: endMs));
@@ -168,9 +175,26 @@ class PlaybackFx extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 睡眠定時結束：在通知留一則（開始、結束時間，和這段時間聽了哪些歌）。
+  void _logSleep() {
+    final DateTime? st = _sleepStart;
+    if (st == null) return;
+    final int a = st.millisecondsSinceEpoch;
+    final int b = DateTime.now().millisecondsSinceEpoch;
+    final List<String> titles = sleepSongs(a, b);
+    ActivityLog.instance.add(
+      ActKind.sleep,
+      trNow('act_sleep_done', <String, String>{'n': '${titles.length}'}),
+      names: titles,
+      steps: <String>['$a', '$b'],
+    );
+    _sleepStart = null;
+  }
+
   void cancelSleep() {
     if (_sleepEnd == null) return;
     _sleepEnd = null;
+    _sleepStart = null;
     sleepLeftSec.value = 0;
     unawaited(nativeTools.liveClear(0));
     _syncTimer();
@@ -179,6 +203,7 @@ class PlaybackFx extends ChangeNotifier {
 
   Future<void> _finishSleep() async {
     final AudioPlayer? p = _player;
+    _logSleep();
     _sleepEnd = null;
     sleepLeftSec.value = 0;
     unawaited(nativeTools.liveClear(0));
@@ -301,4 +326,17 @@ class PlaybackFx extends ChangeNotifier {
       _lastVol = -1.0;
     }
   }
+}
+
+/// 這段時間（毫秒）聽過的歌名（不重複，照聽的先後）。
+List<String> sleepSongs(int fromMs, int toMs) {
+  final List<PlayRecord> list = ActivityLog.instance.plays
+      .where((PlayRecord p) => p.at >= fromMs - 1000 && p.at <= toMs)
+      .toList()
+    ..sort((PlayRecord x, PlayRecord y) => x.at.compareTo(y.at));
+  final List<String> out = <String>[];
+  for (final PlayRecord p in list) {
+    if (!out.contains(p.title)) out.add(p.title);
+  }
+  return out;
 }

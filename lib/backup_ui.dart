@@ -1,10 +1,14 @@
 // 這個檔案管「備份與還原」的畫面動作：存成備份檔、從備份檔還原，還有還原完的報告。
 // 資料怎麼整理在 backup.dart 和 controller.dart；系統的「儲存檔案／選擇檔案」視窗在 native_tools.dart。
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'activity.dart';
 import 'alarm.dart';
+import 'backup_extra.dart';
 import 'backup.dart';
 import 'config.dart';
 import 'controller.dart';
@@ -15,7 +19,7 @@ import 'theme.dart';
 
 /// 把資料存成備份檔。Android 會跳出「儲存檔案」視窗，可以選手機或 Google 雲端硬碟。
 Future<void> backupSave(BuildContext context) async {
-  final String text = await app.buildBackup(
+  final String base = await app.buildBackup(
     kAppVersion,
     alarmList: <Map<String, dynamic>>[
       for (final AlarmItem a in alarms.items) Map<String, dynamic>.of(a.toJson()),
@@ -25,6 +29,18 @@ Future<void> backupSave(BuildContext context) async {
       'countdown': alarms.countdown,
     },
   );
+  // 歌以外的資料（筆記、電台、通知和聽歌紀錄）也放進去。
+  String text = base;
+  List<String> lines = <String>[];
+  try {
+    final Map<String, dynamic> data = Map<String, dynamic>.from(jsonDecode(base) as Map);
+    data['extras'] = await buildExtras();
+    final Map<String, dynamic> flat = <String, dynamic>{...data, ...(data['extras'] as Map<String, dynamic>)};
+    lines = backupSummary(flat);
+    text = jsonEncode(data);
+  } catch (_) {
+    text = base;
+  }
   if (!context.mounted) return;
   if (kNativeEnabled) {
     final FileReply r = await nativeTools.saveTextFile(
@@ -33,6 +49,7 @@ Future<void> backupSave(BuildContext context) async {
     );
     if (!context.mounted) return;
     if (r.status == FileStatus.ok) {
+      ActivityLog.instance.add(ActKind.backup, trNow('bk_done'), names: lines);
       showToast(context, context.tr('backup_saved'));
     } else if (r.status == FileStatus.error) {
       showToast(context, context.tr('backup_failed'));
@@ -42,6 +59,7 @@ Future<void> backupSave(BuildContext context) async {
   // 沒有原生功能的版本：複製成一段文字，讓使用者自己貼到記事本或信件裡保存。
   try {
     await Clipboard.setData(ClipboardData(text: text));
+    ActivityLog.instance.add(ActKind.backup, trNow('bk_done'), names: lines);
     if (!context.mounted) return;
     showToast(context, context.tr('backup_copied'));
   } catch (_) {
@@ -72,8 +90,27 @@ Future<void> backupRestore(BuildContext context) async {
     }
   }
   RestoreReport rep = await app.restoreBackup(text);
+  List<String> extra = <String>[];
   if (rep.status == RestoreStatus.ok) {
     rep = await _restoreAlarms(text, rep);
+    final Map<String, dynamic>? data = parseBackup(text);
+    final Object? ex = data == null ? null : data['extras'];
+    if (ex is Map) {
+      try {
+        extra = await restoreExtras(Map<String, dynamic>.from(ex), rep.songMap);
+      } catch (_) {
+        extra = <String>[];
+      }
+    }
+    final List<String> lines = <String>[
+      if (rep.playlists > 0) trNow('bk_l_pl', <String, String>{'n': '${rep.playlists}'}),
+      if (rep.favorites > 0) trNow('bk_l_fav', <String, String>{'n': '${rep.favorites}'}),
+      if (rep.clips > 0) trNow('bk_l_clips', <String, String>{'n': '${rep.clips}'}),
+      if (rep.lyrics > 0) trNow('bk_l_lyrics', <String, String>{'n': '${rep.lyrics}'}),
+      if (rep.alarms > 0) trNow('bk_l_alarms', <String, String>{'n': '${rep.alarms}'}),
+      ...extra,
+    ];
+    ActivityLog.instance.add(ActKind.backup, trNow('bk_restored'), names: lines);
   }
   if (!context.mounted) return;
   await _showReport(context, rep);
