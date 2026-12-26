@@ -15,17 +15,28 @@ Future<String?> chooseGuessedArtist(BuildContext context, List<String> names) {
         children: <Widget>[
           const SheetHandle(),
           SheetTitle(c.tr('guess_pick_title')),
-          for (final String n in names)
-            ListTile(
-              leading: const Icon(Icons.person_outline_rounded, color: AppColors.pink),
-              title: Text(
-                n,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.textHi, fontSize: 16, fontWeight: FontWeight.w600),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.5),
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                children: <Widget>[
+                  for (final String n in names)
+                    ListTile(
+                      leading: const Icon(Icons.person_outline_rounded, color: AppColors.pink),
+                      title: Text(
+                        n,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textHi, fontSize: 16, fontWeight: FontWeight.w600),
+                      ),
+                      onTap: () => Navigator.of(c).pop(n),
+                    ),
+                ],
               ),
-              onTap: () => Navigator.of(c).pop(n),
             ),
+          ),
           ListTile(
             leading: const Icon(Icons.close_rounded, color: AppColors.textMid),
             title: Text(

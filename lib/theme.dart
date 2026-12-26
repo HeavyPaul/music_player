@@ -9,7 +9,7 @@ const String kAppName = 'SoundLife';
 
 /// 完整名稱（桌面圖示下面、工作切換畫面顯示的名字）。
 const String kAppFullName = 'Music Player - SoundLife';
-const String kAppVersion = '2.9.0';
+const String kAppVersion = '2.9.2';
 
 class AppColors {
   AppColors._();
@@ -49,6 +49,16 @@ ThemeData buildTheme() {
     ),
     scaffoldBackgroundColor: AppColors.base,
     canvasColor: AppColors.surface,
+    // 紫色按鈕上的字一律白色（以前是黑色，看不清楚）。
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(foregroundColor: Colors.white),
+    ),
+    // 開關打開時，圓點是白色（以前是黑色）。
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith<Color?>(
+        (Set<WidgetState> st) => st.contains(WidgetState.selected) ? Colors.white : null,
+      ),
+    ),
   );
 }
 

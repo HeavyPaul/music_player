@@ -582,7 +582,7 @@ class AlarmController extends ChangeNotifier with WidgetsBindingObserver {
 
   List<SongModel> songsFor(AlarmItem a) {
     final String s = a.source;
-    if (s == 'all') return List<SongModel>.of(app.songs);
+    if (s == 'all') return app.libraryOnly;
     if (s == 'fav') return app.favouriteSongs;
     if (s == 'recent') return app.recentSongs;
     if (s == 'most') return app.mostPlayedSongs;

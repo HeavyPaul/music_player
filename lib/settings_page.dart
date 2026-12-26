@@ -16,6 +16,7 @@ import 'eq_controller.dart';
 import 'eq_ui.dart';
 import 'fx_ui.dart';
 import 'guide_page.dart';
+import 'onboarding.dart';
 import 'i18n.dart';
 import 'play_log.dart';
 import 'playback_fx.dart';
@@ -192,17 +193,6 @@ class SettingsPage extends StatelessWidget {
                           ),
                           onTap: () => showLanguageSheet(context),
                         ),
-                        _tile(
-                          icon: Icons.refresh_rounded,
-                          title: context.tr('settings_rescan'),
-                          subtitle: context.tr('settings_rescan_sub'),
-                          onTap: () {
-                            app.loadLibrary();
-                            if (kVideoEnabled) videos.load();
-                            showToast(context, context.tr('settings_rescanning'));
-                          },
-                        ),
-                        _section(context.tr('settings_playback')),
                         if (kNativeEnabled)
                           _tile(
                             icon: Icons.ring_volume_rounded,
@@ -220,6 +210,12 @@ class SettingsPage extends StatelessWidget {
                             },
                           ),
                         _section(context.tr('settings_about')),
+                        _tile(
+                          icon: Icons.tour_rounded,
+                          title: context.tr('tour_title'),
+                          subtitle: context.tr('tour_sub'),
+                          onTap: () => unawaited(showOnboarding(context)),
+                        ),
                         _tile(
                           icon: Icons.menu_book_outlined,
                           title: context.tr('about_guide'),
@@ -239,15 +235,14 @@ class SettingsPage extends StatelessWidget {
                           subtitle: context.tr('settings_updates_sub'),
                           onTap: () => openUpdateNotes(context),
                         ),
-                        if (kShowTestPanel)
-                        _tile(
+                        if (kShowTestPanel) ...<Widget>[
+                          _section('Tester'),
+                          _tile(
                           icon: Icons.bug_report_outlined,
                           title: context.tr('playlog_title'),
                           subtitle: context.tr('playlog_sub'),
                           onTap: () => openPlayLog(context),
                         ),
-                        if (kShowTestPanel) ...<Widget>[
-                          _section('Tester'),
                           ListenableBuilder(
                             listenable: vip,
                             builder: (BuildContext c, Widget? child) {

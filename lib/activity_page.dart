@@ -13,6 +13,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
+import 'util.dart' show prettyName;
+import 'act_detail_ui.dart' show reminderSnapshot, showAlarmJobDetail;
 import 'activity.dart';
 import 'alarm.dart';
 import 'alarm_ui.dart' show openAlarmEditor;
@@ -249,28 +251,6 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  /// 右上角的國定假日開關：點一下開（自動判斷國家、下載三年），再點一下關。
-  void _toggleHolidays() {
-    final bool v = !holidays.on;
-    unawaited(holidays.setOn(v));
-    final String cc = holidays.country.isEmpty ? '?' : holidays.country;
-    showToast(context, v ? context.tr('hol_on_msg', <String, String>{'cc': cc}) : context.tr('hol_off_msg'));
-  }
-
-  /// 長按：自己指定國家（兩個英文字母）；留空就回到自動。
-  Future<void> _pickHolidayCountry() async {
-    final String? v = await askText(
-      context,
-      title: context.tr('hol_country_title'),
-      initial: holidays.manual ? holidays.country : '',
-      hint: 'US / TW / JP',
-      okLabel: context.tr('save'),
-      maxLength: 2,
-    );
-    if (v == null) return;
-    await holidays.setCountry(v);
-  }
-
   /// 點一下這一列：左上角的紅點就不見了。
   VoidCallback _seen(int at, VoidCallback f) => () {
         if (!_dotGone.contains(at)) setState(() => _dotGone.add(at));
@@ -328,34 +308,47 @@ class _ActivityPageState extends State<ActivityPage> {
             ],
           )
         : Text(label);
-    // 四個分頁剛好排滿螢幕寬度：字會自己縮小，不用左右滑，每個分頁的小紅點都看得到。
+    // 四個分頁一樣寬、一樣高，剛好排滿螢幕寬度；字太長會自己縮小，小紅點都看得到。
     return Expanded(
       child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: ChoiceChip(
-        label: FittedBox(fit: BoxFit.scaleDown, child: text),
-        labelPadding: EdgeInsets.zero,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        visualDensity: VisualDensity.compact,
-        selected: on,
-        showCheckmark: false,
-        onSelected: (bool v) {
-          setState(() {
-            _tab = i;
-            _dropUndo();
-          });
-          if (i == 0) ActivityLog.instance.markSeen();
-          if (i == 3) ActivityLog.instance.markHistorySeen();
-        },
-        selectedColor: AppColors.violet,
-        backgroundColor: AppColors.glass,
-        labelStyle: TextStyle(
-          color: on ? Colors.white : AppColors.textMid,
-          fontWeight: FontWeight.w700,
-          fontSize: 13.5,
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: Material(
+          color: on ? AppColors.violet : AppColors.glass,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: on ? AppColors.violet : AppColors.line),
+          ),
+          child: InkWell(
+            customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            onTap: () {
+              setState(() {
+                _tab = i;
+                _dropUndo();
+              });
+              if (i == 0) ActivityLog.instance.markSeen();
+              if (i == 3) ActivityLog.instance.markHistorySeen();
+            },
+            child: SizedBox(
+              height: 38,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: DefaultTextStyle(
+                      style: TextStyle(
+                        color: on ? Colors.white : AppColors.textMid,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                      child: text,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-        side: const BorderSide(color: AppColors.line),
-      ),
       ),
     );
   }
@@ -630,7 +623,7 @@ class _ActivityPageState extends State<ActivityPage> {
             if (v) return;
             a.on = false;
             unawaited(alarms.save());
-            ActivityLog.instance.add(ActKind.job, context.tr('act_alarm_off', <String, String>{'t': time}), go: 'alarm', names: <String>[context.tr('act_by_you_off')]);
+            ActivityLog.instance.add(ActKind.job, context.tr('act_alarm_off', <String, String>{'t': time}), go: 'alarm', ref: a.id, steps: const <String>['off'], names: <String>[context.tr('act_by_you_off')]);
           },
         ),
       ),
@@ -695,7 +688,7 @@ class _ActivityPageState extends State<ActivityPage> {
                   onPressed: () {
                     Navigator.of(sc).pop();
                     alarms.removeReminder(a);
-                    ActivityLog.instance.add(ActKind.job, trNow('rem_deleted'), go: 'alarm', names: <String>[trNow('act_by_you_del')]);
+                    ActivityLog.instance.add(ActKind.job, trNow('rem_deleted'), go: 'alarm', remind: true, steps: <String>[reminderSnapshot(a)], names: <String>[trNow('act_by_you_del')]);
                   },
                   child: Text(sc.tr('delete')),
                 ),
@@ -967,6 +960,33 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
+  /// 每一種通知用不同的圖示和顏色：鬧鐘（粉紅）、倒數（橘黃沙漏）、提醒（橘色日曆）、睡眠（紫色月亮）、碼錶（青色）。
+  ({IconData icon, Color color}) _look(ActEvent e) {
+    final String mark = e.steps.isNotEmpty ? e.steps.first : '';
+    switch (e.kind) {
+      case ActKind.rang:
+        if (e.remind) return (icon: Icons.event_available_rounded, color: AppColors.orange);
+        if (e.ref == null) return (icon: Icons.hourglass_bottom_rounded, color: AppColors.amber);
+        return (icon: Icons.alarm_on_rounded, color: AppColors.pink);
+      case ActKind.job:
+        if (e.go == 'alarm') {
+          if (e.remind) return (icon: Icons.event_busy_rounded, color: AppColors.orange);
+          if (mark == 'on') return (icon: Icons.alarm_on_rounded, color: AppColors.pink);
+          if (mark == 'off') return (icon: Icons.alarm_off_rounded, color: AppColors.pink);
+          return (icon: Icons.hourglass_disabled_rounded, color: AppColors.amber);
+        }
+        return (icon: _icon(e.kind), color: AppColors.pink);
+      case ActKind.sleep:
+        return (icon: Icons.bedtime_rounded, color: AppColors.violetSoft);
+      case ActKind.watch:
+        return (icon: Icons.timer_outlined, color: AppColors.cyan);
+      case ActKind.deleted:
+        return (icon: _icon(e.kind), color: AppColors.rose);
+      default:
+        return (icon: _icon(e.kind), color: AppColors.pink);
+    }
+  }
+
   IconData _icon(ActKind k) {
     switch (k) {
       case ActKind.job:
@@ -1003,6 +1023,9 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool toVideos = tappable && e.kind == ActKind.job && e.go == 'videos';
     final bool sleepInfo = tappable && e.kind == ActKind.sleep && e.steps.length >= 2;
     final bool toUpdates = tappable && e.kind == ActKind.job && e.go == 'updates';
+    final bool jobInfo = tappable && e.kind == ActKind.job && e.go == 'alarm';
+    // 失敗的通知：列表只留標題，點進去才看原因。
+    final bool failInfo = tappable && e.kind == ActKind.job && e.go == null && e.names.isNotEmpty;
     // 加進歌單／最愛：點開看加了哪些歌
     final bool listInfo = tappable &&
         (e.kind == ActKind.plist || e.kind == ActKind.favOn || e.kind == ActKind.favOff || e.kind == ActKind.backup) &&
@@ -1022,15 +1045,16 @@ class _ActivityPageState extends State<ActivityPage> {
         }
       }
     }
+    final ({IconData icon, Color color}) look = _look(e);
     final Widget row = _row(
-      _icon(e.kind),
-      e.kind == ActKind.deleted ? AppColors.rose : AppColors.pink,
+      look.icon,
+      look.color,
       title,
-      sub: (e.kind == ActKind.job && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
+      sub: (e.kind == ActKind.job && e.go == 'alarm' && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
           (clockOnly ? fmtClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
       lines: newFile ? 1 : 2,
-      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates)
+      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || failInfo)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -1042,6 +1066,10 @@ class _ActivityPageState extends State<ActivityPage> {
     VoidCallback? long;
     if (toVideos) {
       tap = _openVideos;
+    } else if (jobInfo) {
+      tap = () => unawaited(showAlarmJobDetail(context, e));
+    } else if (failInfo) {
+      tap = () => unawaited(_showFail(e));
     } else if (ring) {
       tap = () => unawaited(showRingDetail(context, e));
     } else if (countdown) {
@@ -1066,6 +1094,51 @@ class _ActivityPageState extends State<ActivityPage> {
       onTap: _seen(e.at, tap),
       onLongPress: long,
       child: row,
+    );
+  }
+
+  /// 失敗的那一列點開：發生了什麼、原因（白話）、什麼時候。
+  Future<void> _showFail(ActEvent e) async {
+    if (!mounted) return;
+    await showAppSheet<void>(
+      context,
+      (BuildContext sc) => SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const SheetHandle(),
+            SheetTitle(e.text),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
+              child: Text(fmtStamp(e.at), style: const TextStyle(color: AppColors.textLow, fontSize: 13)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Icon(Icons.info_outline_rounded, color: AppColors.amber, size: 22),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      '${sc.tr('act_fail_why')}\n${e.names.first}',
+                      style: const TextStyle(color: AppColors.textHi, fontSize: 15.5, height: 1.4),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton(onPressed: () => Navigator.of(sc).pop(), child: Text(sc.tr('act_back'))),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1182,7 +1255,10 @@ class _ActivityPageState extends State<ActivityPage> {
       }
       if (!mounted) return;
       if (f == null) {
-        noteFail(context.tr('act_rec_gone'));
+        noteFail(
+          context.tr('rec_gone_t', <String, String>{'n': prettyName(_baseName(rp), e.at)}),
+          why: context.tr('rec_gone_why'),
+        );
         return;
       }
       final RecordingFile file = f;
@@ -1244,6 +1320,7 @@ class _ActivityPageState extends State<ActivityPage> {
         return;
       }
       ActivityLog.instance.noteRenamed(e, current);
+      if (e.rec != null || e.photo != null) ActivityLog.instance.noteItemRename(current, n);
       final String key = e.photo != null ? 'act_new_photo' : (e.rec != null ? 'act_new_rec' : 'act_new_video');
       ActivityLog.instance.renamedTo(e, context.tr(key, <String, String>{'name': n}));
     }
@@ -1580,7 +1657,21 @@ class _ActivityPageState extends State<ActivityPage> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                _head(c2.tr('now_playing'), icon: Icons.graphic_eq_rounded, color: AppColors.cyan),
+                _head(
+                  c2.tr('now_playing'),
+                  icon: Icons.graphic_eq_rounded,
+                  color: AppColors.cyan,
+                  action: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      side: const BorderSide(color: AppColors.pink),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () => unawaited(app.forceStop()),
+                    child: Text(c2.tr('act_clear_all'), style: const TextStyle(color: AppColors.pink, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
+                ),
                 InkWell(
                   borderRadius: BorderRadius.circular(14),
                   onTap: () => openPlayer(c2),
@@ -1861,8 +1952,8 @@ class _ActivityPageState extends State<ActivityPage> {
       child: _row(
         first is PlayRecord
             ? (first.media == 0 ? Icons.music_note_rounded : (first.media == 1 ? Icons.podcasts_rounded : Icons.radio_rounded))
-            : _icon((first as ActEvent).kind),
-        first is PlayRecord ? (first.media == 0 ? AppColors.violetSoft : AppColors.cyan) : AppColors.pink,
+            : _look(first as ActEvent).icon,
+        first is PlayRecord ? (first.media == 0 ? AppColors.violetSoft : AppColors.cyan) : _look(first as ActEvent).color,
         first is PlayRecord ? first.title : (first as ActEvent).text,
         sub: when,
         badge: g.items.length,
@@ -2182,21 +2273,6 @@ class _ActivityPageState extends State<ActivityPage> {
                             style: const TextStyle(color: AppColors.textHi, fontSize: 22, fontWeight: FontWeight.w800),
                           ),
                         ),
-                        if (_tab == 1)
-                          ListenableBuilder(
-                            listenable: holidays,
-                            builder: (BuildContext hc, Widget? hw) => GestureDetector(
-                              onLongPress: () => unawaited(_pickHolidayCountry()),
-                              child: IconButton(
-                                tooltip: hc.tr('hol_title'),
-                                icon: Icon(
-                                  Icons.celebration_rounded,
-                                  color: holidays.on ? AppColors.pink : AppColors.textMid,
-                                ),
-                                onPressed: () => _toggleHolidays(),
-                              ),
-                            ),
-                          ),
                         if (_tab == 3)
                           Padding(
                             padding: const EdgeInsets.only(right: 4),
@@ -2236,7 +2312,7 @@ class _ActivityPageState extends State<ActivityPage> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(13, 8, 13, 0),
+                    padding: const EdgeInsets.fromLTRB(13, 10, 13, 4),
                     child: Row(
                       children: <Widget>[
                         _chip(context.tr('act_tab_notes'), 0),

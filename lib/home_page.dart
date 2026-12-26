@@ -18,7 +18,9 @@ import 'controller.dart';
 import 'i18n.dart';
 import 'list_pages.dart';
 import 'media_ui.dart';
+import 'onboarding.dart';
 import 'online.dart';
+import 'backup_ui.dart' show remindBackupIfDue;
 import 'online_ui.dart';
 import 'lyrics_service.dart';
 import 'player_page.dart';
@@ -29,6 +31,7 @@ import 'settings_page.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'trash_page.dart';
+import 'video_library.dart';
 import 'widgets.dart';
 
 class HomePage extends StatefulWidget {
@@ -41,7 +44,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _tab;
   final SongSelection _sel = SongSelection();
 
@@ -59,15 +62,35 @@ class _HomePageState extends State<HomePage>
       if (mounted) setState(() {});
     });
     alarms.showInShell = _showAlarmTab;
+    WidgetsBinding.instance.addObserver(this);
     // 等第一個畫面出來之後才開始讀歌、跳權限視窗。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       lyricsCtl.attach();
       app.init();
+      if (mounted) {
+        unawaited(maybeShowOnboarding(context));
+        unawaited(remindBackupIfDue());
+      }
     });
+  }
+
+  int _lastScanMs = 0;
+
+  /// 回到 App 的時候，自動找一次手機裡新放進來的音樂（取代以前設定裡的「重新掃描」）。
+  /// 一分鐘內最多找一次，不跳權限視窗。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastScanMs < 60000 || app.loading) return;
+    _lastScanMs = now;
+    unawaited(app.loadLibrary(silent: true));
+    if (kVideoEnabled) unawaited(videos.load());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     alarms.showInShell = null;
     _tab.dispose();
     _sel.dispose();

@@ -38,6 +38,9 @@ class AccountController extends ChangeNotifier {
   /// 正在登入中（用來把按鈕暫時關掉）。
   bool busy = false;
 
+  /// 最近一次登入失敗的原因代碼（只在測試版顯示給開發者看）。
+  String lastError = '';
+
   Future<void>? _init;
 
   /// 這個版本有沒有登入功能（精簡版的替身是 false）。
@@ -99,6 +102,7 @@ class AccountController extends ChangeNotifier {
       await _save();
       return SignInResult.ok;
     } catch (e) {
+      lastError = '$e';
       // 使用者自己按返回，不算錯誤。
       if ('$e'.toLowerCase().contains('cancel')) return SignInResult.cancelled;
       return SignInResult.failed;

@@ -82,7 +82,7 @@ class HolidayStore extends ChangeNotifier {
   static final HolidayStore instance = HolidayStore._();
 
   bool _loaded = false;
-  bool _on = false;
+  bool _on = true; // 節日一律開著（沒有開關了），國家自動用手機的地區
 
   /// 手動指定的國家（兩個英文字母，例如 US、TW）。空的就是自動用手機的地區。
   String _manual = '';
@@ -120,7 +120,7 @@ class HolidayStore extends ChangeNotifier {
     if (_loaded) return;
     try {
       final SharedPreferences p = await SharedPreferences.getInstance();
-      _on = p.getBool('hol_on') ?? false;
+      _on = true;
       final String m = (p.getString('hol_cc') ?? '').trim().toUpperCase();
       _manual = m.length == 2 ? m : '';
       final Object? j = jsonDecode(p.getString('hol_data') ?? '{}');

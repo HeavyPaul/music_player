@@ -10,6 +10,61 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.2', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Changed: failed items now say what and why.',
+      'New: renaming a song, artist, video or recording is noted in Activity.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 失敗訊息說明是什麼、為什麼',
+      '新增 - 改歌名、歌手、影片、錄音名字會通知',
+    ],
+    'zh_CN': <String>[
+      '修改 - 失败消息说明是什么、为什么',
+      '新增 - 改歌名、歌手、影片、录音名字会通知',
+    ],
+  }, <String>[
+    'noteFail 多一個 why：列表標題寫是什麼東西（例如找不到錄音：名字），點開才看原因。已套用：錄音不見了、猜歌手找不到／沒網路、拆不開歌名。',
+    'editSong 改歌名、歌手各記一則通知；影片改名、錄音改名（錄音頁和通知頁）、相片改名記「已改名：舊 → 新」。',
+    '都還沒在實機測。',
+  ]),
+  UpdateNote('2.9.1', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'New: quick tour for new users.',
+      'New: tap an item in Recent to see details; give back a countdown or reminder.',
+      'New: guess artist shows up to 10 names.',
+      'Changed: backup and restore now include everything.',
+      'Changed: clips, merges and recordings only live in Clip & Merge.',
+      'Changed: settings reordered, ringtone picker has playlists, names are shorter.',
+    ],
+    'zh_TW': <String>[
+      '新增 - 新手提示',
+      '新增 - 「最近」點進去看詳細，可返還',
+      '新增 - 猜歌手最多 10 位',
+      '修改 - 備份還原包含全部資料',
+      '修改 - 剪輯、合併、錄音只放在 Clip & Merge',
+      '修改 - 設定重排、換音效可選歌單、名字變短',
+    ],
+    'zh_CN': <String>[
+      '新增 - 新手提示',
+      '新增 - “最近”点进去看详细，可返还',
+      '新增 - 猜歌手最多 10 位',
+      '修改 - 备份还原包含全部资料',
+      '修改 - 剪辑、合并、录音只放在 Clip & Merge',
+      '修改 - 设置重排、换音效可选歌单、名字变短',
+    ],
+  }, <String>[
+    '通知頁：鬧鐘開關、取消倒數、刪提醒也進「最近」；滿 24 小時才搬到歷史記錄（兩邊不重複）。ActEvent.shared 加入 go==alarm 的 job。',
+    '新增 act_detail_ui.dart：鬧鐘開／關詳細（返回／暫停／重新開始）、倒數取消與提醒刪除可「返還」；鬧鐘響了和倒數結束的詳細也改成同樣按鈕。',
+    '每種通知不同圖示顏色（_look）；失敗訊息列表只顯示標題，點開才有原因（去掉原始錯誤字，測試版才多帶）。',
+    '長檔名用 prettyName 變短（util.dart）：新影片、新相片、新錄音、新歌、歌曲列表都套用。',
+    '剪輯／合併／錄音：用檔案位置和名字認出（looksMadeHere），不顯示在歌曲清單、搜尋、全部歌曲；啟動時自動補進 Clip & Merge。',
+    '備份：dumpPrefs 把所有設定（扣掉登入、會員、已另外備份的）都放進備份，還原時歌曲編號自動換新；還原前確認，報告列出全部，設定要重開 App 才生效。',
+    '設定頁重排（Rescan 拿掉，改成回到 App 自動找歌，一分鐘最多一次）；換音效用鬧鐘同款選擇視窗（沒有內建鈴聲，因為內建鈴聲不是檔案）。',
+    '活動頁分頁改成等寬；日曆彩帶圖示拿掉，節日永遠開著、國家跟手機；Now playing 加 Clear all（強制停止）。',
+    '新手提示 onboarding.dart（4 張卡；升級上來的人不會看到；設定裡有「快速導覽」）；超過一個月沒備份在歷史記錄留一則提醒。',
+    '沒做：漏響鬧鐘提醒、刪掉的錄音留 30 天（要改原生程式，沒辦法在沒測試的情況下做）。全部都還沒在實機測。',
+  ]),
   UpdateNote('2.9.0', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New: sign in with Google.',

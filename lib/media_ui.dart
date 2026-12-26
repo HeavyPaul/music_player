@@ -15,6 +15,7 @@ import 'theme.dart';
 import 'video_ui.dart';
 import 'widgets.dart';
 import 'bg_job.dart' show noteFail;
+import 'util.dart' show prettyName;
 
 /// 影片分頁：最上面三個標籤，下面各放各的內容（用到才建出來）。
 class MediaSection extends StatefulWidget {
@@ -212,7 +213,7 @@ class _PhotosSectionState extends State<PhotosSection> with WidgetsBindingObserv
         if (!before.contains(p.id)) {
           ActivityLog.instance.add(
             ActKind.added,
-            trNow('act_new_photo', <String, String>{'name': p.title}),
+            trNow('act_new_photo', <String, String>{'name': prettyName(p.title)}),
             photo: '${p.id}',
             names: <String>[p.title],
           );

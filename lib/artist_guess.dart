@@ -17,6 +17,9 @@ String _stripBrackets(String s) => s.replaceAll(RegExp(r'[\(\[].*?[\)\]]'), ' ')
 String _norm(String s) =>
     _stripBrackets(s).toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
 
+/// 最多列出幾位歌手給你挑。
+const int kMaxGuess = 10;
+
 class ArtistGuesser {
   /// 回傳找到的歌手（最多 3 位，最可能的排最前面）；找不到就是空的；網路問題丟 [GuessNetworkError]。
   static Future<List<String>> candidates(String title, int? lengthMs) async {
@@ -31,11 +34,22 @@ class ArtistGuesser {
       stores.add(AppStrings.currentCode == 'zh_CN' ? 'TW' : 'CN');
     }
     stores.add('US');
+    // 每個商店都找，湊到 10 位為止（至少要有 5～10 位可以挑；不同商店找到同一位歌手只算一位）。
+    final List<String> out = <String>[];
+    final Set<String> seen = <String>{};
+    GuessNetworkError? netErr;
     for (final String c in stores) {
-      final List<String> a = await _lookup(title, lengthMs, c);
-      if (a.isNotEmpty) return a;
+      try {
+        for (final String a in await _lookup(title, lengthMs, c)) {
+          if (seen.add(a.toLowerCase())) out.add(a);
+        }
+      } on GuessNetworkError catch (e) {
+        netErr = e;
+      }
+      if (out.length >= kMaxGuess) break;
     }
-    return <String>[];
+    if (out.isEmpty && netErr != null) throw netErr;
+    return out.take(kMaxGuess).toList();
   }
 
   static Future<List<String>> _lookup(String title, int? lengthMs, String country) async {
@@ -45,7 +59,7 @@ class ArtistGuesser {
       'term': _stripBrackets(title),
       'media': 'music',
       'entity': 'song',
-      'limit': '15',
+      'limit': '50',
       'country': country,
     });
     final HttpClient client = HttpClient();
@@ -65,6 +79,7 @@ class ArtistGuesser {
       final int len = lengthMs ?? 0;
       final bool hasLen = len > 0;
       final List<Map<String, dynamic>> same = <Map<String, dynamic>>[];
+      final List<Map<String, dynamic>> related = <Map<String, dynamic>>[];
       for (final Object? e in r) {
         if (e is Map<String, dynamic> && e['trackName'] is String && e['artistName'] is String) {
           final String tn = _norm(e['trackName'] as String);
@@ -73,33 +88,33 @@ class ArtistGuesser {
               tn.length >= 4 &&
               key.length >= 4 &&
               (key.startsWith(tn) || tn.startsWith(key));
-          if (tn == key || loose) same.add(e);
+          if (tn == key || loose) {
+            same.add(e);
+          } else if (tn.length >= 2 && (tn.contains(key) || key.contains(tn))) {
+            related.add(e); // 歌名只有一部分一樣：排在後面，讓你多幾個可以挑
+          }
         }
       }
-      if (same.isEmpty) return <String>[];
-      // 不同歌手各留一個（保留 Apple 的排序），最多 3 位。
-      List<String> distinct(Iterable<Map<String, dynamic>> list) {
-        final List<String> out = <String>[];
-        final Set<String> seen = <String>{};
+      // 不同歌手各留一個（保留 Apple 的排序）。
+      final List<String> out = <String>[];
+      final Set<String> seen = <String>{};
+      void addAll(Iterable<Map<String, dynamic>> list) {
         for (final Map<String, dynamic> e in list) {
           final String a = e['artistName'] as String;
           if (seen.add(a.toLowerCase())) out.add(a);
         }
-        return out.take(3).toList();
       }
 
+      // 排序：長度相近的最前面，接著歌名一樣的，最後是歌名有一部分一樣的。
       if (hasLen) {
-        // 長度相近（差 8 秒內）的結果優先。
-        final List<Map<String, dynamic>> near = <Map<String, dynamic>>[
+        addAll(<Map<String, dynamic>>[
           for (final Map<String, dynamic> e in same)
             if (e['trackTimeMillis'] is num && ((e['trackTimeMillis'] as num).toInt() - len).abs() <= 8000) e,
-        ];
-        if (near.isNotEmpty) return distinct(near);
-        // 沒有長度相近的：只有一位歌手時才列出來。
-        final List<String> all = distinct(same);
-        return all.length == 1 ? all : <String>[];
+        ]);
       }
-      return distinct(same);
+      addAll(same);
+      addAll(related);
+      return out.take(kMaxGuess).toList();
     } on GuessNetworkError {
       rethrow;
     } on TimeoutException {

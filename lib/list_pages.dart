@@ -107,7 +107,9 @@ class _SongListPageState extends State<SongListPage> {
   Future<void> _addSongs(BuildContext context) async {
     final UserPlaylist p = widget.playlist!;
     final List<SongModel> pool =
-        app.songs.where((SongModel s) => !p.songIds.contains(s.id)).toList();
+        (p.name == AppController.kCutsPlaylistName ? app.songs : app.libraryOnly)
+            .where((SongModel s) => !p.songIds.contains(s.id))
+            .toList();
     final List<SongModel>? picked = await showAppSheet<List<SongModel>>(
       context,
       (BuildContext c) => _AddSongsSheet(songs: pool),
@@ -352,7 +354,7 @@ class _SearchPageState extends State<SearchPage> {
 
   List<SongModel> _results() {
     if (_q.isEmpty) return <SongModel>[];
-    return app.songs.where((SongModel s) {
+    return app.libraryOnly.where((SongModel s) {
       return s.title.toLowerCase().contains(_q) ||
           artistOf(s).toLowerCase().contains(_q) ||
           albumOf(s).toLowerCase().contains(_q);

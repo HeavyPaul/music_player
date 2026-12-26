@@ -1,6 +1,7 @@
 // 這個檔案管「備份與還原」的畫面動作：存成備份檔、從備份檔還原，還有還原完的報告。
 // 資料怎麼整理在 backup.dart 和 controller.dart；系統的「儲存檔案／選擇檔案」視窗在 native_tools.dart。
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -19,6 +20,7 @@ import 'native_tools.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'bg_job.dart' show noteFail;
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 把資料存成備份檔。Android 會跳出「儲存檔案」視窗，可以選手機或 Google 雲端硬碟。
 Future<({String text, List<String> lines})> _makeBackup() async {
@@ -60,7 +62,7 @@ Future<void> backupSave(BuildContext context) async {
     if (!context.mounted) return;
     if (r.status == FileStatus.ok) {
       ActivityLog.instance.add(ActKind.backup, trNow('bk_done'), names: lines);
-      showToast(context, context.tr('backup_saved'));
+      unawaited(_markBackedUp());
     } else if (r.status == FileStatus.error) {
       noteFail(context.tr('backup_failed'));
     }
@@ -105,8 +107,17 @@ Future<void> backupRestore(BuildContext context) async {
 
 /// 把備份文字還原回 App，最後跳出報告。
 Future<void> _applyRestore(BuildContext context, String text) async {
+  // 還原會把備份裡的設定和資料放回來，先確認一下，免得按錯。
+  final bool go = await askConfirm(
+    context,
+    title: context.tr('restore_confirm_title'),
+    message: context.tr('restore_confirm_msg'),
+    okLabel: context.tr('restore_confirm_ok'),
+  );
+  if (!go || !context.mounted) return;
   RestoreReport rep = await app.restoreBackup(text);
   List<String> extra = <String>[];
+  List<String> lines = <String>[];
   if (rep.status == RestoreStatus.ok) {
     rep = await _restoreAlarms(text, rep);
     final Map<String, dynamic>? data = parseBackup(text);
@@ -118,7 +129,7 @@ Future<void> _applyRestore(BuildContext context, String text) async {
         extra = <String>[];
       }
     }
-    final List<String> lines = <String>[
+    lines = <String>[
       if (rep.playlists > 0) trNow('bk_l_pl', <String, String>{'n': '${rep.playlists}'}),
       if (rep.favorites > 0) trNow('bk_l_fav', <String, String>{'n': '${rep.favorites}'}),
       if (rep.clips > 0) trNow('bk_l_clips', <String, String>{'n': '${rep.clips}'}),
@@ -129,7 +140,7 @@ Future<void> _applyRestore(BuildContext context, String text) async {
     ActivityLog.instance.add(ActKind.backup, trNow('bk_restored'), names: lines);
   }
   if (!context.mounted) return;
-  await _showReport(context, rep);
+  await _showReport(context, rep, lines);
 }
 
 /// 備份裡的鬧鐘：只加這支手機上還沒有的（歌、歌單、片段的編號換成這支手機的），鬧鐘的設定也一起還原。
@@ -167,7 +178,7 @@ Future<RestoreReport> _restoreAlarms(String text, RestoreReport rep) async {
   return rep.withAlarms(added);
 }
 
-Future<void> _showReport(BuildContext context, RestoreReport r) {
+Future<void> _showReport(BuildContext context, RestoreReport r, List<String> lines) {
   String body = '';
   if (r.status == RestoreStatus.badFile) {
     body = context.tr('restore_bad_file');
@@ -186,6 +197,9 @@ Future<void> _showReport(BuildContext context, RestoreReport r) {
     if (!r.changedAnything) {
       body = '$body\n\n${context.tr('restore_nothing_new')}';
     }
+    if (lines.isNotEmpty) {
+      body = '$body\n\n${context.tr('restore_also')}\n${lines.map((String l) => '• $l').join('\n')}';
+    }
     if (r.missing > 0) {
       final String more = context.tr(
         'restore_missing',
@@ -197,6 +211,11 @@ Future<void> _showReport(BuildContext context, RestoreReport r) {
   final String title = context.tr(
     r.status == RestoreStatus.ok ? 'restore_title' : 'backup_restore',
   );
+  // 設定放回去之後，要重新開啟 App 才會全部生效。
+  final bool reopen = kNativeEnabled && r.status == RestoreStatus.ok && lastPrefsRestored > 0;
+  if (reopen) {
+    body = '$body\n\n${context.tr('restore_reopen')}';
+  }
   return showDialog<void>(
     context: context,
     builder: (BuildContext ctx) {
@@ -225,9 +244,17 @@ Future<void> _showReport(BuildContext context, RestoreReport r) {
             onPressed: () => Navigator.of(ctx).pop(),
             child: Text(
               ctx.tr('ok'),
-              style: const TextStyle(color: AppColors.pink),
+              style: TextStyle(color: reopen ? AppColors.textMid : AppColors.pink),
             ),
           ),
+          if (reopen)
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                unawaited(nativeTools.closeApp());
+              },
+              child: Text(ctx.tr('restore_close_now'), style: const TextStyle(color: AppColors.pink)),
+            ),
         ],
       );
     },
@@ -237,13 +264,12 @@ Future<void> _showReport(BuildContext context, RestoreReport r) {
 /// 把備份放到 Google 雲端（覆蓋雲端上舊的那一份）。
 Future<void> cloudBackupSave(BuildContext context) async {
   if (!account.signedIn) return;
-  showToast(context, context.tr('cloud_working'), keep: true);
   final ({String text, List<String> lines}) made = await _makeBackup();
   final CloudResult r = await cloudUpload(made.text);
   if (!context.mounted) return;
   if (r.status == CloudStatus.ok) {
     ActivityLog.instance.add(ActKind.backup, trNow('cloud_saved'), names: made.lines);
-    showToast(context, context.tr('cloud_saved'), keep: true);
+    unawaited(_markBackedUp());
   } else {
     noteFail(context.tr(r.status == CloudStatus.noAuth ? 'cloud_noauth' : 'cloud_failed'));
   }
@@ -252,11 +278,10 @@ Future<void> cloudBackupSave(BuildContext context) async {
 /// 從 Google 雲端拿回備份，還原回 App（只會加上這支手機上還沒有的東西）。
 Future<void> cloudBackupRestore(BuildContext context) async {
   if (!account.signedIn) return;
-  showToast(context, context.tr('cloud_working'), keep: true);
   final CloudResult r = await cloudDownload();
   if (!context.mounted) return;
   if (r.status == CloudStatus.empty) {
-    showToast(context, context.tr('cloud_empty'), keep: true);
+    noteFail(context.tr('cloud_empty'));
     return;
   }
   if (r.status != CloudStatus.ok) {
@@ -264,4 +289,38 @@ Future<void> cloudBackupRestore(BuildContext context) async {
     return;
   }
   await _applyRestore(context, r.text);
+}
+
+
+const int _kRemindDays = 30;
+
+/// 記下「剛剛備份過」（檔案或谷歌都算），一個月內不再提醒。
+Future<void> _markBackedUp() async {
+  try {
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    await p.setInt('bk_last', DateTime.now().millisecondsSinceEpoch);
+  } catch (_) {
+    // 記不到就算了。
+  }
+}
+
+/// 超過一個月沒備份，就在「活動」的歷史記錄留一則提醒（不跳視窗、不會自己上傳）。
+/// 第一次只開始計時；提醒過之後，再過一個月才會再提醒。
+Future<void> remindBackupIfDue() async {
+  try {
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final int last = p.getInt('bk_last') ?? 0;
+    final int asked = p.getInt('bk_remind') ?? 0;
+    final int ref = last > asked ? last : asked;
+    if (ref == 0) {
+      await p.setInt('bk_remind', now);
+      return;
+    }
+    if (now - ref < _kRemindDays * 24 * 3600 * 1000) return;
+    await p.setInt('bk_remind', now);
+    ActivityLog.instance.add(ActKind.backup, trNow('bk_remind'));
+  } catch (_) {
+    // 提醒不出來也沒關係。
+  }
 }

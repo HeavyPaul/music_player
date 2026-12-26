@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'i18n.dart';
+import 'util.dart' show prettyName;
 
 /// 通知的種類。（新的種類只能加在最後面：存檔裡記的是第幾個。）
 /// favOn／favOff／plist 是自己整理音樂的紀錄（加進或拿出我的最愛、加進歌單），只放在「歷史記錄」。
@@ -87,14 +88,27 @@ class ActEvent {
   /// 新相片：照片的檔案位置（點開看資訊、跳到相片頁用）。別的通知是 null。
   final String? photo;
 
-  /// 同時出現在「最近」和「歷史記錄」的紀錄（鬧鐘、倒數、提醒響了，碼錶停止）。
-  bool get shared => kind == ActKind.rang || kind == ActKind.watch || kind == ActKind.sleep;
+  /// 先在「最近」放一天、之後搬到「歷史記錄」的紀錄：鬧鐘、倒數、提醒響了，碼錶停止，睡眠定時結束，
+  /// 還有自己開關鬧鐘、取消倒數、刪除提醒（這幾種的 [go] 是 'alarm'）。
+  bool get shared =>
+      kind == ActKind.rang ||
+      kind == ActKind.watch ||
+      kind == ActKind.sleep ||
+      (kind == ActKind.job && go == 'alarm');
 
-  /// 現在「通知」頁的「最近發生的事」看得到這一則嗎。
-  bool get inRecent => shared && !hideRecent;
+  /// 發生不到 24 小時。
+  bool get isToday => DateTime.now().millisecondsSinceEpoch - at < 24 * 3600 * 1000;
 
-  /// 現在「歷史記錄」頁看得到這一則嗎。
-  bool get inHistoryView => (inHistory || shared) && !hideHist;
+  /// 現在「通知」頁的「最近發生的事」看得到這一則嗎：發生不到 24 小時，而且沒有按 ✕ 拿掉。
+  bool get inRecent => shared && !hideRecent && isToday;
+
+  /// 現在「歷史記錄」頁看得到這一則嗎。「最近」那一類的紀錄，滿 24 小時（或在「最近」按了 ✕）才搬過來，
+  /// 不會同時出現在兩邊。
+  bool get inHistoryView {
+    if (hideHist) return false;
+    if (shared) return hideRecent || !isToday;
+    return inHistory;
+  }
 
   /// 放在「歷史記錄」的（新歌、新影片、新錄音，和最愛／歌單的整理紀錄），不放在「通知」的「最近發生的事」。
   /// 背景工作做完（影片做好了、下載完成）和刪除歌曲的通知也放在這裡：「通知」只留跟時間有關的。
@@ -622,10 +636,35 @@ class ActivityLog extends ChangeNotifier {
   Map<String, Object> exportForBackup() => <String, Object>{
         'events': <Object>[for (final ActEvent e in events) e.toJson()],
         'plays': <Object>[for (final PlayRecord p in plays) p.toJson()],
+        'trash': <Object>[for (final TrashItem t in trash) t.toJson()],
       };
 
   /// 還原用：把備份裡的通知和聽歌紀錄「加進來」（已經有的不重複）。歌的編號換成這支手機的，對不到的歌就略過。
   /// 回傳 [通知新增幾筆, 聽歌紀錄新增幾筆]。
+  /// 備份裡的「已刪除」也加回來（同一時間、同一段文字的不重複）。回傳新增幾筆。
+  int importTrashFromBackup(Object? rawTrash) {
+    if (rawTrash is! List) return 0;
+    final Set<String> have = <String>{
+      for (final TrashItem t in trash)
+        if (t.event != null) '${t.event!.at}|${t.event!.kind.index}|${t.event!.text}',
+    };
+    int n = 0;
+    for (final Object? x in rawTrash) {
+      final TrashItem? t = TrashItem.fromJson(x);
+      if (t == null || t.event == null) continue; // 聽歌紀錄的編號換手機會不一樣，只還原通知
+      final ActEvent e = t.event!;
+      if (!have.add('${e.at}|${e.kind.index}|${e.text}')) continue;
+      trash.add(t);
+      n++;
+    }
+    if (n > 0) {
+      trash.sort((TrashItem a, TrashItem b) => b.deletedAt.compareTo(a.deletedAt));
+      notifyListeners();
+      unawaited(_saveTrash());
+    }
+    return n;
+  }
+
   List<int> importFromBackup(Object? rawEvents, Object? rawPlays, Map<int, int> songMap) {
     int ne = 0;
     int np = 0;
@@ -765,6 +804,12 @@ class ActivityLog extends ChangeNotifier {
     if (shown != null) e.names = <String>[shown];
     notifyListeners();
     unawaited(_saveEvents());
+  }
+
+  /// 影片、錄音、相片改了名字：記一則通知。
+  void noteItemRename(String oldName, String newName) {
+    if (oldName == newName) return;
+    add(ActKind.job, trNow('item_renamed', <String, String>{'a': prettyName(oldName), 'b': prettyName(newName)}));
   }
 
   /// 新影片、新錄音、新相片改過名字了：記下原來的名字（之後點開要顯示「從什麼改成什麼」）。

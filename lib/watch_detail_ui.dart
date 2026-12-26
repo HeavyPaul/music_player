@@ -1,8 +1,11 @@
 // 點碼錶「停止」留下的那一則通知看到的明細：什麼時候開始、什麼時候暫停、什麼時候繼續、什麼時候停止，
 // 暫停了幾次、一共暫停多久。資料在 watch_log.dart。
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'act_detail_ui.dart' show restartCountdown;
 import 'activity.dart';
 import 'i18n.dart';
 import 'sheets.dart';
@@ -116,11 +119,32 @@ class _WatchDetail extends StatelessWidget {
             child: Text(fmtStamp(event.at), style: const TextStyle(color: AppColors.textLow, fontSize: 13)),
           ),
           ...rows,
+          if (countdown && steps.length >= 2) ...<Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
+              child: Text(
+                context.tr('act_give_back_cd_ask', <String, String>{'d': _dur(steps.first.elapsedMs)}),
+                style: const TextStyle(color: AppColors.textMid, fontSize: 14.5, height: 1.4),
+              ),
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 12, 22, 12),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.tr('close'))),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.tr('act_back'))),
+                if (countdown && steps.length >= 2) ...<Widget>[
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      unawaited(restartCountdown(steps.first.elapsedMs ~/ 1000));
+                    },
+                    child: Text(context.tr('act_give_back')),
+                  ),
+                ],
+              ],
             ),
           ),
         ],

@@ -75,9 +75,12 @@ class _EditSongSheetState extends State<_EditSongSheet> {
     if (!mounted) return;
     setState(() => _guessing = false);
     if (net) {
-      noteFail(context.tr('guess_offline'));
+      noteFail(context.tr('guess_offline'), why: context.tr('guess_offline_why'));
     } else if (names.isEmpty) {
-      noteFail(context.tr('guess_none'));
+      noteFail(
+        context.tr('guess_none_t', <String, String>{'t': _title.text}),
+        why: context.tr('guess_none_why'),
+      );
     } else {
       final String? pick = await chooseGuessedArtist(context, names);
       if (pick != null && mounted) setState(() => _artist.text = pick);
@@ -173,7 +176,10 @@ class _EditSongSheetState extends State<_EditSongSheet> {
                   onPressed: () {
                     final SplitParts? r = splitArtistTitle(_title.text);
                     if (r == null) {
-                      noteFail(context.tr('split_none'));
+                      noteFail(
+                        context.tr('split_fail_t', <String, String>{'t': _title.text}),
+                        why: context.tr('split_none_t', <String, String>{'t': _title.text}),
+                      );
                       return;
                     }
                     setState(() {

@@ -15,6 +15,7 @@ import 'rec_merge.dart';
 import 'ringtone_ui.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'activity.dart' show ActivityLog;
 import 'bg_job.dart' show noteFail;
 
 class RecorderPage extends StatefulWidget {
@@ -413,7 +414,11 @@ class _RecorderPageState extends State<RecorderPage> {
     if (_playingPath == f.path) await _stopPlayback();
     final bool ok = await nativeTools.recRename(f.path, name.trim());
     if (!mounted) return;
-    if (!ok) noteFail(context.tr('rename_failed'));
+    if (!ok) {
+      noteFail(context.tr('rename_failed'));
+    } else {
+      ActivityLog.instance.noteItemRename(base, name.trim());
+    }
     await _reload();
   }
 
@@ -501,6 +506,8 @@ class _RecorderPageState extends State<RecorderPage> {
                   ],
                 ),
               ),
+              // 多選的時候，上面的時間和錄音鍵收起來，讓下面的錄音列表變大。
+              if (!(_selecting && !_recording)) ...<Widget>[
               const SizedBox(height: 10),
               Text(
                 _fmt(_seconds),
@@ -578,6 +585,7 @@ class _RecorderPageState extends State<RecorderPage> {
                   ),
                 ),
               ),
+              ],
               const SizedBox(height: 10),
               const Divider(color: AppColors.line, height: 1),
               if (_selecting) _selectHeader(context),

@@ -5,6 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'activity.dart';
 import 'alarm.dart' show rootNavKey;
+import 'config.dart' show kShowTestPanel;
 import 'i18n.dart';
 import 'native_tools.dart';
 import 'sheets.dart';
@@ -29,19 +30,20 @@ Future<void> bgFail(String message, {String? go}) async {
   } else if (code == 'format') {
     why = trNow('fail_format');
   } else {
-    why = r[1].isEmpty ? trNow('fail_other') : '${trNow('fail_other')} (${r[1]})';
+    // 一般使用者只看白話；測試版才多帶原始的錯誤字，方便回報問題。
+    why = (r[1].isEmpty || !kShowTestPanel) ? trNow('fail_other') : '${trNow('fail_other')} (${r[1]})';
   }
   ActivityLog.instance.add(ActKind.job, message, go: go, names: <String>[why]);
 }
 
 /// 記一則通知（不跳提示）：沒有背景工作可看原因的小失敗。
-void noteFail(String message) {
+void noteFail(String message, {String? why}) {
   final ActivityLog log = ActivityLog.instance;
   if (log.events.isNotEmpty && log.events.first.text == message &&
       DateTime.now().millisecondsSinceEpoch - log.events.first.at < 5000) {
     return; // 幾秒內一模一樣的不重複記
   }
-  log.add(ActKind.job, message);
+  log.add(ActKind.job, message, names: why == null ? const <String>[] : <String>[why]);
 }
 
 /// 只跳一則提示，不記進「活動」的通知（例如「這首歌一開始就播完」這種不是背景工作的訊息）。

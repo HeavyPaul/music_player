@@ -63,3 +63,51 @@ double? _wholeNumber(String p) {
   if (v == null) return null;
   return v.toDouble();
 }
+
+
+/// 長檔名變短、好看：App 自己做出來的檔名（Soundlight_20261225_231500、
+/// 「歌名 0 00-0 30 20261225_201701」、合併的「A + B 0 00-0 30 …」）去掉一長串數字，後面加上日期。
+/// 一般歌名原封不動。[atMs] 是找不到日期時用的時間（毫秒）。
+String prettyName(String raw, [int? atMs]) {
+  final String name = raw.trim();
+  String two(int n) => n.toString().padLeft(2, '0');
+  String stamp(DateTime d) => '${d.month}/${d.day} ${two(d.hour)}:${two(d.minute)}';
+  final RegExp dt = RegExp(r'(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})?');
+  DateTime? when;
+  final RegExpMatch? m = dt.firstMatch(name);
+  if (m != null) {
+    final int y = int.parse(m.group(1)!);
+    final int mo = int.parse(m.group(2)!);
+    final int d = int.parse(m.group(3)!);
+    final int h = int.parse(m.group(4)!);
+    final int mi = int.parse(m.group(5)!);
+    if (y >= 2000 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h < 24 && mi < 60) {
+      when = DateTime(y, mo, d, h, mi);
+    }
+  }
+  final DateTime fallback = DateTime.fromMillisecondsSinceEpoch(atMs ?? DateTime.now().millisecondsSinceEpoch);
+  // 「Soundlight_20261225_231500」整個都是機器名字：只留日期。
+  if (RegExp(r'^Soundlight_\d{8}_\d{4,6}').hasMatch(name)) {
+    return stamp(when ?? fallback);
+  }
+  // 「Recording 2026-12-25 14.54.47」：留「Recording」加上日期時間（不要秒）。
+  final RegExpMatch? rc = RegExp(r'^(Recording)\s+(\d{4})-(\d{2})-(\d{2})\s+(\d{2})[.:](\d{2})').firstMatch(name);
+  if (rc != null) {
+    return '${rc.group(1)} · ${int.parse(rc.group(3)!)}/${int.parse(rc.group(4)!)} ${rc.group(5)}:${rc.group(6)}';
+  }
+  // 「歌名 0 00-0 30 20261225_201701…」：把時間範圍和後面那串切掉。
+  final RegExp tail = RegExp(r'\s+\d+ \d{2}-\d+ \d{2}\b.*$');
+  final RegExpMatch? t = tail.firstMatch(name);
+  if (t != null) {
+    String head = name.substring(0, t.start).trim();
+    if (head.isEmpty) head = name;
+    return '$head · ${stamp(when ?? fallback)}';
+  }
+  // 只有尾巴是日期時間（沒有時間範圍）：「歌名 20261225_201701」。
+  final RegExp dateTail = RegExp(r'[\s_]+\d{8}_\d{4,6}$');
+  final RegExpMatch? dtm = dateTail.firstMatch(name);
+  if (dtm != null && dtm.start > 0) {
+    return '${name.substring(0, dtm.start).trim()} · ${stamp(when ?? fallback)}';
+  }
+  return raw;
+}

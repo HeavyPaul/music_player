@@ -260,8 +260,17 @@ class AccountPage extends StatelessWidget {
     if (r == SignInResult.notConfigured) {
       noteFail(context.tr('acct_not_set_up'));
     } else if (r == SignInResult.failed) {
-      noteFail(context.tr('acct_sign_in_failed'));
+      noteFail(_withCode(context.tr('acct_sign_in_failed')));
+    } else if (r == SignInResult.cancelled) {
+      noteFail(_withCode(context.tr('acct_sign_in_cancelled')));
     }
+  }
+
+  /// 測試版才在後面加上錯誤代碼（上架版不顯示）。
+  String _withCode(String msg) {
+    if (!kShowTestPanel || account.lastError.isEmpty) return msg;
+    final String e = account.lastError;
+    return '$msg\n[${e.length > 120 ? e.substring(0, 120) : e}]';
   }
 
   Future<void> _manage(BuildContext context) async {

@@ -225,7 +225,10 @@ class _ActionsRow extends StatelessWidget {
 Future<void> _toolSplit(BuildContext context, SongModel song) async {
   final SplitParts? r = splitArtistTitle(song.title);
   if (r == null) {
-    noteFail(context.tr('split_none'));
+    noteFail(
+      context.tr('split_fail_t', <String, String>{'t': song.title}),
+      why: context.tr('split_none_t', <String, String>{'t': song.title}),
+    );
     return;
   }
   await app.editSong(song, title: r.title, artist: r.artist);
@@ -251,9 +254,12 @@ Future<void> _toolGuess(BuildContext context, SongModel song) async {
   }
   if (!context.mounted) return;
   if (offline) {
-    noteFail(context.tr('guess_offline'));
+    noteFail(context.tr('guess_offline'), why: context.tr('guess_offline_why'));
   } else if (names.isEmpty) {
-    noteFail(context.tr('guess_none'));
+    noteFail(
+      context.tr('guess_none_t', <String, String>{'t': song.title}),
+      why: context.tr('guess_none_why'),
+    );
   } else {
     final String? pick = await chooseGuessedArtist(context, names);
     if (pick == null) return;

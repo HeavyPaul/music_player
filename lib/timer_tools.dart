@@ -145,7 +145,16 @@ class CountdownController extends ChangeNotifier {
 
   Future<void> cancel() async {
     if (_endMs > _nowMs()) {
-      ActivityLog.instance.add(ActKind.job, trNow('act_cd_cancelled'), go: 'alarm', names: <String>[trNow('act_by_you_cancel')]);
+      final int now = _nowMs();
+      final int first = _firstSec > 0 ? _firstSec : totalSec;
+      final int start = _startedMs > 0 ? _startedMs : _endMs - totalSec * 1000;
+      ActivityLog.instance.add(
+        ActKind.job,
+        trNow('act_cd_cancelled'),
+        go: 'alarm',
+        steps: <String>[WatchStep(start, 's', first * 1000).code, WatchStep(now, 'x', (totalSec * 1000) - remainingMs).code],
+        names: <String>[trNow('act_by_you_cancel')],
+      );
     }
     await nativeTools.timerCancel();
     unawaited(nativeTools.liveClear(1));

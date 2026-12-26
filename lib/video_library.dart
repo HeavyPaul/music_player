@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'activity.dart';
 import 'i18n.dart';
 import 'native_tools.dart';
+import 'util.dart' show prettyName;
 
 enum VideoSort { added, title, duration, size }
 
@@ -136,6 +137,7 @@ class VideoLibrary extends ChangeNotifier {
   /// 改影片名。空白代表還原成原本的名字。
   Future<void> renameVideo(VideoItem v, String title) async {
     final String t = title.trim();
+    if (t.isNotEmpty) ActivityLog.instance.noteItemRename(v.title, t);
     if (t.isEmpty) {
       _titles.remove(v.id);
     } else {
@@ -269,7 +271,7 @@ class VideoLibrary extends ChangeNotifier {
     final Map<int, VideoItem> byId = <int, VideoItem>{for (final VideoItem v in items) v.id: v};
     final List<String> names = <String>[
       for (final int i in fresh.take(3))
-        if (byId[i] != null) byId[i]!.title,
+        if (byId[i] != null) prettyName(byId[i]!.title),
     ];
     if (names.isEmpty) return;
     final String? made = fresh.length == 1 ? ActivityLog.instance.takeMade(video: true) : null;

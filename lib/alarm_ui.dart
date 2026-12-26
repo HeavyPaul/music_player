@@ -238,6 +238,7 @@ class _AlarmPageState extends State<AlarmPage> {
                       ),
                     ),
                   const _AlarmHealthCard(key: ValueKey<String>('alarm-health')),
+                  const SizedBox(height: 28),
                 ],
               ),
             ),
@@ -375,7 +376,9 @@ class _AlarmPageState extends State<AlarmPage> {
                       ActKind.job,
                       context.tr(v ? 'act_alarm_on' : 'act_alarm_off', <String, String>{'t': hhmm}),
                       go: 'alarm',
-      names: <String>[context.tr(v ? 'act_by_you_on' : 'act_by_you_off')],
+                      ref: a.id,
+                      steps: <String>[v ? 'on' : 'off'],
+                      names: <String>[context.tr(v ? 'act_by_you_on' : 'act_by_you_off')],
                     );
                   },
                 ),
@@ -804,7 +807,10 @@ class _AlarmEditorState extends State<_AlarmEditor> {
 }
 
 class _SourceSheet extends StatefulWidget {
-  const _SourceSheet();
+  const _SourceSheet({this.songOnly = false});
+
+  /// true = 只是要挑「一首歌」（設定的換音效用）：不顯示內建鈴聲、手機鬧鈴、片段，點歌單就進去選歌。
+  final bool songOnly;
 
   @override
   State<_SourceSheet> createState() => _SourceSheetState();
@@ -873,9 +879,11 @@ class _SourceSheetState extends State<_SourceSheet> {
         child: ListView(
           shrinkWrap: true,
           children: <Widget>[
-            _group(context.tr('alarm_grp_tunes')),
-            for (final String t in kAlarmTunes) _tuneRow(context, t),
-            _row(context, Icons.alarm_rounded, context.tr('alarm_sys'), 'sys'),
+            if (!widget.songOnly) ...<Widget>[
+              _group(context.tr('alarm_grp_tunes')),
+              for (final String t in kAlarmTunes) _tuneRow(context, t),
+              _row(context, Icons.alarm_rounded, context.tr('alarm_sys'), 'sys'),
+            ],
             _group(context.tr('alarm_grp_music')),
             _row(context, Icons.shuffle_rounded, context.tr('alarm_all'), 'all'),
             _row(context, Icons.favorite_rounded, context.tr('pl_favourites'), 'fav'),
@@ -883,8 +891,9 @@ class _SourceSheetState extends State<_SourceSheet> {
             _row(context, Icons.trending_up_rounded, context.tr('pl_most_played'), 'most'),
             for (final UserPlaylist p in app.playlists)
               _row(context, Icons.queue_music_rounded, p.name, 'pl:${p.id}'),
-            _row(context, Icons.music_note_rounded, context.tr('alarm_one_song'), 'song:pick'),
-            if (kNativeEnabled && app.clips.isNotEmpty)
+            if (!widget.songOnly)
+              _row(context, Icons.music_note_rounded, context.tr('alarm_one_song'), 'song:pick'),
+            if (!widget.songOnly && kNativeEnabled && app.clips.isNotEmpty)
               _row(context, Icons.content_cut_rounded, context.tr('alarm_a_clip'), 'clip:pick'),
           ],
         ),
@@ -893,17 +902,25 @@ class _SourceSheetState extends State<_SourceSheet> {
   }
 }
 
-/// 從全部歌曲選一首（倒數用）。回傳歌曲編號；沒選就回傳 null。
+/// 挑一首歌（設定的「換音效」用）：先選「全部歌曲／我的最愛／最近播放／歌單…」，再從裡面挑一首。
+/// 在挑歌的畫面按返回，會回到歌單那一層。回傳歌曲編號；整個取消就回傳 null。
 Future<int?> pickOneSong(BuildContext context) async {
-  final List<SongModel> songs =
-      alarms.songsFor(AlarmItem(id: 0, hour: 0, minute: 0, source: 'all'));
-  final String? picked = await showAppSheet<String>(
-    context,
-    (BuildContext c) => _SongPickSheet(songs: songs),
-  );
-  unawaited(_preview.stop());
-  if (picked == null || !picked.startsWith('song:')) return null;
-  return int.tryParse(picked.substring(5));
+  while (context.mounted) {
+    final String? v = await showAppSheet<String>(
+      context,
+      (BuildContext c) => const _SourceSheet(songOnly: true),
+    );
+    if (v == null || !context.mounted) return null;
+    final List<SongModel> songs =
+        alarms.songsFor(AlarmItem(id: 0, hour: 0, minute: 0, source: v == 'song:pick' ? 'all' : v));
+    final String? picked = await showAppSheet<String>(
+      context,
+      (BuildContext c) => _SongPickSheet(songs: songs),
+    );
+    unawaited(_preview.stop());
+    if (picked != null && picked.startsWith('song:')) return int.tryParse(picked.substring(5));
+  }
+  return null;
 }
 
 class _SongPickSheet extends StatefulWidget {

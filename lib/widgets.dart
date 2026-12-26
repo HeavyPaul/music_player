@@ -9,6 +9,7 @@ import 'controller.dart';
 import 'i18n.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'util.dart' show prettyName;
 import 'bg_job.dart' show noteFail;
 
 /// 從 list 的第 index 首開始播放。
@@ -73,7 +74,7 @@ class SongRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Text(
-                        song.title,
+                        prettyName(song.title),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

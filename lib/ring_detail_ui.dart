@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'act_detail_ui.dart' show setAlarmOn;
 import 'activity.dart';
 import 'alarm.dart';
 import 'i18n.dart';
@@ -22,15 +23,6 @@ Future<void> showRingDetail(BuildContext context, ActEvent e) async {
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
-
-/// 把鬧鐘重新打開：和鬧鐘頁的開關一樣，指定日期已經過了的就改成「下一次」響。
-Future<void> _turnOn(AlarmItem a) async {
-  a.on = true;
-  if (!a.stillAhead) a.date = 0;
-  await alarms.save();
-  ActivityLog.instance.add(ActKind.job, trNow('act_alarm_on', <String, String>{'t': '${_two(a.hour)}:${_two(a.minute)}'}),
-      go: 'alarm', names: <String>[trNow('act_by_you_on')]);
-}
 
 class _RingDetail extends StatelessWidget {
   const _RingDetail({required this.event});
@@ -121,6 +113,10 @@ class _RingDetail extends StatelessWidget {
       onPressed: () => Navigator.of(context).pop(),
       child: Text(context.tr('close')),
     );
+    final Widget back = OutlinedButton(
+      onPressed: () => Navigator.of(context).pop(),
+      child: Text(context.tr('act_back')),
+    );
     final Widget ask;
     if (event.remind) {
       // 提醒：沒有「再打開」。想再提醒就新增一個。
@@ -143,20 +139,34 @@ class _RingDetail extends StatelessWidget {
     } else if (a == null) {
       ask = Column(children: <Widget>[_note(context.tr('act_ring_gone')), _buttons(<Widget>[close])]);
     } else if (a.on) {
-      ask = Column(children: <Widget>[_note(context.tr('act_ring_on_already')), _buttons(<Widget>[close])]);
+      ask = Column(
+        children: <Widget>[
+          _note(context.tr('act_job_is_on')),
+          _buttons(<Widget>[
+            back,
+            FilledButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                setAlarmOn(a, false);
+              },
+              child: Text(context.tr('act_pause')),
+            ),
+          ]),
+        ],
+      );
     } else {
       final String time = '${_two(a.hour)}:${_two(a.minute)}';
       ask = Column(
         children: <Widget>[
           _note(context.tr('act_ring_ask', <String, String>{'t': time})),
           _buttons(<Widget>[
-            close,
+            back,
             FilledButton(
               onPressed: () {
                 Navigator.of(context).pop();
-                unawaited(_turnOn(a));
+                setAlarmOn(a, true);
               },
-              child: Text(context.tr('act_ring_on_btn')),
+              child: Text(context.tr('act_restart')),
             ),
           ]),
         ],

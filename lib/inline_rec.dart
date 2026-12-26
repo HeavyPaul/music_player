@@ -16,6 +16,7 @@ import 'native_tools.dart';
 import 'play_log.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'util.dart' show prettyName;
 
 /// 整個 App 共用同一個錄音器（原生那邊也只能同時錄一段）。
 final InlineRecorder inlineRec = InlineRecorder();
@@ -139,7 +140,7 @@ Future<void> noteNewRecording() async {
     }
     final int dot = newest.name.lastIndexOf('.');
     final String base = dot > 0 ? newest.name.substring(0, dot) : newest.name;
-    ActivityLog.instance.add(ActKind.added, trNow('act_new_rec', <String, String>{'name': base}), rec: newest.path);
+    ActivityLog.instance.add(ActKind.added, trNow('act_new_rec', <String, String>{'name': prettyName(base)}), rec: newest.path);
   } catch (_) {
     // 記不到就算了，錄音檔本身已經存好了。
   }

@@ -1,4 +1,4 @@
-SoundLife 2.9.0 (full)  -  music & video player with alarm clock, lyrics, clips and VIP
+SoundLife 2.9.2 (full)  -  music & video player with alarm clock, lyrics, clips and VIP
 =========================================================================================
 繁體中文：這是完整版原始碼。解壓縮後覆蓋 GitHub 專案、commit，GitHub Actions 就會自動打包 APK。
 

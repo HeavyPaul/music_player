@@ -27,6 +27,7 @@ import 'stall_guard.dart';
 import 'start_guard.dart';
 import 'wave_art.dart';
 import 'settings.dart';
+import 'util.dart' show prettyName;
 
 enum SongSort { title, artist, added }
 
@@ -1002,6 +1003,7 @@ class AppController extends ChangeNotifier {
         _known[s.id] = s;
       }
       _pruneTrash();
+      _autoCuts();
       _rebuildDerived();
       unawaited(_noteNewSongs());
       loading = false;
@@ -1026,6 +1028,8 @@ class AppController extends ChangeNotifier {
 
   /// 編輯歌曲資訊：歌名、歌手、封面。空白的歌名／歌手＝還原成原本的；[cover] 是圖檔路徑，空字串＝拿掉自己選的封面，null＝不改。
   Future<void> editSong(SongModel s, {String? title, String? artist, String? cover}) async {
+    final String oldTitle = s.title;
+    final String oldArtist = s.artist ?? '';
     bool restore = false;
     if (title != null) {
       if (title.trim().isEmpty) {
@@ -1050,6 +1054,7 @@ class AppController extends ChangeNotifier {
     }
     final SongModel n = _withTitle(s);
     if (!restore) {
+      _noteSongEdit(oldTitle, oldArtist, n);
       songs = songs.map((SongModel e) => e.id == s.id ? n : e).toList();
       _byId[s.id] = n;
       _known[s.id] = n;
@@ -1075,6 +1080,20 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// 改了歌名或歌手：記一則通知。
+  void _noteSongEdit(String oldTitle, String oldArtist, SongModel n) {
+    final String nt = n.title;
+    final String na = n.artist ?? '';
+    if (nt != oldTitle) {
+      ActivityLog.instance.add(ActKind.job,
+          trNow('song_renamed', <String, String>{'a': prettyName(oldTitle), 'b': prettyName(nt)}));
+    }
+    if (na != oldArtist) {
+      ActivityLog.instance.add(ActKind.job,
+          trNow('song_artist_changed', <String, String>{'t': prettyName(nt), 'a': oldArtist.isEmpty ? '-' : oldArtist, 'b': na.isEmpty ? '-' : na}));
+    }
+  }
+
   /// 歌名或歌手改了：歷史記錄裡的聽歌紀錄和「新歌」通知也換成新的名字。
   void _syncLog(int id) {
     final SongModel? n = _byId[id];
@@ -1083,7 +1102,7 @@ class AppController extends ChangeNotifier {
     ActivityLog.instance.songRenamed(id, n.title, who == '<unknown>' ? '' : who, (ActEvent e) {
       final List<String> names = <String>[
         for (final int i in e.songIds.take(3))
-          if (_byId[i] != null) _byId[i]!.title,
+          if (_byId[i] != null) prettyName(_byId[i]!.title),
       ];
       if (names.isEmpty) return e.text;
       if (_isMadeLabel(e.text)) return e.text; // 「新的剪輯」這類標題不跟著歌名變
@@ -1371,12 +1390,40 @@ class AppController extends ChangeNotifier {
     return out;
   }
 
-  /// 「歌曲」清單實際顯示的歌（放在「Clip & Merge」歌單裡的歌不顯示）。
+  /// 看檔案位置和名字，認得這首是不是 App 自己做出來的（剪輯、合併、錄音）。
+  /// 舊版本做的歌有些沒放進「Clip & Merge」歌單，靠這個也能認出來。
+  static final RegExp _madeHereName = RegExp(r'^(recording \d{4}-\d{2}-\d{2}|soundlight_\d{8})', caseSensitive: false);
+  static bool looksMadeHere(SongModel s) {
+    final String d = s.data.toLowerCase().replaceAll('\\', '/');
+    if (d.contains('/my clip&merge/') || d.contains('/soundlight/recordings/')) return true;
+    return _madeHereName.hasMatch(s.title.trim());
+  }
+
+  /// 這首是剪輯、合併或錄音做出來的嗎（只能在「Clip & Merge」看到）。
+  bool isCutSong(SongModel s) => cutSongIds.contains(s.id) || looksMadeHere(s);
+
+  /// 「歌曲」清單、搜尋、隨機播放用的歌：不含剪輯、合併、錄音做出來的。
+  List<SongModel> get libraryOnly {
+    final Set<int> cuts = cutSongIds;
+    return songs.where((SongModel s) => !cuts.contains(s.id) && !looksMadeHere(s)).toList();
+  }
+
+  /// 「歌曲」清單實際顯示的歌（剪輯、合併、錄音做出來的不顯示）。
   /// 全選、合併、刪除都要用這份，才不會動到畫面上看不到的歌。
   List<SongModel> get visibleSongs {
     final Set<int> cuts = cutSongIds;
-    if (cuts.isEmpty) return sorted;
-    return sorted.where((SongModel s) => !cuts.contains(s.id)).toList();
+    return sorted.where((SongModel s) => !cuts.contains(s.id) && !looksMadeHere(s)).toList();
+  }
+
+  /// 把認得出來是自己做的歌（舊版本放漏的），安靜地補進「Clip & Merge」歌單。
+  void _autoCuts() {
+    final Set<int> have = cutSongIds;
+    final List<SongModel> add = <SongModel>[
+      for (final SongModel s in songs)
+        if (looksMadeHere(s) && !have.contains(s.id)) s,
+    ];
+    if (add.isEmpty) return;
+    addSongsToPlaylist(cutsPlaylist(), add, note: false);
   }
 
   /// 剪出來、合併出來的新歌，自動放進專屬歌單。
@@ -1557,6 +1604,9 @@ class AppController extends ChangeNotifier {
         if (_byId[i] != null) _byId[i]!.title,
     ];
     if (names.isEmpty) return;
+    for (int i = 0; i < names.length; i++) {
+      names[i] = prettyName(names[i]);
+    }
     final String? made = fresh.length == 1 ? ActivityLog.instance.takeMade(video: false) : null;
     ActivityLog.instance.add(
       ActKind.added,
@@ -2324,6 +2374,21 @@ class AppController extends ChangeNotifier {
       await player.seek(Duration.zero, index: idx);
       unawaited(player.play());
     });
+  }
+
+  /// 強制停止：停下播放、清掉待播清單，「現在播放」就消失了（通知頁的 Clear all 用）。
+  Future<void> forceStop() async {
+    _userCmds++;
+    try {
+      await player.pause();
+      await player.stop();
+    } catch (_) {
+      // 停不下來也繼續清畫面。
+    }
+    _q.entries.clear();
+    _q.curUid = -1;
+    current = null;
+    notifyListeners();
   }
 
   void togglePlay() {
