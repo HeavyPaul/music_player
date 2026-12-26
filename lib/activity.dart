@@ -38,9 +38,14 @@ class ActEvent {
     this.pl,
     this.oldName,
     this.photo,
+    this.count = 1,
   });
 
-  final int at;
+  /// 什麼時候發生的。同樣的通知又發生一次時，時間會更新成最新的（見 [ActivityLog.add]）。
+  int at;
+
+  /// 同樣的通知連續發生了幾次（顯示成「×3」）。
+  int count;
   final ActKind kind;
 
   /// 通知的文字。歌改了名字時，「新歌」通知的文字會跟著換（見 [ActivityLog.songRenamed]）。
@@ -140,6 +145,7 @@ class ActEvent {
       if (remind) 'm': 1,
       if (go != null) 'g': go!,
       if (names.isNotEmpty) 'n': names,
+      if (count > 1) 'x': count,
       if (pl != null) 'pn': pl!,
       if (oldName != null) 'o': oldName!,
       if (photo != null) 'ph': photo!,
@@ -176,6 +182,7 @@ class ActEvent {
       pl: j['pn'] is String ? j['pn'] as String : null,
       oldName: j['o'] is String ? j['o'] as String : null,
       photo: j['ph'] is String ? j['ph'] as String : null,
+      count: j['x'] is num ? (j['x'] as num).toInt().clamp(1, 999) : 1,
       hideRecent: j['h'] is num && ((j['h'] as num).toInt() & 1) != 0,
       hideHist: j['h'] is num && ((j['h'] as num).toInt() & 2) != 0,
     );
@@ -451,6 +458,19 @@ class ActivityLog extends ChangeNotifier {
     String? pl,
     String? photo,
   }) {
+    // 同樣的訊息短時間內連續發生（例如連按幾次都失敗）：不再多記一則，改成在原來那一則後面寫「×3」。
+    if (kind == ActKind.job && go != 'chg' && go != 'alarm' && songIds.isEmpty && videoIds.isEmpty && rec == null && events.isNotEmpty) {
+      final ActEvent f = events.first;
+      final int nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (f.kind == kind && f.text == text && f.go == go && nowMs - f.at < 10 * 60 * 1000) {
+        f.at = nowMs;
+        f.count += 1;
+        if (names.isNotEmpty) f.names = names;
+        notifyListeners();
+        unawaited(_saveEvents());
+        return;
+      }
+    }
     events.insert(
       0,
       ActEvent(

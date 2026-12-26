@@ -1051,7 +1051,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool newFile = tappable && (e.rec != null || e.videoIds.isNotEmpty || e.photo != null);
     final bool dot = tappable && _isNewSince(e.at) && !_dotGone.contains(e.at);
     // 新歌那一列的名字，改名之後跟著換
-    String title = e.text;
+    String title = e.count > 1 ? '${e.text} ×${e.count}' : e.text;
     if (e.kind == ActKind.added && e.songIds.length == 1) {
       final int c = title.indexOf(': ');
       if (c > 0) {
@@ -1071,7 +1071,7 @@ class _ActivityPageState extends State<ActivityPage> {
       sub: (e.kind == ActKind.job && e.go == 'alarm' && e.names.isNotEmpty ? '${e.names.first}\n' : '') +
           (clockOnly ? fmtDayClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
-      lines: newFile ? 1 : 2,
+      lines: (newFile || ring || watch || countdown || sleepInfo || listInfo || jobInfo || chgInfo || failInfo || trashInfo) ? 1 : 2,
       trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || chgInfo || failInfo || trashInfo)
           ? Row(
               mainAxisSize: MainAxisSize.min,

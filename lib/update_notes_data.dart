@@ -10,6 +10,24 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.13', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Changed: the same notice that repeats is now one line with ×3.',
+      'Changed: notices with details are one line; tap to see more.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 一樣的通知連續發生，只留一則，後面寫 ×3',
+      '修改 - 有明細的通知只寫一行，點開看更多',
+    ],
+    'zh_CN': <String>[
+      '修改 - 一样的通知连续发生，只留一则，后面写 ×3',
+      '修改 - 有明细的通知只写一行，点开看更多',
+    ],
+  }, <String>[
+    'ActivityLog.add：同樣的 job 通知（同文字、同 go）10 分鐘內接在最上面那一則後面時，不新增，count+1、at 更新；ActEvent 加 count（存檔 x），at 改成可變。',
+    '_eventRow：有明細可點的列標題 1 行，其他 2 行；count>1 顯示「×N」。',
+    '沒在手機測過。',
+  ]),
   UpdateNote('2.9.12', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'New: failed actions now show a yellow warning and are listed under System.',
