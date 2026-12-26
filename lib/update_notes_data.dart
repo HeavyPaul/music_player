@@ -10,6 +10,19 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.8.6', '2026-12-25', <String, List<String>>{
+    'en': <String>[
+      'Changed: turn into text works better.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 錄音轉文字改善',
+    ],
+    'zh_CN': <String>[
+      '修改 - 录音转文字改善',
+    ],
+  }, <String>[
+    '辨識器聽不到字（error 7/6）時，離線辨識器改試一般辨識器；仍沒字時提示後面加代碼（nomatch:dev / nomatch:std）方便除錯。',
+  ]),
   UpdateNote('2.8.5', '2026-12-25', <String, List<String>>{
     'en': <String>[
       'New: turn a recording into text.',

@@ -203,6 +203,7 @@ Future<void> _startTranscribe(BuildContext context, RecordingFile f, String titl
   String? fatal;
   final StringBuffer sb = StringBuffer();
   int fails = 0;
+  String diag = '';
   int pieces = 0;
   SttPrepared? prep;
   try {
@@ -221,6 +222,10 @@ Future<void> _startTranscribe(BuildContext context, RecordingFile f, String titl
             break;
           }
           fails++;
+          continue;
+        }
+        if (r.startsWith('nomatch')) {
+          diag = r;
           continue;
         }
         final String t = r.trim();
@@ -243,7 +248,8 @@ Future<void> _startTranscribe(BuildContext context, RecordingFile f, String titl
   if (cancelled) return;
   final String text = sb.toString().trim();
   if (text.isEmpty) {
-    showToast(ctx, ctx.tr(pieces > 0 && fails >= pieces ? 'stt_failed' : 'stt_empty'));
+    final String base = ctx.tr(pieces > 0 && fails >= pieces ? 'stt_failed' : 'stt_empty');
+    showToast(ctx, diag.isEmpty ? base : '$base ($diag)');
     return;
   }
   await RecTexts.set(f.path, text);

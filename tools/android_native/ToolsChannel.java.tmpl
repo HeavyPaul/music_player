@@ -3097,7 +3097,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        recognizePiece(piece, lang, main, result);
+                        recognizePiece(piece, lang, main, result, true);
                     }
                 });
             }
@@ -3118,13 +3118,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
     }
 
     /** Runs the recognizer on one small sound file (main thread). */
-    private void recognizePiece(final File piece, String lang, final Handler main, final MethodChannel.Result result) {
+    private void recognizePiece(final File piece, final String lang, final Handler main,
+            final MethodChannel.Result result, final boolean onDevice) {
         final boolean[] done = new boolean[1];
         final SpeechRecognizer[] srHolder = new SpeechRecognizer[1];
         final android.os.ParcelFileDescriptor[] pfdHolder = new android.os.ParcelFileDescriptor[1];
         final Runnable[] timeoutHolder = new Runnable[1];
         final Runnable[] finisher = new Runnable[1];
         final String[] answer = new String[] {""};
+        final boolean[] noMatch = new boolean[1];
         finisher[0] = new Runnable() {
             @Override
             public void run() {
@@ -3143,7 +3145,15 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     // ignore
                 }
                 closeQuietly(pfdHolder[0]);
+                if (noMatch[0] && onDevice && SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                    // the phone's own (offline) recognizer heard nothing: try the normal one once
+                    recognizePiece(piece, lang, main, result, false);
+                    return;
+                }
                 piece.delete();
+                if (noMatch[0]) {
+                    answer[0] = "nomatch:" + (onDevice ? "dev" : "std");
+                }
                 try {
                     result.success(answer[0]);
                 } catch (Throwable t) {
@@ -3153,7 +3163,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
         };
         try {
             SpeechRecognizer sr = null;
-            if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            if (onDevice && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
                 sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext);
             } else if (SpeechRecognizer.isRecognitionAvailable(appContext)) {
                 sr = SpeechRecognizer.createSpeechRecognizer(appContext);
@@ -3200,7 +3210,8 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                 @Override
                 public void onError(int error) {
                     // 7 = nothing recognised, 6 = nobody spoke: that is just an empty piece
-                    answer[0] = (error == 7 || error == 6) ? "" : "err:" + error;
+                    noMatch[0] = (error == 7 || error == 6);
+                    answer[0] = noMatch[0] ? "" : "err:" + error;
                     finisher[0].run();
                 }
 
