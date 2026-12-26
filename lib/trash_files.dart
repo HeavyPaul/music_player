@@ -111,7 +111,7 @@ class FileTrash extends ChangeNotifier {
     items.insert(0, TrashedFile(kind: kind, id: id, path: '', title: title, at: DateTime.now().millisecondsSinceEpoch));
     notifyListeners();
     await _saveMedia();
-    _logDeleted(title);
+    _logDeleted(kind, id, title, '');
   }
 
   /// 錄音移進垃圾桶。成功回傳 true。
@@ -119,12 +119,19 @@ class FileTrash extends ChangeNotifier {
     final bool ok = await nativeTools.recTrash(path);
     if (!ok) return false;
     await load();
-    _logDeleted(name);
+    final int slash = path.lastIndexOf('/');
+    _logDeleted('rec', 0, name, slash >= 0 ? path.substring(slash + 1) : path);
     return true;
   }
 
-  void _logDeleted(String name) {
-    ActivityLog.instance.add(ActKind.deleted, trNow('file_trashed', <String, String>{'name': name}));
+  /// 記一則「移到最近刪除」：記下是哪一個，點開才能回復。
+  void _logDeleted(String kind, int id, String name, String recName) {
+    ActivityLog.instance.add(
+      ActKind.deleted,
+      trNow('file_trashed', <String, String>{'name': name}),
+      go: 'trash',
+      steps: <String>[kind, '$id', name, recName],
+    );
   }
 
   /// 在垃圾桶裡找：影片／相片用編號找，錄音用原本的名字找。

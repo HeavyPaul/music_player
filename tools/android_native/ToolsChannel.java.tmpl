@@ -442,6 +442,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                     Number wid = call.argument("songId");
                     String wcp = call.argument("coverPath");
                     String wna = call.argument("nextAlarm");
+                    Boolean wur = call.argument("unread");
                     appContext.getSharedPreferences(SoundlightWidget.PREFS, Context.MODE_PRIVATE).edit()
                             .putString("title", wt == null ? "" : wt)
                             .putString("artist", wa == null ? "" : wa)
@@ -454,6 +455,7 @@ public final class ToolsChannel implements FlutterPlugin, ActivityAware,
                             .putLong("song_id", wid == null ? 0L : wid.longValue())
                             .putString("cover_path", wcp == null ? "" : wcp)
                             .putString("next_alarm", wna == null ? "" : wna)
+                            .putBoolean("unread", wur != null && wur.booleanValue())
                             .apply();
                     SoundlightWidget.refresh(appContext);
                 }

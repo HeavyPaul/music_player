@@ -29,6 +29,8 @@ Future<void> bgFail(String message, {String? go}) async {
     why = trNow('fail_read');
   } else if (code == 'format') {
     why = trNow('fail_format');
+  } else if (r[1].contains('took too long')) {
+    why = trNow('fail_slow');
   } else {
     // 一般使用者只看白話；測試版才多帶原始的錯誤字，方便回報問題。
     why = (r[1].isEmpty || !kShowTestPanel) ? trNow('fail_other') : '${trNow('fail_other')} (${r[1]})';

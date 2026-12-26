@@ -18,6 +18,7 @@ import 'trash_files.dart';
 import 'theme.dart';
 import 'activity.dart' show ActivityLog;
 import 'bg_job.dart' show noteFail;
+import 'util.dart' show prettyName;
 
 class RecorderPage extends StatefulWidget {
   const RecorderPage({super.key, this.embedded = false});
@@ -609,7 +610,7 @@ class _RecorderPageState extends State<RecorderPage> {
                             onTap: _selecting ? () => _toggle(f.path) : null,
                             onLongPress: _selecting ? null : () => _startSelect(f.path),
                             title: Text(
-                              f.name,
+                              prettyName(f.name),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: AppColors.textHi),

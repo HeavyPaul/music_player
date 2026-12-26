@@ -10,6 +10,42 @@ class UpdateNote {
 }
 
 const List<UpdateNote> kUpdateNotes = <UpdateNote>[
+  UpdateNote('2.9.7', '2026-12-26', <String, List<String>>{
+    'en': <String>[
+      'Changed: new names - Voice note, Media, Chime and Clock.',
+      'Changed: setting changes, renames and deleted items are listed under System; tap to change back or put back.',
+      'Changed: song, artist and file rename notices are tidier.',
+      'Changed: widget bell turns red when there is something new.',
+      'Fixed: History now shows how long a song was played.',
+      'Fixed: clip names are readable, and choosing a part no longer starts the music.',
+    ],
+    'zh_TW': <String>[
+      '修改 - 新名稱：聲音筆記、影音、Chime、Clock',
+      '修改 - 換設定、改名、刪除的通知放進「系統」，點開可換回來或復原',
+      '修改 - 改歌名、歌手、檔名的通知更好看',
+      '修改 - 小工具的鈴鐺有新通知會變紅',
+      '修改 - 歷史裡的歌會記聽了多久',
+      '修改 - 剪輯名字好讀；選片段時不再自己放音樂',
+    ],
+    'zh_CN': <String>[
+      '修改 - 新名称：声音笔记、影音、Chime、Clock',
+      '修改 - 换设置、改名、删除的通知放进“系统”，点开可换回来或恢复',
+      '修改 - 改歌名、歌手、文件名的通知更好看',
+      '修改 - 小工具的铃铛有新通知会变红',
+      '修改 - 历史里的歌会记听了多久',
+      '修改 - 剪辑名字好读；选片段时不再自己放音乐',
+    ],
+  }, <String>[
+    '通知分類：HistoryFilter.eventIn，job 且 go==chg、以及 deleted，改成「全部」＋「系統」(lists)。',
+    'chg_detail_ui：新增 songTitle／songArtist／item 三種；改歌名、歌手可換回（呼叫 editSong），改檔名只顯示不能換回。頭像文字用 chg_picture，不寫 original。',
+    '移到最近刪除的通知：go==trash，steps=[種類,編號,名稱,錄音檔名]，點開走 _showGone（可回復）。',
+    '聽了多久：ActivityLog.addPlay 回傳 PlayRecord，controller._recordPlay 把它交給 _onlineRec／_onlineTick（和 Podcast、電台同一個 5 秒計時器）。',
+    '小工具鈴鐺：WidgetSync 監聽 ActivityLog，widgetUpdate 多帶 unread，原生換 sl_w_bell_red。',
+    '播放次數小視窗：點一列→關掉並 _jumpTo 捲到歷史那一筆（用約略列高，閃框 2.8 秒）；總時間改 act_play_total（mm:ss）。',
+    'segmentForSong：載入歌之後立刻 pause，不再一進選片段就播。匯出逾時加 fail_slow 白話。',
+    'prettyName 也套在影片列、錄音列；新剪輯建議名時間用「.」不用「:」。',
+    '全部都還沒在實機測；小工具鈴鐺、通知分類請優先測。',
+  ]),
   UpdateNote('2.9.6', '2026-12-26', <String, List<String>>{
     'en': <String>[
       'New: photos can be deleted.',

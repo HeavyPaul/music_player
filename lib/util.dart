@@ -96,7 +96,7 @@ String prettyName(String raw, [int? atMs]) {
     return '${rc.group(1)} · ${int.parse(rc.group(3)!)}/${int.parse(rc.group(4)!)} ${rc.group(5)}:${rc.group(6)}';
   }
   // 「歌名 0 00-0 30 20261225_201701…」：把時間範圍和後面那串切掉。
-  final RegExp tail = RegExp(r'\s+\d+ \d{2}-\d+ \d{2}\b.*$');
+  final RegExp tail = RegExp(r'\s+\d+[ .]\d{2}-\d+[ .]\d{2}\b.*$');
   final RegExpMatch? t = tail.firstMatch(name);
   if (t != null) {
     String head = name.substring(0, t.start).trim();

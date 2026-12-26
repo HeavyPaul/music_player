@@ -124,7 +124,7 @@ class _AlarmPageState extends State<AlarmPage> {
                     behavior: HitTestBehavior.opaque,
                     onLongPress: () => unawaited(showAlarmTools(context)),
                     child: Text(
-                      context.tr('alarm_title'),
+                      context.tr('clock_title'),
                       style: const TextStyle(
                         color: AppColors.textHi,
                         fontSize: 22,

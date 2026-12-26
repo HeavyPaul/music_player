@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:just_audio/just_audio.dart';
 
+import 'activity.dart';
 import 'alarm.dart';
 import 'controller.dart';
 import 'i18n.dart';
@@ -32,6 +33,7 @@ class WidgetSync {
     app.addListener(_soon);
     nativeTools.listenWidgetCommands(_command);
     alarms.addListener(_soon);
+    ActivityLog.instance.addListener(_soon);
     Timer.periodic(const Duration(seconds: 60), (Timer t) => _push());
     app.player.playingStream.listen((_) => _soon());
     _soon();
@@ -72,7 +74,8 @@ class WidgetSync {
     final String cover = song == null ? '' : (app.coverPathOf(song.id) ?? '');
     final DateTime? na = alarms.nextAlarmAt();
     final String nextAlarm = na == null ? '' : nextAlarmLabel();
-    final String key = '$title|$artist|$playing|$shuffle|$repeat|$fav|$songId|$cover|$nextAlarm|${AppStrings.currentCode}';
+    final bool unread = ActivityLog.instance.unread > 0 || ActivityLog.instance.unreadHistory > 0;
+    final String key = '$title|$artist|$playing|$shuffle|$repeat|$fav|$songId|$cover|$nextAlarm|$unread|${AppStrings.currentCode}';
     if (key == _last) return;
     _last = key;
     unawaited(
@@ -88,6 +91,7 @@ class WidgetSync {
         songId: songId,
         coverPath: cover,
         nextAlarm: nextAlarm,
+        unread: unread,
       ),
     );
   }

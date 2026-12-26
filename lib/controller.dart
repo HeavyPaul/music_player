@@ -1086,13 +1086,22 @@ class AppController extends ChangeNotifier {
   void _noteSongEdit(String oldTitle, String oldArtist, SongModel n) {
     final String nt = n.title;
     final String na = n.artist ?? '';
+    String who(String a) => (a.isEmpty || a == '<unknown>') ? trNow('unknown_artist') : a;
     if (nt != oldTitle) {
-      ActivityLog.instance.add(ActKind.job,
-          trNow('song_renamed', <String, String>{'a': prettyName(oldTitle), 'b': prettyName(nt)}));
+      ActivityLog.instance.add(
+        ActKind.job,
+        trNow('chg_song_title', <String, String>{'b': prettyName(nt)}),
+        go: 'chg',
+        steps: <String>['songTitle', oldTitle, nt, prettyName(oldTitle), prettyName(nt), '${n.id}'],
+      );
     }
     if (na != oldArtist) {
-      ActivityLog.instance.add(ActKind.job,
-          trNow('song_artist_changed', <String, String>{'t': prettyName(nt), 'a': oldArtist.isEmpty ? '-' : oldArtist, 'b': na.isEmpty ? '-' : na}));
+      ActivityLog.instance.add(
+        ActKind.job,
+        trNow('chg_song_artist', <String, String>{'t': prettyName(nt)}),
+        go: 'chg',
+        steps: <String>['songArtist', oldArtist, na, who(oldArtist), who(na), '${n.id}'],
+      );
     }
   }
 
@@ -1318,7 +1327,10 @@ class AppController extends ChangeNotifier {
     if (_lastRecordedId == s.id) return;
     _lastRecordedId = s.id;
     final String who = s.artist ?? '';
-    ActivityLog.instance.addPlay(s.id, s.title, who == '<unknown>' ? '' : who);
+    // 一邊記一邊更新「聽了多久」（和 Podcast、電台同一個計時器）。
+    _onlineRec = ActivityLog.instance.addPlay(s.id, s.title, who == '<unknown>' ? '' : who);
+    _onlineTickAt = DateTime.now().millisecondsSinceEpoch;
+    _onlineTimer ??= Timer.periodic(const Duration(seconds: 5), (Timer t) => _onlineTick());
     _counts[s.id] = (_counts[s.id] ?? 0) + 1;
     _recent.remove(s.id);
     _recent.insert(0, s.id);

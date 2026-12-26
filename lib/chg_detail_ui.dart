@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:on_audio_query/on_audio_query.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'activity.dart';
@@ -134,6 +135,12 @@ class _ChgDetailState extends State<_ChgDetail> {
       ok = from.isNotEmpty && settings.langCode == to && isKnownLang(from);
     } else if (type == 'avatar') {
       ok = settings.avatarPath == to && (from.isEmpty || File(from).existsSync());
+    } else if (type == 'songTitle' || type == 'songArtist') {
+      final SongModel? sm = app.songById(int.tryParse(_at(5)) ?? 0);
+      if (sm != null) {
+        final String cur = type == 'songTitle' ? sm.title : (sm.artist ?? '');
+        ok = cur == to;
+      }
     } else if (type == 'ring') {
       if (from.isNotEmpty) {
         try {
@@ -160,6 +167,15 @@ class _ChgDetailState extends State<_ChgDetail> {
     } else if (type == 'avatar') {
       await settings.setAvatarPath(from);
       noteAvatarChanged(to, from);
+    } else if (type == 'songTitle' || type == 'songArtist') {
+      final SongModel? sm = app.songById(int.tryParse(_at(5)) ?? 0);
+      if (sm != null) {
+        if (type == 'songTitle') {
+          await app.editSong(sm, title: from);
+        } else {
+          await app.editSong(sm, artist: from);
+        }
+      }
     } else if (type == 'ring') {
       try {
         final Object? j = jsonDecode(from);
@@ -184,13 +200,14 @@ class _ChgDetailState extends State<_ChgDetail> {
   @override
   Widget build(BuildContext context) {
     final ActEvent e = widget.event;
-    final String a = _at(3).isEmpty ? context.tr('chg_original') : _at(3);
-    final String b = _at(4).isEmpty ? context.tr('chg_original') : _at(4);
+    final String emptyName = _at(0) == 'avatar' ? context.tr('chg_picture') : context.tr('chg_original');
+    final String a = _at(3).isEmpty ? emptyName : _at(3);
+    final String b = _at(4).isEmpty ? emptyName : _at(4);
     final Widget back = OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(context.tr('act_back')));
     final bool can = _canBack == true;
     final String type = _at(0);
     final bool noFrom = _at(1).isEmpty && type != 'avatar';
-    final String note = _canBack == null
+    final String note = (_canBack == null || type == 'item')
         ? ''
         : can
             ? context.tr('chg_back_ask')

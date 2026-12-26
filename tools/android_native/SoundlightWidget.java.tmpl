@@ -187,6 +187,8 @@ public class SoundlightWidget extends AppWidgetProvider {
         int repeat = sp.getInt("repeat", 0);
         boolean fav = sp.getBoolean("fav", false);
         String nextAlarm = sp.getString("next_alarm", "");
+        v.setImageViewResource(idOf(ctx, "widget_bell", "id"),
+                idOf(ctx, sp.getBoolean("unread", false) ? "sl_w_bell_red" : "sl_w_bell", "drawable"));
         v.setTextViewText(idOf(ctx, "widget_next_alarm", "id"), nextAlarm);
         v.setViewVisibility(idOf(ctx, "widget_next_alarm", "id"), nextAlarm.length() > 0 ? 0 : 8);
         long songId = title.length() > 0 ? sp.getLong("song_id", 0L) : 0L;

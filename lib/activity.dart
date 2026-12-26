@@ -302,8 +302,10 @@ class HistoryFilter {
     if (e.kind == ActKind.job && e.go == 'updates') return f == all || f == lists;
     if (e.kind == ActKind.job && e.go == 'alarm') return f == all || f == alarmLog;
     if (e.kind == ActKind.backup) return f == all || f == lists;
+    // 換設定、改名字（go=='chg'）和移到最近刪除，都放在「系統」。
+    if (e.kind == ActKind.job && e.go == 'chg') return f == all || f == lists;
     if (e.kind == ActKind.added || e.kind == ActKind.job) return f == all || f == newMusic;
-    if (e.kind == ActKind.deleted) return f == all;
+    if (e.kind == ActKind.deleted) return f == all || f == lists;
     if (_isList(e)) return f == all || f == lists;
     if (_isAlarm(e)) return f == all || f == alarmLog;
     return false;
@@ -493,11 +495,15 @@ class ActivityLog extends ChangeNotifier {
     unawaited(_saveEvents());
   }
 
-  void addPlay(int songId, String title, String artist) {
-    plays.insert(0, PlayRecord(DateTime.now().millisecondsSinceEpoch, songId, title, artist));
+  /// 手機裡的歌開始聽：記一筆，回傳這一筆，之後用 [touchPlay] 更新聽了多久。
+  PlayRecord addPlay(int songId, String title, String artist) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final PlayRecord r = PlayRecord(now, songId, title, artist, endAt: now);
+    plays.insert(0, r);
     if (plays.length > _maxPlays) plays.removeRange(_maxPlays, plays.length);
     notifyListeners();
     unawaited(_savePlays());
+    return r;
   }
 
   /// 網路節目（Podcast／電台）開始聽：記一筆，之後用 [touchPlay] 更新聽了多久。
@@ -809,7 +815,14 @@ class ActivityLog extends ChangeNotifier {
   /// 影片、錄音、相片改了名字：記一則通知。
   void noteItemRename(String oldName, String newName) {
     if (oldName == newName) return;
-    add(ActKind.job, trNow('item_renamed', <String, String>{'a': prettyName(oldName), 'b': prettyName(newName)}));
+    final String a = prettyName(oldName);
+    final String b = prettyName(newName);
+    add(
+      ActKind.job,
+      trNow('chg_item', <String, String>{'b': b}),
+      go: 'chg',
+      steps: <String>['item', oldName, newName, a, b, ''],
+    );
   }
 
   /// 新影片、新錄音、新相片改過名字了：記下原來的名字（之後點開要顯示「從什麼改成什麼」）。

@@ -912,11 +912,13 @@ class NativeTools {
     int songId = 0,
     String coverPath = '',
     String nextAlarm = '',
+    bool unread = false,
   }) async {
     if (!kNativeEnabled) return;
     try {
       await _channel.invokeMethod<Object?>('widgetUpdate', <String, Object?>{
         'nextAlarm': nextAlarm,
+        'unread': unread,
         'title': title,
         'artist': artist,
         'playing': playing,

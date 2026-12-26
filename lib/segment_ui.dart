@@ -36,6 +36,8 @@ Future<void> segmentForSong(BuildContext context, SongModel song) async {
       noteFail(context.tr('cant_play'));
       return;
     }
+    // 只是要選一段，不要一打開就開始放音樂：先暫停，要聽再按播放。
+    await app.player.pause();
   }
   if (!context.mounted) return;
   await showSegmentSheet(context);
@@ -411,7 +413,7 @@ class _SegmentSheetState extends State<_SegmentSheet> {
       );
       if (!yes || !mounted) return;
     }
-    final String suggested = '${s.title} ${fmtMs(_start)}-${fmtMs(_end)}';
+    final String suggested = '${s.title} ${fmtMs(_start).replaceAll(':', '.')}-${fmtMs(_end).replaceAll(':', '.')}';
     final String? name = await askText(
       context,
       title: context.tr('clip_name_title'),

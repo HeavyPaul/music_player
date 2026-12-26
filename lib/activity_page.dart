@@ -183,6 +183,11 @@ class _ActivityPageState extends State<ActivityPage> {
   /// 歷史記錄：「隱藏相同頻道」開著時，同一個電台／節目只顯示最後一次。
   bool _hideSame = false;
 
+  /// 歷史記錄清單的捲動，和「從播放次數小視窗跳到某一筆」要閃一下的那一筆。
+  final ScrollController _hScroll = ScrollController();
+  PlayRecord? _flash;
+  Timer? _flashTimer;
+
   /// 歷史記錄裡已經點開的合併列（'分組|內容'）。
   final Set<String> _open = <String>{};
   int _dFilter = HistoryFilter.all;
@@ -280,6 +285,8 @@ class _ActivityPageState extends State<ActivityPage> {
   @override
   void dispose() {
     _undoTimer?.cancel();
+    _flashTimer?.cancel();
+    _hScroll.dispose();
     ActivityLog.instance.removeListener(_seenWhileOpen);
     scheduleMicrotask(_tab >= 3 ? ActivityLog.instance.markHistorySeen : ActivityLog.instance.markSeen);
     super.dispose();
@@ -1027,6 +1034,7 @@ class _ActivityPageState extends State<ActivityPage> {
     final bool toUpdates = tappable && e.kind == ActKind.job && e.go == 'updates';
     final bool jobInfo = tappable && e.kind == ActKind.job && e.go == 'alarm';
     final bool chgInfo = tappable && e.kind == ActKind.job && e.go == kChgGo && e.steps.length >= 3;
+    final bool trashInfo = tappable && e.kind == ActKind.deleted && e.go == 'trash' && e.steps.length >= 3;
     // 失敗的通知：列表只留標題，點進去才看原因。
     final bool failInfo = tappable && e.kind == ActKind.job && e.go == null && e.names.isNotEmpty;
     // 加進歌單／最愛：點開看加了哪些歌
@@ -1057,7 +1065,7 @@ class _ActivityPageState extends State<ActivityPage> {
           (clockOnly ? fmtClock(e.at) : fmtStamp(e.at)),
       isNew: dot,
       lines: newFile ? 1 : 2,
-      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || chgInfo || failInfo)
+      trailing: (ring || watch || countdown || toVideos || listInfo || sleepInfo || toUpdates || jobInfo || chgInfo || failInfo || trashInfo)
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[const Icon(Icons.chevron_right_rounded, color: AppColors.textLow), trailing],
@@ -1073,6 +1081,8 @@ class _ActivityPageState extends State<ActivityPage> {
       tap = () => unawaited(showAlarmJobDetail(context, e));
     } else if (chgInfo) {
       tap = () => unawaited(showChangeDetail(context, e));
+    } else if (trashInfo) {
+      tap = () => unawaited(_showGone(e.steps[0], e.steps[2], id: int.tryParse(e.steps[1]) ?? 0, recName: e.steps.length > 3 ? e.steps[3] : ''));
     } else if (failInfo) {
       tap = () => unawaited(_showFail(e));
     } else if (ring) {
@@ -2114,7 +2124,6 @@ class _ActivityPageState extends State<ActivityPage> {
       ms += p.listenedMs;
       days.add(dayKeyOf(p.at));
     }
-    final int minutes = (ms / 60000).round();
     await showAppSheet<void>(
       context,
       (BuildContext sc) => ConstrainedBox(
@@ -2130,7 +2139,7 @@ class _ActivityPageState extends State<ActivityPage> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '${sc.tr('act_play_times', <String, String>{'n': '${all.length}'})}\n'
-                  '${sc.tr('act_play_minutes', <String, String>{'n': '$minutes'})}\n'
+                  '${sc.tr('act_play_total', <String, String>{'n': _dur(ms)})}\n'
                   '${sc.tr('act_play_days', <String, String>{'n': '${days.length}'})}',
                   style: const TextStyle(color: AppColors.textHi, fontSize: 15, height: 1.6),
                 ),
@@ -2142,7 +2151,13 @@ class _ActivityPageState extends State<ActivityPage> {
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 children: <Widget>[
                   for (final PlayRecord p in all)
-                    Container(
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        Navigator.of(sc).pop();
+                        _jumpTo(p);
+                      },
+                      child: Container(
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
@@ -2169,6 +2184,7 @@ class _ActivityPageState extends State<ActivityPage> {
                             ),
                         ],
                       ),
+                    ),
                     ),
                 ],
               ),
@@ -2229,6 +2245,7 @@ class _ActivityPageState extends State<ActivityPage> {
           child: list.isEmpty
               ? _emptyNote(empty, icon: _emptyIcon(_hFilter))
               : ListView.builder(
+                  controller: _hScroll,
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
                   itemCount: list.length,
                   itemBuilder: (BuildContext c, int i) {
@@ -2259,7 +2276,7 @@ class _ActivityPageState extends State<ActivityPage> {
       return InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: () => unawaited(_showPlayInfo(r)),
-        child: songRow,
+        child: _flashWrap(r, songRow),
       );
     }
     final String from = clockOnly ? fmtClock(r.at) : fmtStamp(r.at).substring(0, 11);
@@ -2276,8 +2293,50 @@ class _ActivityPageState extends State<ActivityPage> {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: r.uri.isEmpty ? null : () => unawaited(_playHistory(r)),
-      child: row,
+      child: _flashWrap(r, row),
     );
+  }
+
+  /// 被「跳到這一筆」選中的那一列，外面框一圈亮色。
+  Widget _flashWrap(PlayRecord r, Widget child) {
+    if (!identical(r, _flash)) return child;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.violetSoft, width: 2),
+      ),
+      child: child,
+    );
+  }
+
+  /// 從「播放次數」小視窗點一筆：關掉視窗，歷史記錄捲到那一筆，框一下。
+  void _jumpTo(PlayRecord r) {
+    if (!mounted) return;
+    setState(() {
+      _hideSame = false;
+      _flash = r;
+    });
+    _flashTimer?.cancel();
+    _flashTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted) setState(() => _flash = null);
+    });
+    final List<Object> list = _bucketed(context, _historyItems(_hFilter));
+    int idx = -1;
+    for (int i = 0; i < list.length; i++) {
+      final Object o = list[i];
+      if (identical(o, r) || (o is _Group && o.items.any((Object x) => identical(x, r)))) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) return;
+    // 每一列大約這麼高；先捲到附近。
+    final double want = (idx * 112.0).clamp(0.0, 1e9);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_hScroll.hasClients) return;
+      final double max = _hScroll.position.maxScrollExtent;
+      unawaited(_hScroll.animateTo(want > max ? max : want, duration: const Duration(milliseconds: 450), curve: Curves.easeOut));
+    });
   }
 
   /// 「已刪除」：刪掉的通知和聽歌紀錄，30 天內可以一筆一筆復原，或全部復原。上面一樣有四個標籤。
